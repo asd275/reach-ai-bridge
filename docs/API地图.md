@@ -644,7 +644,7 @@ interactive 页可以做成"无外观、无分步、整屏呈现"的课件，平
 - **写入后状态**：6 页写入成功、6 页 sha256 与服务端读回逐字节一致；`draftRevision` 仍恒为 0，`contentDigest` 每次写入必变（本次 `9f9195246a420a7e…`）。
 - **发布仍不可用**：`publish-module` 卡 `expectedDraftRevision is required`，前端 ops 白名单不放该字段，7 种传法全 400 —— 平台前后端契约不一致，客户端侧无解。
 
-产物：`E:\插件\free-canvas\out\flat\f1..f6.html`（单页）、`E:\插件\全球航路的开辟-高二历史-全屏播放版v10.html`（合集，方向键/滚轮翻页）、生成器 `E:\插件\free-canvas\make-flat.js`、写入脚本 `E:\插件\tools\write-flat6.js`。
+产物：`free-canvas\out\flat\f1..f6.html`（单页）、`全球航路的开辟-高二历史-全屏播放版v10.html`（合集，方向键/滚轮翻页）、生成器 `free-canvas\make-flat.js`、写入脚本 `tools\write-flat6.js`。
 
 ### §13.8 节点删除已打通 / 发布仍死（2026-12-08 复测）
 
@@ -654,13 +654,13 @@ interactive 页可以做成"无外观、无分步、整屏呈现"的课件，平
 - **publish-module 仍然 400**：`expectedDraftRevision is required to publish a Reach Deck module`。已用 **全新课程 + 全新模块**（刚建、刚写、revision=0）复测，同样 400，排除"这个模块坏了"的可能。结论：BFF 按 action 逐个校验 body 白名单，`publish-module` 只放 `{action, courseNodeId}`，服务端却强制要第三字段 —— 平台前后端契约不同步，客户端侧无解。
 - **旁白只服务原生 slide**：`POST /workspace/narration/regenerate` 对纯 interactive 页返回 409 `No document pages are eligible for narration regeneration`。
 - **interactive iframe 不能播音频**：宿主注入 CSP 为 `default-src 'none'; ...; media-src 'none'; ...`，音频连加载都不行；宿主→iframe 的桥只有 `bridge_ready / suspend / resume / dispose`，不传播放进度。
-- **离线配音方案（可用）**：`edge-tts`（zh-CN-YunxiNeural）+ ffmpeg concat，逐句生成后按句切点拼成每页一条音轨，HTML 内 `<audio>` + `timeupdate` 驱动元素出现。脚本 `E:\插件\free-canvas\gen-voice.py`，讲稿 `voice-script.json`，产物 `audio/page1..6.mp3` + `audio-manifest.json`，生成器 `make-flat.js`，成品 `全球航路的开辟-高二历史-配音讲解版v12.html`（2.89MB，22 句，4 分 03 秒）。
+- **离线配音方案（可用）**：`edge-tts`（zh-CN-YunxiNeural）+ ffmpeg concat，逐句生成后按句切点拼成每页一条音轨，HTML 内 `<audio>` + `timeupdate` 驱动元素出现。脚本 `free-canvas\gen-voice.py`，讲稿 `voice-script.json`，产物 `audio/page1..6.mp3` + `audio-manifest.json`，生成器 `make-flat.js`，成品 `全球航路的开辟-高二历史-配音讲解版v12.html`（2.89MB，22 句，4 分 03 秒）。
 
 ## 13.9 平台内放声音的正确答案：Web Audio 绕开 media-src
 
 **结论：interactive 页能放声音，`media-src 'none'` 只拦传统媒体标签，拦不住 Web Audio API。**
 
-探针实测（`E:\插件\tools\make-audio-probe.js`，页面 `E:\插件\deploy\probe-audio.html`，CSP 与平台完全一致）：
+探针实测（`tools\make-audio-probe.js`，页面 `deploy\probe-audio.html`，CSP 与平台完全一致）：
 
 | 检测项 | 结果 |
 |---|---|
@@ -688,7 +688,7 @@ interactive 页可以做成"无外观、无分步、整屏呈现"的课件，平
 
 不用 `<audio>` 的 `timeupdate`，改用 `requestAnimationFrame` 轮询 `ctx.currentTime - t0`，与 `audio-manifest.json` 的 cues 比对，到点给 `[data-s]` 元素加 `.show` 并触发 `reachIn` 动画。每页一个"↻ 重听"按钮。
 
-产物：`E:\插件\free-canvas\out\flat\fa\fa1..6.html`；生成器 `make-flat.js` 的 `audioSingleScript()`；写入脚本 `E:\插件\tools\write-fa6.js`（与 write-flat6 同构，只改读 fa 目录）。
+产物：`free-canvas\out\flat\fa\fa1..6.html`；生成器 `make-flat.js` 的 `audioSingleScript()`；写入脚本 `tools\write-fa6.js`（与 write-flat6 同构，只改读 fa 目录）。
 
 **已验证写入**：课程 `b32afae7` 课件节点 `34dd6225`，6 页 rematerialize 返回 200，逐页 sha256 与本地一致，`draftRevision=0` / digest `06f07a296e1ff8e9`。
 

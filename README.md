@@ -71,7 +71,19 @@ GET http://127.0.0.1:8787/health    →  {"ok":true,"connected":true}
 
 MCP 侧封装了更高层的动作，AI 直接调这些就行：
 
-`reach_api` `reach_dom` `reach_tree` `reach_structure` `reach_deck_texts` `reach_deck_replace` `reach_quiz_draft` `reach_quiz_patch`
+| 工具 | 用途 |
+| --- | --- |
+| `reach_api` | 带登录态调接口，小请求用它 |
+| `reach_dom` | 读页面文字、属性、计数，点按钮填表单 |
+| `reach_tree` | 拉课程整棵结构树 |
+| `reach_structure` | 加节点、挪节点、批量调序 |
+| `reach_deck_texts` | 列出课件每页文字（只回摘要，不撑爆通道） |
+| `reach_deck_replace` | 课件批量替换文字，支持干跑 |
+| `reach_quiz_draft` | 拉测验草稿 |
+| `reach_quiz_patch` | 改测验草稿（题目增删改） |
+| `reach_prep_list` `reach_prep_new` `reach_prep_get` `reach_prep_apply` `reach_prep_delete` | 一键备课全流程：列工作区、新建、读产物、落库到真课程、删除 |
+
+高层工具只回摘要，是为了绕开扩展消息通道的体积上限 —— 几 MB 的课件文档直接回传会把 IPC 堵死。
 
 ## 配套脚本
 
