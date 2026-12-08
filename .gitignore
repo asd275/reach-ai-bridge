@@ -1,0 +1,9 @@
+node_modules/
+cache/
+tmp/
+*.log
+*.pptx
+*.pdf
+.DS_Store
+Thumbs.db
+.env

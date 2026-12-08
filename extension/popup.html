@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  body { width: 300px; margin: 0; padding: 14px 16px; font: 13px/1.6 "Microsoft YaHei", system-ui, sans-serif; color: #2f2d31; }
+  h1 { font-size: 14px; margin: 0 0 10px; letter-spacing: .5px; }
+  .row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #eee; }
+  .row b { font-weight: 600; }
+  .ok { color: #2e7d32; }
+  .bad { color: #c62828; }
+  .hint { margin-top: 10px; color: #8a8389; font-size: 12px; }
+  button { width: 100%; margin-top: 10px; padding: 7px; border: 1px solid #ddd; border-radius: 6px; background: #faf8f8; cursor: pointer; }
+</style>
+</head>
+<body>
+  <h1>无垠学堂 · AI 桥</h1>
+  <div class="row"><span>本机桥</span><b id="conn">检查中…</b></div>
+  <div class="row"><span>教师端标签页</span><b id="tabs">-</b></div>
+  <div class="row"><span>已记录接口</span><b id="net">-</b></div>
+  <button id="refresh">重新检查</button>
+  <div class="hint">保持这个扩展开着即可；关闭 Chrome 后桥需要重新启动。</div>
+  <script src="popup.js"></script>
+</body>
+</html>

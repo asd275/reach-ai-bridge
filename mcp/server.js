@@ -1,0 +1,476 @@
+// MCP 服务：给 Codex / 豆包 用。stdio 调这里，这里转发本机桥或本地工具脚本。
+// v0.2：去掉跑不了的 reach_eval（站点 CSP 禁 unsafe-eval），换成 dom 读 + 备课级高层动作。
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { execFile } = require('child_process');
+
+const NODE = process.execPath;
+// 仓库根目录 = 本文件上一级，换机器不用改路径
+const ROOT = path.resolve(__dirname, '..');
+const TOOLS_DIR = path.join(ROOT, 'tools');
+const CACHE = path.join(ROOT, 'cache');
+fs.mkdirSync(CACHE, { recursive: true });
+const CONTRACT = 'quiz-paper-identity/v1';
+
+const TOOLS = [
+  {
+    name: 'reach_api',
+    description: '带登录态调 teacher.reachacademy.cn 接口。小接口用它；响应超过约 80KB 会堵死通道，改用它下面的专用工具。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '如 /api/teacher/messages/unread-count' },
+        method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
+        body: { type: 'object' },
+        headers: { type: 'object' }
+      },
+      required: ['path']
+    }
+  },
+  {
+    name: 'reach_dom',
+    description: '读教师端页面的可见文本 / HTML（只读，不执行 JS）。用于确认页面状态、找元素文案。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: '要读的页面地址；不填则用当前自动化窗口的标签页' },
+        kind: { type: 'string', enum: ['text', 'html'], description: '默认 text' },
+        maxChars: { type: 'number', description: '默认 20000' }
+      }
+    }
+  },
+  {
+    name: 'reach_tree',
+    description: '读整门课的章节树（章/节/模块），带 courseNodeId、moduleId、moduleVersionId、sortKey。',
+    inputSchema: {
+      type: 'object',
+      properties: { courseId: { type: 'string' } },
+      required: ['courseId']
+    }
+  },
+  {
+    name: 'reach_quiz_draft',
+    description: '读某个测验节点的草稿摘要：题数、题型分布、paper_id、contentDigest，以及每道题的题干纯文本（默认不给全文，避免刷屏）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        courseId: { type: 'string' },
+        courseNodeId: { type: 'string' },
+        withText: { type: 'boolean', description: 'true 时返回每道题题干文本，默认 false' }
+      },
+      required: ['courseId', 'courseNodeId']
+    }
+  },
+  {
+    name: 'reach_quiz_patch',
+    description: '批量改测验题：按题号（从 1 开始）改题干/选项/答案/分值/解析，一次 PUT 落库。返回新 digest 和题数。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        courseId: { type: 'string' },
+        courseNodeId: { type: 'string' },
+        patches: {
+          type: 'array',
+          description: '每项 { index:1-based, question?:string, analysis?:string, answer?:string[], points?:number }',
+          items: { type: 'object' }
+        }
+      },
+      required: ['courseId', 'courseNodeId', 'patches']
+    }
+  },
+  {
+    name: 'reach_deck_texts',
+    description: '列出某节课件里所有文字框（页码 + 文本），用于改之前先看清内容。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        courseId: { type: 'string' },
+        courseNodeId: { type: 'string' },
+        page: { type: 'number', description: '只看某一页，不填看全部' }
+      },
+      required: ['courseId', 'courseNodeId']
+    }
+  },
+  {
+    name: 'reach_deck_replace',
+    description: '课件里批量替换文字（读全文 → 改 textFrame → rematerialize → 回读校验残留）。dry=true 只看命中不写。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        courseId: { type: 'string' },
+        courseNodeId: { type: 'string' },
+        find: { type: 'string' },
+        replace: { type: 'string' },
+        page: { type: 'number' },
+        dry: { type: 'boolean' }
+      },
+      required: ['courseId', 'courseNodeId', 'find', 'replace']
+    }
+  },
+  {
+    name: 'reach_structure',
+    description: '课程结构批处理：tree / add / del / cleanup。add 需要 courseId、父节点、标题。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['tree', 'add', 'del', 'cleanup'] },
+        courseId: { type: 'string' },
+        args: { type: 'array', items: { type: 'string' }, description: '透传给脚本的其余参数' }
+      },
+      required: ['action']
+    }
+  },
+  {
+    name: 'reach_prep_list',
+    description: '列出一门课的「一键备课」历史运行（runId、状态、时间）。',
+    inputSchema: {
+      type: 'object',
+      properties: { courseId: { type: 'string' } },
+      required: ['courseId']
+    }
+  },
+  {
+    name: 'reach_prep_new',
+    description: '新建一次「一键备课」：先在隔离缓存区建草稿，再启动 AI 生成整门课（课时计划 + 课件）。默认只跑生成、不写课程；生成结果要人工确认后才 apply。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        courseId: { type: 'string' },
+        requirements: { type: 'string', description: '课程需求，例如「等比数列，3 课时，高一，重点讲通项与求和」' },
+        objectives: { type: 'string', description: '学习目标，可空' },
+        start: { type: 'boolean', description: '默认 true；false 时只建草稿不生成' }
+      },
+      required: ['courseId', 'requirements']
+    }
+  },
+  {
+    name: 'reach_prep_get',
+    description: '读一次备课运行的状态和课时计划预览（每课标题/目标/模块标题）。不返回全文，避免刷屏。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        courseId: { type: 'string' },
+        runId: { type: 'string' }
+      },
+      required: ['courseId', 'runId']
+    }
+  },
+  {
+    name: 'reach_prep_apply',
+    description: '把已生成的备课草稿正式追加进课程（approve + apply）。**会改课程结构**，必须显式 confirm:true。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        courseId: { type: 'string' },
+        runId: { type: 'string' },
+        confirm: { type: 'boolean', description: '必须为 true，否则拒绝执行' }
+      },
+      required: ['courseId', 'runId', 'confirm']
+    }
+  },
+  {
+    name: 'reach_prep_delete',
+    description: '删掉一次备课运行（含它的隔离工作区）。不动课程本身。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        courseId: { type: 'string' },
+        runId: { type: 'string' }
+      },
+      required: ['courseId', 'runId']
+    }
+  }
+];
+
+function callBridge(name, params) {
+  return new Promise((resolve, reject) => {
+    const body = JSON.stringify(params || {});
+    const req = http.request(
+      { host: '127.0.0.1', port: 8787, path: '/tool/' + name, method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } },
+      res => {
+        let d = '';
+        res.on('data', c => d += c);
+        res.on('end', () => {
+          try {
+            const j = JSON.parse(d);
+            j.ok ? resolve(j.result) : reject(new Error(j.error || '桥返回失败'));
+          } catch (e) { reject(new Error('解析桥返回失败: ' + d.slice(0, 200))); }
+        });
+      }
+    );
+    req.on('error', e => reject(new Error('连不上本机桥，先启动 bridge/server.js：' + e.message)));
+    req.write(body);
+    req.end();
+  });
+}
+
+const decode = v => { if (typeof v === 'string' && v) { try { return JSON.parse(v); } catch (e) { } } return v; };
+
+async function api(pathname, method = 'GET', body, headers, timeout = 90000) {
+  const r = await callBridge('api', { path: pathname, method, body, headers, timeout });
+  return { status: r.status, data: decode(r.data) };
+}
+
+function runTool(script, args) {
+  return new Promise(resolve => {
+    execFile(NODE, [path.join(TOOLS_DIR, script), ...args], { timeout: 300000, maxBuffer: 8 << 20 },
+      (err, stdout, stderr) => resolve({ ok: !err, out: (stdout || '').trim(), err: (stderr || '').trim() || (err ? err.message : '') }));
+  });
+}
+
+/* -------- 测验 -------- */
+
+function richText(txt) {
+  return { type: 'doc', content: [{ type: 'paragraph', content: txt ? [{ type: 'text', text: txt }] : [] }] };
+}
+
+function plainText(node) {
+  if (!node) return '';
+  if (Array.isArray(node)) return node.map(plainText).join('');
+  if (typeof node !== 'object') return '';
+  if (typeof node.text === 'string') return node.text;
+  return plainText(node.content);
+}
+
+async function readDraft(courseId, courseNodeId) {
+  const sink = path.join(CACHE, 'mcp-quiz-draft.json');
+  await callBridge('download', {
+    path: `/api/teacher/quiz/courses/${courseId}/nodes/${courseNodeId}/draft`,
+    sink, maxMs: 120000, timeout: 180000
+  });
+  const raw = JSON.parse(fs.readFileSync(sink, 'utf8'));
+  const d = raw.data || raw;
+  return { content: d.content, digest: d.contentDigest, questions: d.content?.questions || [] };
+}
+
+async function quizDraft({ courseId, courseNodeId, withText }) {
+  const d = await readDraft(courseId, courseNodeId);
+  const byType = {};
+  d.questions.forEach(q => byType[q.question_type] = (byType[q.question_type] || 0) + 1);
+  const out = {
+    paperId: d.content?.paper_id,
+    contract: d.content?.paper_identity_contract,
+    contentDigest: d.digest,
+    count: d.questions.length,
+    byType
+  };
+  if (withText) {
+    out.questions = d.questions.map((q, i) => ({
+      index: i + 1, id: q.id, type: q.question_type, points: q.points,
+      question: plainText(q.question),
+      options: (q.options || []).map(o => o.value + '.' + plainText(o.label)),
+      answer: q.answer
+    }));
+  }
+  return out;
+}
+
+async function quizPatch({ courseId, courseNodeId, patches }) {
+  const d = await readDraft(courseId, courseNodeId);
+  const content = JSON.parse(JSON.stringify(d.content));
+  const qs = content.questions || [];
+  const applied = [];
+  for (const p of patches || []) {
+    const i = Number(p.index) - 1;
+    const q = qs[i];
+    if (!q) { applied.push({ index: p.index, error: '题号越界' }); continue; }
+    if (p.question !== undefined) { q.question = richText(p.question); applied.push({ index: p.index, field: 'question' }); }
+    if (p.analysis !== undefined) { q.analysis = richText(p.analysis); applied.push({ index: p.index, field: 'analysis' }); }
+    if (Array.isArray(p.answer)) { q.answer = p.answer; q.has_answer = p.answer.length > 0; applied.push({ index: p.index, field: 'answer' }); }
+    if (typeof p.points === 'number') { q.points = p.points; applied.push({ index: p.index, field: 'points' }); }
+  }
+  const r = await api(`/api/teacher/quiz/courses/${courseId}/nodes/${courseNodeId}/draft`, 'PUT',
+    { content, expectedContentDigest: d.digest }, {}, 300000);
+  const after = await readDraft(courseId, courseNodeId);
+  return {
+    status: r.status,
+    applied,
+    count: after.questions.length,
+    contentDigest: after.digest,
+    note: r.status === 200 ? '已落库（回读 digest 已变/不变见上）' : JSON.stringify(r.data).slice(0, 400)
+  };
+}
+
+/* -------- 一键备课 -------- */
+
+const PREP_INPUT = (req, obj) => ({
+  teacherRequirements: req || '',
+  learningObjectives: obj || '',
+  promptOwnerAllowlistVersion: 'lesson-prep-prompt-owners/v1',
+  ownerInstructions: {},
+  sourceAssets: []
+});
+
+async function prepList({ courseId }) {
+  const r = await api(`/api/teacher/lesson-prep/runs?courseId=${courseId}`);
+  const runs = r.data?.data?.runs || r.data?.runs || [];
+  return { count: runs.length, runs: runs.map(x => ({ runId: x.runId, status: x.status, updatedAt: x.updatedAt || x.createdAt })) };
+}
+
+async function prepNew({ courseId, requirements, objectives, start }) {
+  const runId = crypto.randomUUID();
+  const input = PREP_INPUT(requirements, objectives);
+
+  const draft = await api('/api/teacher/lesson-prep/runs', 'POST',
+    { mode: 'create-draft', runId, courseId, input }, {}, 60000);
+  if (draft.status >= 300) return { step: 'create-draft', status: draft.status, data: draft.data };
+
+  if (start === false) return { runId, started: false, status: draft.status };
+
+  const r = await api('/api/teacher/lesson-prep/runs', 'POST',
+    { runId, courseId, baseline: { expectedWorkspaceLockVersion: 0 }, input },
+    { 'idempotency-key': crypto.randomUUID() }, 120000);
+  return { runId, started: r.status < 300, status: r.status, data: r.data };
+}
+
+async function prepGet({ courseId, runId }) {
+  const sink = path.join(CACHE, `prep-run-${runId.slice(0, 8)}.json`);
+  await callBridge('download', {
+    path: `/api/teacher/lesson-prep/runs/${runId}?courseId=${courseId}`,
+    sink, maxMs: 90000, timeout: 150000
+  });
+  const j = JSON.parse(fs.readFileSync(sink, 'utf8'));
+  const d = j.data || j;
+  const pv = d.preview || {};
+  const lessons = (pv.lessons || []).map(l => ({
+    title: l.title, objective: l.objective,
+    modules: (l.modules || []).map(m => m.title)
+  }));
+  return {
+    status: d.run?.status,
+    input: d.input,
+    lessons,
+    lessonCount: lessons.length,
+    previewLocator: d.previewLocator || null,
+    retryableSlots: d.retryableSlots || [],
+    file: sink
+  };
+}
+
+async function prepApply({ courseId, runId, confirm }) {
+  if (confirm !== true) return { refused: '需要 confirm:true 才会写课程' };
+  const info = await prepGet({ courseId, runId });
+  const loc = info.previewLocator;
+  if (!loc?.artifactId || !loc?.approvalId) return { error: '还没有可确认的预览（先等 status 到 waiting_approval）', status: info.status };
+
+  const ap = await api(`/api/teacher/lesson-prep/runs/${runId}/approve?courseId=${courseId}`, 'POST',
+    { artifactId: loc.artifactId, approvalId: loc.approvalId, contentSha256: loc.contentSha256 },
+    {}, 120000);
+  if (ap.status >= 300) return { step: 'approve', status: ap.status, data: ap.data };
+
+  const done = await api(`/api/teacher/lesson-prep/runs/${runId}/apply?courseId=${courseId}`, 'POST',
+    { courseId, artifactId: loc.artifactId, approvalId: loc.approvalId, applyKey: crypto.randomUUID() },
+    {}, 180000);
+  return { step: 'apply', status: done.status, data: done.data };
+}
+
+async function prepDelete({ courseId, runId }) {
+  const r = await api(`/api/teacher/lesson-prep/runs/${runId}?courseId=${courseId}`, 'DELETE', undefined, {}, 90000);
+  return { status: r.status, data: r.data };
+}
+
+/* -------- 分发 -------- */
+
+async function call(name, a) {
+  switch (name) {
+    case 'reach_api':
+      return await api(a.path, a.method || 'GET', a.body, a.headers);
+    case 'reach_dom': {
+      const p = { kind: a.kind || 'text', maxChars: a.maxChars || 20000, timeout: 60000 };
+      if (a.url) Object.assign(p, { url: a.url });
+      return await callBridge('dom', p);
+    }
+    case 'reach_tree': {
+      const r = await api(`/teacher/courses/${a.courseId}/draft-navigation`);
+      const res = r.data?.result || {};
+      return {
+        lockVersion: res.workspace?.lockVersion,
+        nodes: (res.nodes || []).map(n => ({
+          courseNodeId: n.courseNodeId, parent: n.parentNodeId, type: n.nodeType,
+          title: n.title || n.moduleTitle, sortKey: n.sortKey,
+          moduleId: n.moduleId, moduleVersionId: n.moduleVersionId, moduleType: n.moduleType
+        }))
+      };
+    }
+    case 'reach_quiz_draft':
+      return await quizDraft(a);
+    case 'reach_quiz_patch':
+      return await quizPatch(a);
+    case 'reach_deck_texts': {
+      const args = ['texts', a.courseId, a.courseNodeId];
+      if (a.page) args.push('--page=' + a.page);
+      return await runTool('deck.js', args);
+    }
+    case 'reach_deck_replace': {
+      const args = ['replace', a.courseId, a.courseNodeId, a.find, a.replace];
+      if (a.page) args.push('--page=' + a.page);
+      if (a.dry) args.push('--dry');
+      return await runTool('deck.js', args);
+    }
+    case 'reach_structure': {
+      const args = [a.action, ...(a.courseId ? [a.courseId] : []), ...(a.args || [])];
+      return await runTool('structure.js', args);
+    }
+    case 'reach_prep_list':
+      return await prepList(a);
+    case 'reach_prep_new':
+      return await prepNew(a);
+    case 'reach_prep_get':
+      return await prepGet(a);
+    case 'reach_prep_apply':
+      return await prepApply(a);
+    case 'reach_prep_delete':
+      return await prepDelete(a);
+    default:
+      throw new Error('没有这个工具：' + name);
+  }
+}
+
+function reply(id, result, error) {
+  const msg = error
+    ? { jsonrpc: '2.0', id, error: { code: -32000, message: String(error.message || error) } }
+    : { jsonrpc: '2.0', id, result };
+  process.stdout.write(JSON.stringify(msg) + '\n');
+}
+
+async function dispatch(msg) {
+  const { id, method, params } = msg;
+  if (method === 'initialize') {
+    return reply(id, {
+      protocolVersion: '2024-11-05',
+      capabilities: { tools: {} },
+      serverInfo: { name: 'reach-bridge', version: '0.2.0' }
+    });
+  }
+  if (method === 'notifications/initialized' || method === 'initialized') return;
+  if (method === 'ping') return reply(id, {});
+  if (method === 'tools/list') return reply(id, { tools: TOOLS });
+  if (method === 'tools/call') {
+    const name = params && params.name;
+    const args = (params && params.arguments) || {};
+    try {
+      const out = await call(name, args);
+      return reply(id, { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] });
+    } catch (e) {
+      return reply(id, { content: [{ type: 'text', text: '调用失败: ' + String(e.message || e) }], isError: true });
+    }
+  }
+  if (id !== undefined) reply(id, null, new Error('未知方法: ' + method));
+}
+
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => {
+  buf += chunk;
+  let idx;
+  while ((idx = buf.indexOf('\n')) >= 0) {
+    const line = buf.slice(0, idx).trim();
+    buf = buf.slice(idx + 1);
+    if (!line) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch (e) { continue; }
+    dispatch(msg).catch(e => { if (msg && msg.id !== undefined) reply(msg.id, null, e); });
+  }
+});

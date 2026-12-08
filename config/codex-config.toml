@@ -1,0 +1,9 @@
+# 追加到 ~/.codex/config.toml
+# 把 <本仓库绝对路径> 换成你机器上的真实路径，Windows 注意用双反斜杠
+# 前提：node bridge/server.js 已经在跑，否则工具会连接失败
+
+[mcp_servers.reach]
+command = "node"
+args = ["<本仓库绝对路径>/mcp/server.js"]
+startup_timeout_sec = 20
+tool_timeout_sec = 120

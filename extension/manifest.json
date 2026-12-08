@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "无垠学堂 · AI 桥",
+  "version": "0.4.0",
+  "description": "把已登录的无垠学堂教师端交给本机 AI 使用：接口直连 + 页面执行 + 请求监听。",
+  "permissions": ["tabs", "scripting", "webRequest", "storage", "alarms"],
+  "host_permissions": [
+    "https://teacher.reachacademy.cn/*",
+    "http://127.0.0.1:8787/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "无垠学堂 · AI 桥" }
+}

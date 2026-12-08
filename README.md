@@ -1,0 +1,125 @@
+# Reach AI Bridge · 无垠学堂 AI 桥
+
+把已经登录的教师端点交给本机 AI，让 Codex、Claude Code、豆包这类工具直接操课：建课、写课件、导题、调结构，全程不用手点。
+
+不是爬虫，也不是模拟点击。原理是把浏览器的登录态借出来，变成一套可以脚本化的接口。
+
+## 为什么需要它
+
+教师端的接口没公开，登录态在 cookie 里，脚本直接请求一律 401。三条路通常会走歪：
+
+- 用账号密码硬登 —— 大部分平台走 SSO 或验证码，走不通
+- 用 Playwright 之类开新浏览器 —— 得重新登一次，且登录态不共享
+- 用无头浏览器爬 DOM —— 页面是服务端渲染 + RSC 载荷，抓出来的东西残缺
+
+这个项目换了个思路：**让 Chrome 扩展待在已登录的页面里，把 fetch 能力借给本机**。扩展负责"带登录态"，本机桥负责"接线"，MCP 负责"让 AI 当工具调"。三段各管一件事，任何一段坏了都好定位。
+
+```
+         ┌──────────────┐        ┌──────────────┐        ┌──────────────┐
+   AI ──▶│  MCP server  │───────▶│  本机桥 8787  │───────▶│ Chrome 扩展  │──▶ 教师端 API
+         │  工具封装     │  HTTP  │  只做转发     │  ws    │  带 cookie   │
+         └──────────────┘        └──────────────┘        └──────────────┘
+```
+
+## 快速开始
+
+需要 Node.js 18+ 和 Chrome。
+
+**1. 起桥**
+
+```bash
+node bridge/server.js
+```
+
+Windows 下双击 `bridge/start.cmd` 也行，`start-hidden.vbs` 是不留窗口的版本。看到「AI 桥已启动」就别关这个窗口。
+
+**2. 装扩展**
+
+打开 `chrome://extensions` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选 `extension/` 目录。
+
+**3. 确认连通**
+
+打开任意教师端页面，登录。点扩展图标，能看到「已连接」就通了。也可以直接访问：
+
+```
+GET http://127.0.0.1:8787/health    →  {"ok":true,"connected":true}
+```
+
+**4. 接给 AI**
+
+把 `config/codex-config.toml` 的内容追加到 `~/.codex/config.toml`，重启 Codex，工具会以 `reach_api`、`reach_dom` 等名字出现。
+
+用 Claude Code 或其他支持 MCP 的客户端，配置里指向 `node /绝对路径/mcp/server.js` 即可。
+
+## 工具清单
+
+桥的入口统一是 `POST http://127.0.0.1:8787/tool/<名字>`，body 为 JSON。
+
+| 名字 | 关键参数 | 用途 |
+| --- | --- | --- |
+| `api` | `path, method, body` | 带登录态调 `/api/...`，返回 `{status, data}` |
+| `download` | `path, sink` | 大响应边读边落盘，几十万字符的课件文档也拿得下 |
+| `postFile` | `path, file` | 本地文件当请求体直发，1MB 级 JSON 回写靠它 |
+| `dom` | `op, selector, value` | 页面固定动作：`text` `texts` `html` `attr` `count` `click` `fill` |
+| `nav` | `url, tabId` | 让某个标签页跳转 |
+| `tabs` | — | 列出教师端标签页 |
+| `open` | `url, silent` | 打开页面。默认静默：在自建最小化窗口里跑，不抢焦点 |
+| `storage` | `kind` | 读页面 localStorage / sessionStorage / IndexedDB |
+| `hook` `hookLog` | — | 在页面主世界挂 fetch 探针，把请求体也记下来 |
+| `net` `netClear` | `limit` | 看扩展记录的 `/api` 请求 |
+| `publish`... | — | 见 `docs/API地图.md` |
+
+MCP 侧封装了更高层的动作，AI 直接调这些就行：
+
+`reach_api` `reach_dom` `reach_tree` `reach_structure` `reach_deck_texts` `reach_deck_replace` `reach_quiz_draft` `reach_quiz_patch`
+
+## 配套脚本
+
+`tools/` 下是命令行工具，也可以被 AI 调用：
+
+| 脚本 | 用途 |
+| --- | --- |
+| `deck.js` | 课件读写。`read` 拉整份、`texts` 看文字、`replace` 批量替换（支持 `--dry` 干跑） |
+| `deck-render.js` | 把课件或备课产物渲染成 1600×900 的 HTML，可再打印成 PDF |
+| `deck-pptx.js` | 转成可编辑的 .pptx |
+| `quiz-import.js` | Word 题库导入全链路：`draft` `count` `upload` `start` `wait` `apply` `revert` |
+| `structure.js` | 课程结构：`tree` 看树、`add` 加节点、`move` 批量调序 |
+| `prep-export.js` | 把一次备课 run 导出成 Markdown 教案 |
+| `native-pages.js` | 把页面内容转成原生 slide 的元素树（纯矢量，无位图） |
+
+## 静默模式
+
+自动化默认跑在扩展自建的独立最小化窗口里，不复用你正在看的标签页，屏幕上没有任何可见变化。窗口句柄存在 `chrome.storage.local`，下次调用直接复用。
+
+要肉眼确认时加环境变量 `REACH_VISIBLE=1` 走可见标签页；收尾用 `node tools/structure.js cleanup` 关掉静默窗口。
+
+## 已知边界
+
+这些是踩出来的，不是猜的：
+
+- **不能任意 eval**。站点 CSP 禁了 `unsafe-eval`，字符串 eval 一定被拦。所以 `dom` 只能是预置动作集，要加新动作得改 `background.js` 再重载扩展。真要跑任意代码只能上 `chrome.debugger`，但那会在标签页顶部挂「正在调试」横幅。
+- **列表页是服务端渲染**。课程、模块列表不走 `/api`，XHR 里看不到，得从 DOM 或 RSC 载荷里取。
+- **改了 `background.js` 必须手动重载扩展**。MV3 的 Service Worker 重启不会自动加载新代码，实测等 85 秒还是旧逻辑。
+- **接口属逆向使用**。平台没公开这些接口，改版就会失效，而且改的是数据不是代码，出错可能无声失败。所以所有写操作都先小范围试一条，确认回读无误再批量。
+- **音频、图片这类二进制资源**：素材解析接口只做解析、不入对象存储，真正的入库通道在编辑器 UI 里。想挂图得走界面，这是目前唯一稳的路。
+
+## 目录
+
+```
+bridge/      本机桥，127.0.0.1:8787，零依赖，只用 Node 内置模块
+extension/   Chrome 插件（MV3），负责带登录态
+mcp/         MCP 服务，把桥的能力包成 AI 能调的工具
+tools/       命令行脚本
+config/      Codex 配置片段
+docs/        接口地图（账号 ID 已脱敏）
+```
+
+## 风险声明
+
+这套东西改的是你自己账号里的教学数据。用在别人的账号上、用在教学以外的场景、或者拿去批量灌数据，后果自负，跟本项目无关。
+
+平台的接口随时可能变，出现无声失败是常态 —— 每次写操作都回读确认，别信返回值。
+
+## License
+
+MIT
