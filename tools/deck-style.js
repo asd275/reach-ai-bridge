@@ -184,8 +184,27 @@ function head(page, idx, opts = {}) {
   return { els, bottom: y };
 }
 
-/* ---------------- 六种骨架 ---------------- */
-const LAYOUTS = ['hero', 'split', 'stack', 'grid', 'center', 'timeline'];
+/* ---------------- 七种骨架 ---------------- */
+const LAYOUTS = ['hero', 'split', 'stack', 'grid', 'compare', 'center', 'timeline'];
+
+// 认知任务 → 骨架。选骨架的依据是「这一页让学生做什么」，不是顺序轮换。
+const INTENT_LAYOUT = {
+  scene: 'hero', cause: 'timeline', parallel: 'stack',
+  many: 'grid', compare: 'compare', focus: 'center', turn: 'hero', side: 'split'
+};
+
+// 没写 intent 时的保守推断：只认确定性高的信号，其余按块数给最稳的版式
+function guessLayout(page) {
+  const bs = page.blocks || [];
+  const n = bs.length;
+  const yearRe = /(1[0-9]{3}|20[0-9]{2})/;
+  const timed = bs.filter(b => yearRe.test(b.tag || '') || yearRe.test(b.body || '')).length;
+  if (timed >= 2) return 'timeline';
+  if (n <= 1) return 'hero';
+  if (n === 2) return 'split';
+  if (n === 3) return 'stack';
+  return 'grid';
+}
 
 function layoutHero(page, idx, base) {
   const els = [...base.els];
@@ -202,20 +221,29 @@ function layoutHero(page, idx, base) {
   return els;
 }
 
+// 主 + 辅：左侧主卡撑满高度，右侧其余卡片竖排
 function layoutSplit(page, idx, base) {
   const els = [...base.els];
   const blocks = page.blocks || [];
-  const y = Math.max(base.bottom + 24, 500);
+  if (!blocks.length) return els;
+  const y = Math.max(base.bottom + 24, 460);
+  const h = S.bottom - y;
   const totalW = S.right - S.left;
-  const leftW = Math.floor(totalW * 0.38);
+  const leftW = Math.floor(totalW * 0.42);
   const rightW = totalW - leftW - GAP;
-  const hNeed = S.bottom - y;
-  blocks.forEach((b, i) => {
-    const isLeft = i === 0;
-    const x = isLeft ? S.left : S.left + leftW + GAP;
-    const w = isLeft ? leftW : rightW - (i > 2 ? 0 : 0);
-    const c = card(`p${idx}-c${i + 1}`, x, y + (i > 1 ? (i - 1) * 0 : 0), w, b, { minH: isLeft ? hNeed : 0 });
-    els.push(...c.els);
+  const c0 = card(`p${idx}-c1`, S.left, y, leftW, blocks[0], { minH: h });
+  els.push(...c0.els);
+  // 右侧按实际卡片高度累加，不能固定行距——卡片一高就会叠
+  let ry = y;
+  blocks.slice(1).forEach((b, i) => {
+    const probe = card(`p${idx}-c${i + 2}`, 0, 0, rightW, b, {});
+    if (ry + probe.h > S.bottom + 1) {
+      warnings.push(`第 ${idx} 页右侧空间不够，「${b.tag || i + 2}」这张卡被丢掉了，考虑拆页`);
+      return;
+    }
+    const cc = card(`p${idx}-c${i + 2}`, S.left + leftW + GAP, ry, rightW, b, {});
+    els.push(...cc.els);
+    ry += cc.h + GAP;
   });
   return els;
 }
@@ -253,6 +281,31 @@ function layoutGrid(page, idx, base) {
     const c = card(`p${idx}-c${i + 1}`, x, yy, w, b, { minH: h });
     els.push(...c.els);
   });
+  return els;
+}
+
+// 对称对比：左右等宽、等高，中间一条竖线。非对称的一律走 split。
+function layoutCompare(page, idx, base) {
+  const els = [...base.els];
+  const blocks = page.blocks || [];
+  if (blocks.length > 2) warnings.push(`第 ${idx} 页 compare 只比两样东西，多出的 ${blocks.length - 2} 块被忽略`);
+  const y = Math.max(base.bottom + 30, 470);
+  const avail = S.bottom - y;
+  const totalW = S.right - S.left;
+  const w = Math.floor((totalW - GAP * 2) / 2);
+  const two = blocks.slice(0, 2);
+  // 等高按内容较高的一方定，不足整屏就别硬拉满——留白比空卡片好看
+  let need = 0;
+  two.forEach(b => { need = Math.max(need, card('probe', 0, 0, w, b, {}).h); });
+  const hh = Math.min(need, avail);
+  if (need > avail) warnings.push(`第 ${idx} 页对比卡片需要 ${need}px，只有 ${Math.round(avail)}px，文字会被截`);
+  two.forEach((b, i) => {
+    const x = S.left + i * (w + GAP * 2);
+    const c = card(`p${idx}-c${i + 1}`, x, y, w, b, { minH: hh });
+    els.push(...c.els);
+  });
+  els.push(line(`p${idx}-mid`, S.left + w + GAP, y + 30, 2, Math.max(2, hh - 60),
+    0, 0, 2, Math.max(2, hh - 60), P.ink, 3, 3));
   return els;
 }
 
@@ -295,13 +348,21 @@ function layoutTimeline(page, idx, base) {
   const n = Math.max(1, blocks.length);
   const step = (S.right - S.left) / n;
   const w = Math.min(320, Math.floor(step - 30));
+  const upRoom = axisY - 40 - (base.bottom + 16);
+  const downRoom = S.bottom - (axisY + 40);
   blocks.forEach((b, i) => {
     const cx = S.left + step * i + step / 2;
-    const up = i % 2 === 0;
-    // 节点圆点用矩形近似（椭圆预设也可，但矩形更稳）
+    // 先探卡片真实高度再决定挂上还是挂下：固定 150 会被高卡片顶穿页头
+    const probe = card(`p${idx}-c${i + 1}`, 0, 0, w, b, { bar: false });
+    const need = probe.h;
+    let up = (i % 2 === 0) && need <= upRoom;
+    if (!up && need > downRoom) {
+      warnings.push(`第 ${idx} 页时间轴下方放不下「${b.tag || i + 1}」这张卡（需 ${need}px，只有 ${Math.round(downRoom)}px），拆页或砍字`);
+      return;
+    }
     els.push(shape(`p${idx}-dot${i + 1}`, cx - 9, axisY - 6, 18, 18, P[colorOf(b)] || P.blue, P.ink, 3, 4));
-    const cardY = up ? axisY - 40 - 150 : axisY + 40;
-    const c = card(`p${idx}-c${i + 1}`, cx - w / 2, cardY, w, b, { minH: 140, bar: false });
+    const cardY = up ? axisY - 34 - need : axisY + 34;
+    const c = card(`p${idx}-c${i + 1}`, cx - w / 2, cardY, w, b, { bar: false });
     els.push(...c.els);
   });
   return els;
@@ -313,7 +374,7 @@ function colorOf(b) {
 
 const RENDER = {
   hero: layoutHero, split: layoutSplit, stack: layoutStack,
-  grid: layoutGrid, center: layoutCenter, timeline: layoutTimeline
+  grid: layoutGrid, compare: layoutCompare, center: layoutCenter, timeline: layoutTimeline
 };
 
 /* ---------------- 动画 ---------------- */
@@ -358,17 +419,33 @@ const warnings = [];
 
 pagesIn.forEach((page, i) => {
   const idx = i + 1;
+  // 选骨架的顺序：手写 layout > intent > 按内容推断。没有轮换。
   let layout = page.layout;
-  if (!layout) {
-    // 自动轮换：跳过和上一页相同的
-    const cand = LAYOUTS.filter(l => l !== prevLayout);
-    layout = cand[(i) % cand.length];
+  if (!layout && page.intent) {
+    layout = INTENT_LAYOUT[page.intent];
+    if (!layout) warnings.push(`第 ${idx} 页 intent "${page.intent}" 不认识，退回到按内容推断`);
   }
+  if (!layout) layout = guessLayout(page);
   if (!RENDER[layout]) {
     warnings.push(`第 ${idx} 页骨架 "${layout}" 不存在，退回 stack`);
     layout = 'stack';
   }
+  // 相邻同骨架只提示不强制改：内容真需要连续两页同结构时，硬换反而破坏逻辑
+  if (prevLayout === layout) {
+    warnings.push(`第 ${idx} 页和上一页同为 ${layout}；若想有变化可以换 intent，若内容本就该同构请忽略`);
+  }
   prevLayout = layout;
+
+  // 学生视角自检里能被机器判定的部分
+  const bs = page.blocks || [];
+  // center 是「一主卡 + 周边注解」，注解本来就该多，不算塞太多
+  const cap = layout === 'center' ? 6 : 4;
+  if (bs.length > cap) warnings.push(`第 ${idx} 页 ${bs.length} 块内容，一页塞太多，学生记不住，考虑拆页`);
+  if ((page.t || '').length > 26) warnings.push(`第 ${idx} 页标题 ${page.t.length} 字，一眼读不完，砍到 15 字以内`);
+  bs.forEach((b, j) => {
+    if ((b.body || '').length > 56) warnings.push(`第 ${idx} 页第 ${j + 1} 块正文 ${b.body.length} 字，学生得回读，拆短或者只留半句`);
+    if (!b.tag) warnings.push(`第 ${idx} 页第 ${j + 1} 块没有 tag，学生抓不到这块的抓手`);
+  });
 
   const base = head(page, idx, { lesson: src.lesson });
   const els = RENDER[layout](page, idx, base);
