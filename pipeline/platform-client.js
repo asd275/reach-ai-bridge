@@ -319,6 +319,20 @@ const assignmentPlans = ({ page = 1, pageSize = 20 } = {}) =>
 const trackCatalog = ({ collection = 'created', page = 1, pageSize = 30, stage = 'all', grade = 'all', subject = 'all', source = 'all', sort = 'updated' } = {}) =>
   api(`/api/portal/teacher/courses/track-catalog/page?stage=${stage}&grade=${grade}&subject=${subject}&source=${source}&sort=${sort}&collection=${collection}&locale=zh-CN&page=${page}&pageSize=${pageSize}`).then(unwrap1);
 
+// ---------- 班级管理 ----------
+const createProject = name => api('/api/portal/teacher/me/projects', { method: 'POST', body: { name } });
+const updateProject = (pid, patch) => api(`/api/portal/teacher/me/projects/${pid}`, { method: 'PATCH', body: patch });
+const addProjectStudent = (pid, studentId) =>
+  api(`/api/portal/teacher/me/projects/${pid}/students`, { method: 'POST', body: { studentId } });
+/** 录入新学生：一步建账号 + 入班，返回 temporaryPassword */
+const onboardStudent = (pid, info) =>
+  api(`/api/portal/teacher/me/projects/${pid}/student-onboardings`, { method: 'POST', body: info });
+const removeProjectStudent = (pid, studentId) =>
+  api(`/api/portal/teacher/me/projects/${pid}/students/${studentId}`, { method: 'DELETE' });
+const studentCandidates = (pid, page = 1, pageSize = 20) =>
+  api(`/api/portal/teacher/me/projects/${pid}/student-candidates?page=${page}&pageSize=${pageSize}`);
+const deleteProject = pid => api(`/api/portal/teacher/me/projects/${pid}`, { method: 'DELETE' });
+
 // ---------- 轨道模板 → 分发给班级（学生会立刻看到，属写操作）----------
 
 const ymd = d => (d instanceof Date ? d : new Date(d)).toLocaleDateString('sv-SE');
@@ -640,6 +654,8 @@ module.exports = {
   classroomOverview, classroomTracks, classroomStudyTime, classroomModuleVersions,
   trackPage, trackFilterOptions, trackGet, trackAssignment, changeRequests, pendingChanges,
   defaultTracks, defaultTrack, defaultTrackModules, assignmentPlans, trackCatalog,
+  createProject, updateProject, addProjectStudent, onboardStudent, removeProjectStudent,
+  studentCandidates, deleteProject,
   trackTemplateFromCourse, stagesFromNodes, assignTrackPlan,
   assessments, assessmentFilters, quizReviewSubmissions, quizMissingRisks,
   groupReviews, groupApplications,
@@ -775,6 +791,71 @@ if (require.main === module) {
           const st = s.stage ? `阶段${s.stage.index ?? ''}` : '-';
           console.log(`  ${s.displayName}\t${on(s) ? '在线' : '离线'}\t${act.moduleTitle || '-'}\t${st}`);
         });
+        break;
+      }
+      case 'class-create': {
+        // class-create <班级名称>
+        const r = await createProject(a1);
+        const d = r.data?.data || {};
+        console.log(`已建班 ${d.name} · ${d.code}`);
+        console.log(`projectId=${d.id}`);
+        break;
+      }
+      case 'class-edit': {
+        // class-edit <班级|projectId> <新名称> [--desc=说明]
+        const p = await resolveProject(a1);
+        const patch = { name: a2 };
+        const desc = process.argv.find(x => x.startsWith('--desc='));
+        if (desc) patch.description = desc.slice(7);
+        const r = await updateProject(p.id, patch);
+        console.log(`status=${r.status} → ${r.data?.data?.name}`);
+        break;
+      }
+      case 'class-add-student': {
+        // class-add-student <班级> <studentId>
+        const p = await resolveProject(a1);
+        const r = await addProjectStudent(p.id, a2);
+        console.log(`status=${r.status} ${r.data?.data?.displayName || ''} ${r.data?.message || ''}`);
+        break;
+      }
+      case 'class-add-new': {
+        // class-add-new <班级> <登录名> <显示名> [学号] [年级]
+        const p = await resolveProject(a1);
+        const body = { username: a2, displayName: a3 };
+        if (a4) body.studentNo = a4;
+        const g = process.argv.find(x => x.startsWith('--grade='));
+        if (g) body.gradeLevel = g.slice(8);
+        const r = await onboardStudent(p.id, body);
+        const d = r.data?.data || {};
+        if (r.status === 200) {
+          console.log(`已录入 ${d.displayName}（${d.username}）学号=${d.studentNo || '-'}`);
+          console.log(`临时密码 ${d.temporaryPassword} · 首次登录需改密 · studentId=${d.studentId}`);
+        } else console.log(`status=${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
+        break;
+      }
+      case 'class-rm-student': {
+        // class-rm-student <班级> <studentId>  —— 会把这个学生移出班级
+        const p = await resolveProject(a1);
+        const r = await removeProjectStudent(p.id, a2);
+        console.log(`status=${r.status} ${JSON.stringify(r.data).slice(0, 200)}`);
+        break;
+      }
+      case 'class-candidates': {
+        // class-candidates <班级> [页码]
+        const p = await resolveProject(a1);
+        const r = await studentCandidates(p.id, a2 ? Number(a2) : 1);
+        const d = r.data?.data || r.data || {};
+        const items = d.items || [];
+        console.log(`可加学员 ${d.total ?? items.length} 人`);
+        items.forEach(s => console.log(`  ${s.displayName}\t${s.username}\t${s.studentId}`));
+        break;
+      }
+      case 'class-del': {
+        // class-del <班级> --yes
+        if (!process.argv.includes('--yes')) { console.log('删除班级会移除全班成员关系，确认请加 --yes'); break; }
+        const p = await resolveProject(a1);
+        const r = await deleteProject(p.id);
+        console.log(`status=${r.status} ${JSON.stringify(r.data).slice(0, 200)}`);
         break;
       }
       case 'track-template': {
