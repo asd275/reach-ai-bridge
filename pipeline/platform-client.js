@@ -783,6 +783,224 @@ async function quizAttach(courseId, nodeId, ref, filePath, { surface = 'question
   return { questionId: q.id, surface, assetId: up.assetId, contentDigest: saved.contentDigest };
 }
 
+// ---------- 学生轨道编排 / 学习设置 / 推进方案（第 5 批）----------
+// 三个互不相同的写入口，别混：
+//   改单个学生学习设置 → PUT /me/tracks/{id}/assignment-policy  body 三项
+//   改轨道内容（往主/自学轨道加模块、改排期、移除模板条目）→ PUT /me/tracks/{id}/arrangement
+//   改已分发计划（日期/截止/收件人/整体开关）→ POST .../assignment-plans/{id}/update-preview 再 /update-confirm
+const TRACKS_BASE = '/api/portal/teacher/me/tracks';
+const ASSIGN_PLANS = '/api/portal/teacher/default-tracks/assignment-plans';
+
+const trackArrangement = id => api(`${TRACKS_BASE}/${id}/arrangement`).then(unwrap1);
+const trackArrangementSave = (id, body) =>
+  api(`${TRACKS_BASE}/${id}/arrangement`, { method: 'PUT', body, timeout: 180000 });
+
+/**
+ * 改单个学生的学习设置（5.15）。三项：allowStudentChanges / mainTrackSequential / selfStudySequential。
+ * 注意：不能走 arrangement 的 learningSettingsIntent='independent'——那样后端不采信 policy，
+ * 反而把三项写成 false。独立设置只有这个接口认。
+ */
+async function trackPolicy(id, patch) {
+  const cur = await api(`${TRACKS_BASE}/${id}/assignment-policy`).then(unwrap1).catch(() => null);
+  const body = {
+    allowStudentChanges: patch.allowStudentChanges ?? cur?.allowStudentChanges ?? false,
+    mainTrackSequential: patch.mainTrackSequential ?? cur?.mainTrackSequential ?? false,
+    selfStudySequential: patch.selfStudySequential ?? cur?.selfStudySequential ?? false
+  };
+  if (patch.coursewarePageSequential !== undefined) body.coursewarePageSequential = patch.coursewarePageSequential;
+  const r = await api(`${TRACKS_BASE}/${id}/assignment-policy`, { method: 'PUT', body });
+  return { status: r.status, data: r.data?.data, body };
+}
+
+/** 归档/删除一条学生轨道（5.16）。DELETE 路径存在，别再加 cancel/terminate 之类 */
+const trackArchive = id => api(`${TRACKS_BASE}/${id}`, { method: 'DELETE' });
+
+const planDetail = planId => api(`${ASSIGN_PLANS}/${planId}`).then(unwrap1);
+
+/**
+ * 编辑已分发计划（5.10）。两步：update-preview 拿 proposalDigest → update-confirm 带 proposal+digest。
+ * 致命细节：confirm 的 body **必须**把四个整体开关一起带上，
+ * 否则平台按默认值把它们重置成 false（会一次性改掉全班的「允许提变更」「主轨道顺序学」）。
+ */
+async function planEdit(planId, patch = {}, { dry = false } = {}) {
+  const d = await planDetail(planId);
+  const byProject = {};
+  (d.activeRecipients || []).forEach(x => { (byProject[x.projectId] ||= []).push(x.studentId); });
+  const recipients = Object.entries(byProject).map(([projectId, studentIds]) => ({ projectId, studentIds }));
+  const base = {
+    version: d.version,
+    stageOverrides: patch.stageOverrides ?? d.stageOverrides,
+    moduleOverrides: patch.moduleOverrides ?? d.moduleOverrides,
+    startDate: patch.startDate ?? d.startDate,
+    endDate: patch.endDate ?? d.endDate,
+    defaultDueTime: patch.defaultDueTime ?? d.defaultDueTime,
+    recipients: patch.recipients ?? recipients,
+    allowStudentChanges: patch.allowStudentChanges ?? d.allowStudentChanges,
+    mainTrackSequential: patch.mainTrackSequential ?? d.mainTrackSequential,
+    selfStudySequential: patch.selfStudySequential ?? d.selfStudySequential,
+    coursewarePageSequential: patch.coursewarePageSequential ?? d.coursewarePageSequential
+  };
+  const pv = await api(`${ASSIGN_PLANS}/${planId}/update-preview`, { method: 'POST', body: base, timeout: 180000 });
+  if (pv.status !== 200) return { ok: false, step: 'preview', status: pv.status, data: pv.data };
+  const digest = pv.data?.data?.proposalDigest;
+  const brief = {
+    affectedActiveTrackCount: pv.data?.data?.affectedActiveTrackCount,
+    timeAffectingChange: pv.data?.data?.timeAffectingChange,
+    proposalDigest: digest
+  };
+  if (dry) return { ok: true, dry: true, step: 'preview', preview: brief, body: base };
+  const cf = await api(`${ASSIGN_PLANS}/${planId}/update-confirm`, {
+    method: 'POST', body: { ...base, proposal: base, proposalDigest: digest }, timeout: 180000
+  });
+  return { ok: cf.status === 200, step: 'confirm', status: cf.status, preview: brief, data: cf.data?.data, error: cf.data?.message };
+}
+
+/**
+ * 往模板的某个阶段追加一个模块（5.7 跨来源拖课）。
+ * 写模板时 module 必须显式带 courseId / courseNodeId / courseOrganizationId 三项，
+ * 但读回只剩 courseKey / usageKey（org 直接丢了）——所以读-改-写要反向映射并补机构 id，
+ * 否则 PUT 报 `courseOrganizationId: 不能为空`。
+ *
+ * 只收已发布模块：章/节节点与未发布模块会被平台以 4222 拒掉（reason=course_node_removed / module_unpublished）。
+ */
+async function trackStageAdd(templateId, stageRef, node) {
+  const ORG = process.env.REACH_ORG || '01a08e4f-d650-783d-93c9-cec8cf651c7c';
+  const full = await defaultTrack(templateId);
+  const stages = (full.stages || []).map(s => ({
+    title: s.title,
+    stageOrder: s.stageOrder,
+    estimatedLearningDays: s.estimatedLearningDays ?? 1,
+    modules: (s.modules || []).map((m, j) => ({
+      courseId: m.courseId || m.courseKey,
+      courseOrganizationId: m.courseOrganizationId || ORG,
+      courseNodeId: m.courseNodeId || m.usageKey,
+      courseKey: m.courseKey || m.courseId,
+      usageKey: m.usageKey || m.courseNodeId,
+      moduleOrder: j, moduleType: m.moduleType, titleSnapshot: m.titleSnapshot,
+      estimatedMinutes: m.estimatedMinutes ?? 20, stageDay: m.stageDay ?? 1,
+      moduleVersionId: m.moduleVersionId ?? null,
+      executionMode: m.executionMode ?? null, learningGoal: m.learningGoal ?? null,
+      submissionRequirement: m.submissionRequirement ?? null,
+      defaultStartOffset: m.defaultStartOffset ?? null, defaultDueOffset: m.defaultDueOffset ?? null,
+      metadataSnapshot: m.metadataSnapshot || {}
+    }))
+  }));
+  let idx = Number.isInteger(Number(stageRef)) && String(Number(stageRef)) === String(stageRef)
+    ? Number(stageRef) - 1
+    : stages.findIndex(s => s.title === stageRef || s.title.includes(String(stageRef)));
+  if (idx < 0 || idx >= stages.length) throw new Error(`找不到阶段 ${stageRef}（现有：${stages.map(s => s.title).join(' / ')}）`);
+  const g = stages[idx];
+  g.modules.push({
+    courseId: node.courseId || node.sourceCourseId,
+    courseOrganizationId: node.courseOrganizationId || node.moduleOrganizationId || node.organizationId || ORG,
+    courseNodeId: node.courseNodeId,
+    courseKey: node.courseKey || node.courseId,
+    usageKey: node.usageKey || node.courseNodeId,
+    moduleOrder: g.modules.length,
+    moduleType: node.moduleType,
+    titleSnapshot: node.moduleTitle || node.title,
+    estimatedMinutes: node.estimatedMinutes ?? 20,
+    stageDay: node.stageDay ?? 1
+  });
+  const r = await api(`/api/portal/teacher/default-tracks/${templateId}`, {
+    method: 'PUT',
+    body: { title: full.title, timeZone: full.timeZone || 'Asia/Shanghai', version: full.version, srlInstances: full.srlInstances || [], stages }
+  });
+  return { status: r.status, stage: g.title, moduleCount: g.modules.length, data: r.data?.data };
+}
+
+/**
+ * 往学生的自学轨道加一个模块（5.14「加内容」的实证路径）。
+ * 三个必须踩对的坑（缺一个就 400 或静默丢弃）：
+ *  1. stages[].moduleSelectionIds 里放的是 **selection id**（module 的 id），不是 courseNodeId；
+ *     之前塞 courseNodeId 回读恒为空就是这个原因。
+ *  2. modules[].schedule 不能 null，必须是 {displayOrder, durationMinutes, scheduledAt(ISO)}。
+ *  3. 自学轨道新增模块必须带 templateStageId（报「自学轨道新增模块必须选择模板阶段」），
+ *     从主轨道同阶段模块的 templateStageId 取。
+ * 加完主轨道不动、计划策略不动（learningSettingsIntent:'keep' + 原 policy）。
+ */
+async function trackSelfStudyAdd(trackId, { courseId, courseNodeId, moduleId, moduleTitle, moduleType = 'quiz', minutes = 20, scheduledAt } = {}) {
+  const a = await trackArrangement(trackId);
+  const main = a.mainTrack?.courses?.[0];
+  const sameNode = (main?.modules || []).find(m => m.courseNodeId === courseNodeId);
+  const proto = sameNode || (main?.modules || [])[0];
+  if (!proto) throw new Error('主轨道没有可用模块作为模板，无法推断 templateStageId / schedule');
+  const st = a.selfStudyTrack;
+  const org = proto.moduleOrganizationId || '01a08e4f-d650-783d-93c9-cec8cf651c7c';
+  const tplStage = proto.templateStageId;
+  const selId = crypto.randomUUID();
+
+  const courses = JSON.parse(JSON.stringify(st.courses || []));
+  let c = courses.find(x => x.courseId === courseId);
+  if (!c) {
+    c = { courseId, courseName: main.courseName || '', courseOrganizationId: org, modules: [] };
+    courses.push(c);
+  }
+  c.modules.push({
+    id: selId, courseNodeId,
+    moduleId: moduleId || proto.moduleId, moduleOrganizationId: org,
+    moduleTitle: moduleTitle || proto.moduleTitle, moduleType,
+    available: true, mainTrackAttached: false, pageSequentialLearning: true,
+    stageClassification: 'active_stage', templateStageId: tplStage,
+    attachedAfterTemplateEntryId: null, unavailableReason: null,
+    schedule: {
+      displayOrder: 0, durationMinutes: minutes,
+      // 必须精确到分钟；且必须晚于自学轨道 plannedStartAt（计划把自学轨道排在主轨道之后，
+      // 直接给「明天」会被拒：模块排期不能早于轨道计划开始时间）
+      scheduledAt: scheduledAt || (() => {
+        const base = st.plannedStartAt ? new Date(st.plannedStartAt).getTime() : Date.now();
+        const d = new Date(Math.max(base, Date.now()) + 3600000);
+        d.setSeconds(0, 0);
+        return d.toISOString();
+      })()
+    }
+  });
+
+  // 找承接阶段：优先 templateStageId 对应的阶段（用主轨道 stages 的 id 对齐），退化为名称包含
+  const mainStageId = tplStage;
+  const stages = (st.stages || []).map((s, i) => {
+    const keep = { ...s, moduleSelectionIds: [...(s.moduleSelectionIds || [])] };
+    if (s.id === mainStageId || i === 0 && !(st.stages || []).some(x => x.id === mainStageId)) {
+      keep.moduleSelectionIds.push(selId);
+    }
+    return keep;
+  });
+  if (!stages.some(s => s.moduleSelectionIds.includes(selId))) {
+    const hit = stages.find(s => new RegExp(String(moduleTitle || '').slice(0, 4)).test(s.name)) || stages[0];
+    hit.moduleSelectionIds.push(selId);
+  }
+
+  const policy = a.learningSettings?.planPolicy || {};
+  const body = {
+    baseline: a.baseline,
+    removedTemplateEntryIds: [],
+    deadlineOverrides: [],
+    selfStudy: { ...st, courses, stages },
+    coursewarePagePolicies: [],
+    learningSettingsIntent: 'keep',
+    policy: { allowStudentChanges: policy.allowStudentChanges, mainTrackSequential: policy.mainTrackSequential, selfStudySequential: policy.selfStudySequential }
+  };
+  const r = await trackArrangementSave(trackId, body);
+  return { status: r.status, selectionId: selId, message: r.data?.message, baseline: r.data?.data?.baseline };
+}
+
+/** 清空自学轨道内容（加错了回滚用）。保持阶段骨架，只清 moduleSelectionIds 与 courses */
+async function trackSelfStudyClear(trackId) {
+  const a = await trackArrangement(trackId);
+  const st = a.selfStudyTrack;
+  const policy = a.learningSettings?.planPolicy || {};
+  const r = await trackArrangementSave(trackId, {
+    baseline: a.baseline,
+    removedTemplateEntryIds: [],
+    deadlineOverrides: [],
+    selfStudy: { ...st, courses: [], stages: (st.stages || []).map(s => ({ ...s, moduleSelectionIds: [] })) },
+    coursewarePagePolicies: [],
+    learningSettingsIntent: 'keep',
+    policy: { allowStudentChanges: policy.allowStudentChanges, mainTrackSequential: policy.mainTrackSequential, selfStudySequential: policy.selfStudySequential }
+  });
+  return { status: r.status, message: r.data?.message };
+}
+
 // ---------- 视频模块上传 ----------
 // 协议来自视频编辑页组件 chunk（app/(roles)/teacher/courses/[courseId]/modules/[courseNodeId]/video/page-*.js）。
 // 两个关键约束，错一个就 400 video_upload_manifest_invalid：
@@ -1311,6 +1529,10 @@ const ymd = d => (d instanceof Date ? d : new Date(d)).toLocaleDateString('sv-SE
 
 /** 课程结构 → 模板阶段：按「第N课时」聚类，一课时一个阶段（一天） */
 function stagesFromNodes(nodes, courseId, orgId) {
+  // 只收「已发布的模块节点」：章/节节点(nodeType=chapter/section、moduleType=null)与未发布模块
+  // 都会让模板 PUT 返回 4222（reason=course_node_removed / module_unpublished）。
+  const usable = nodes.filter(n => n.moduleType && n.moduleCurrentPublishedVersionId);
+  if (usable.length) nodes = usable;
   const order = [];
   const byKey = new Map();
   nodes.forEach(n => {
@@ -1329,7 +1551,7 @@ function stagesFromNodes(nodes, courseId, orgId) {
       stageOrder: i,
       estimatedLearningDays: 1,
       modules: g.map((n, j) => ({
-        courseId, courseOrganizationId: orgId, courseNodeId: n.courseNodeId,
+        courseId, courseOrganizationId: n.moduleOrganizationId || n.courseOrganizationId || orgId || '01a08e4f-d650-783d-93c9-cec8cf651c7c', courseNodeId: n.courseNodeId,
         courseKey: courseId, usageKey: n.courseNodeId,
         moduleOrder: j, moduleType: n.moduleType,
         titleSnapshot: n.moduleTitle || n.title,
@@ -1643,6 +1865,9 @@ module.exports = {
   studentCandidates, deleteProject, importPreview, importConfirm, postMultipart,
   courseConfig, courseUpdateSettings, patchSummary,
   trackTemplateFromCourse, stagesFromNodes, assignTrackPlan,
+  trackArrangement, trackArrangementSave, trackPolicy, trackArchive,
+  planDetail, planEdit, trackStageAdd,
+  trackSelfStudyAdd, trackSelfStudyClear,
   assessments, assessmentFilters, quizReviewSubmissions, quizMissingRisks,
   groupReviews, groupApplications,
   voiceClones, voiceSlots, timetables, knowledgeBase, srlDefinitions
@@ -2349,6 +2574,137 @@ if (require.main === module) {
         console.log('撤销走不通：DELETE/PATCH/PUT 全被判 405「路由不受支持」。');
         console.log('要撤回已分发的轨道，只能进平台「学习轨道 / 分配记录」手动取消。');
         if (a1) console.log(`计划 ${a1} · 查详情：node platform-client.js plans`);
+        break;
+      }
+      case 'track-arr': {
+        // track-arr <trackId> [--json]
+        const r = await trackArrangement(a1);
+        if (process.argv.includes('--json')) { console.log(JSON.stringify(r, null, 1)); break; }
+        const ls = r.learningSettings || {};
+        console.log(`轨道 ${a1}`);
+        console.log(`  跟随计划: ${ls.followsPlan}  计划策略: ${JSON.stringify(ls.planPolicy || {})}`);
+        console.log(`  版本: ${JSON.stringify(r.baseline)}`);
+        console.log(`  主轨道课程 ${(r.mainTrack?.courses || []).length} 个，模块 ${(r.mainTrack?.courses || []).reduce((s, c) => s + c.modules.length, 0)} 个`);
+        (r.mainTrack?.courses || []).forEach(c => c.modules.forEach(m =>
+          console.log(`    [${m.moduleType}] ${m.moduleTitle} ${m.stageClassification} attached=${m.mainTrackAttached}`)));
+        const st = r.selfStudyTrack;
+        if (st) console.log(`  自学轨道「${st.name}」阶段 ${st.stages.length}，已选内容 ${st.stages.reduce((s, x) => s + (x.moduleSelectionIds || []).length, 0)} 个`);
+        break;
+      }
+      case 'track-policy': {
+        // track-policy <trackId> [--changes=on|off] [--main-seq=on|off] [--self-seq=on|off] [--page-seq=on|off]
+        if (!a1) { console.log('用法: track-policy <trackId> [--changes=on] [--main-seq=on] [--self-seq=off] [--page-seq=on]'); break; }
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.split('=')[1] : undefined; };
+        const b = v => v === undefined ? undefined : /^(on|true|1|yes)$/i.test(v);
+        const r = await trackPolicy(a1, {
+          allowStudentChanges: b(opt('changes')),
+          mainTrackSequential: b(opt('main-seq')),
+          selfStudySequential: b(opt('self-seq')),
+          coursewarePageSequential: b(opt('page-seq'))
+        });
+        console.log('PUT assignment-policy →', r.status);
+        console.log(JSON.stringify(r.data || {}).slice(0, 400));
+        break;
+      }
+      case 'track-save': {
+        // track-save <trackId> <body.json>   原样提交编排（body 可是完整 arrangement 或只含要改的字段）
+        if (!a2) { console.log('用法: track-save <trackId> <body.json>'); break; }
+        const raw = JSON.parse(fs.readFileSync(a2, 'utf8'));
+        const cur = await trackArrangement(a1);
+        const pp = cur.learningSettings?.planPolicy || {};
+        const body = raw.stages || raw.selfStudy ? raw : {
+          baseline: raw.baseline || cur.baseline,
+          removedTemplateEntryIds: raw.removedTemplateEntryIds || [],
+          deadlineOverrides: raw.deadlineOverrides || [],
+          selfStudy: raw.selfStudy || cur.selfStudyTrack,
+          coursewarePagePolicies: raw.coursewarePagePolicies || [],
+          learningSettingsIntent: raw.learningSettingsIntent || 'keep',
+          policy: raw.policy || {
+            allowStudentChanges: pp.allowStudentChanges,
+            mainTrackSequential: pp.mainTrackSequential,
+            selfStudySequential: pp.selfStudySequential
+          }
+        };
+        const r = await trackArrangementSave(a1, body);
+        console.log('PUT arrangement →', r.status, (r.data && r.data.message) || 'ok');
+        break;
+      }
+      case 'track-archive': {
+        // track-archive <trackId> [--yes]   真删，不可恢复
+        if (!a1) { console.log('用法: track-archive <trackId> --yes'); break; }
+        if (!process.argv.includes('--yes')) { console.log('这会删除该生的整条轨道，加 --yes 确认'); break; }
+        const r = await trackArchive(a1);
+        console.log('DELETE →', r.status, JSON.stringify(r.data).slice(0, 300));
+        break;
+      }
+      case 'plan-show': {
+        const d = await planDetail(a1);
+        console.log(`${d.templateName}  ${d.startDate}~${d.endDate}  截止 ${d.defaultDueTime}  status=${d.status} v${d.version}`);
+        console.log(`  收件人 ${d.activeRecipientCount}（${d.projectCount} 个班）`);
+        console.log(`  允许提变更=${d.allowStudentChanges} 主轨道顺序=${d.mainTrackSequential} 自学顺序=${d.selfStudySequential} 课件页顺序=${d.coursewarePageSequential}`);
+        console.log(`  阶段覆盖 ${d.stageOverrides.length} 模块覆盖 ${d.moduleOverrides.length}`);
+        break;
+      }
+      case 'plan-edit': {
+        // plan-edit <planId> [--start=2026-12-09] [--end=] [--due=20:00] [--changes=on] [--main-seq=on] [--self-seq=off] [--page-seq=on] [--dry]
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.split('=')[1] : undefined; };
+        const b = v => v === undefined ? undefined : /^(on|true|1|yes)$/i.test(v);
+        const patch = {
+          startDate: opt('start'), endDate: opt('end'), defaultDueTime: opt('due'),
+          allowStudentChanges: b(opt('changes')), mainTrackSequential: b(opt('main-seq')),
+          selfStudySequential: b(opt('self-seq')), coursewarePageSequential: b(opt('page-seq'))
+        };
+        Object.keys(patch).forEach(k => patch[k] === undefined && delete patch[k]);
+        const r = await planEdit(a1, patch, { dry: args.includes('--dry') });
+        if (!r.ok) { console.log('失败', r.step, r.status, JSON.stringify(r.data || r.error).slice(0, 400)); break; }
+        console.log(r.dry ? '预览（未提交）' : '已提交');
+        console.log(JSON.stringify(r.preview || {}));
+        break;
+      }
+      case 'track-stage-add': {
+        // track-stage-add <templateId> <阶段序号|阶段名> <courseId> <courseNodeId> [--title=] [--type=] [--minutes=] [--day=]
+        if (!a4) { console.log('用法: track-stage-add <templateId> <阶段> <courseId> <courseNodeId> [--title=] [--type=]'); break; }
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const r = await trackStageAdd(a1, a2, {
+          courseId: a3, courseNodeId: a4,
+          moduleType: opt('type') || 'reach-deck',
+          moduleTitle: opt('title') || '新模块',
+          estimatedMinutes: Number(opt('minutes') || 20),
+          stageDay: Number(opt('day') || 1)
+        });
+        console.log('PUT →', r.status, `阶段「${r.stage}」现有 ${r.moduleCount} 个模块`);
+        break;
+      }
+      case 'track-catalog': {
+        // track-catalog [--collection=created|managed|favorited|teacher-shared] [--page=1]
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.split('=')[1] : undefined; };
+        const r = await trackCatalog({ collection: opt('collection') || 'created', page: Number(opt('page') || 1), pageSize: Number(opt('size') || 10) });
+        console.log(`共 ${r.total} 个课程`);
+        (r.items || []).forEach(c => console.log(`  ${c.courseId}\t${c.code || ''}\t${c.gradeLevel || ''}\t${(c.nodes || []).length} 模块`));
+        break;
+      }
+      case 'track-self-add': {
+        // track-self-add <trackId> <courseId> <courseNodeId> [--title=] [--type=quiz] [--minutes=20] [--at=ISO]
+        if (!a3) { console.log('用法: track-self-add <trackId> <courseId> <courseNodeId> [--title=] [--type=] [--minutes=] [--at=ISO]'); break; }
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const r = await trackSelfStudyAdd(a1, {
+          courseId: a2, courseNodeId: a3,
+          moduleTitle: opt('title'), moduleType: opt('type') || 'quiz',
+          minutes: Number(opt('minutes') || 20), scheduledAt: opt('at')
+        });
+        console.log('PUT arrangement →', r.status, r.message || 'ok', 'selection', r.selectionId);
+        if (r.status === 200) console.log('版本', JSON.stringify(r.baseline));
+        break;
+      }
+      case 'track-self-clear': {
+        if (!a1) { console.log('用法: track-self-clear <trackId>'); break; }
+        const r = await trackSelfStudyClear(a1);
+        console.log('清空自学轨道 →', r.status, r.message || 'ok');
         break;
       }
       case 'tracks': {
