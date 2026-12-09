@@ -338,6 +338,239 @@ async function srSetDays(courseId, nodeId, qRef, days) {
   return { questionId: target.id, days: want, contentDigest: saved.contentDigest };
 }
 
+// ---------- 视频模块上传 ----------
+// 协议来自视频编辑页组件 chunk（app/(roles)/teacher/courses/[courseId]/modules/[courseNodeId]/video/page-*.js）。
+// 两个关键约束，错一个就 400 video_upload_manifest_invalid：
+//   1) 分片固定 8388608 字节，partSha256 是每片的 sha256 hex 数组（顺序即 partNumber）
+//   2) fingerprint 不是整文件 sha256，而是
+//      sha256("reach-video-upload/v1\n{sizeBytes}\n8388608\n{片1}\n{片2}...")
+// contentType 前端硬编码 video/mp4，durationSeconds 取 Math.max(1, Math.ceil(时长秒))。
+const VIDEO_PART = 8388608;
+
+function videoManifest(buf) {
+  const partSha256 = [];
+  for (let o = 0; o < buf.length; o += VIDEO_PART) {
+    partSha256.push(crypto.createHash('sha256')
+      .update(buf.subarray(o, Math.min(o + VIDEO_PART, buf.length)))
+      .digest('hex'));
+  }
+  const seed = ['reach-video-upload/v1', String(buf.length), String(VIDEO_PART), ...partSha256].join('\n');
+  const fingerprint = crypto.createHash('sha256').update(Buffer.from(seed, 'utf8')).digest('hex');
+  return { fingerprint, partSha256 };
+}
+
+const videoDraft = (courseId, nodeId) =>
+  api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/draft`).then(unwrap1);
+
+/** 有没有未完成的上传会话（返回 null 表示没有） */
+const videoSessionCurrent = (courseId, nodeId) =>
+  api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/media/uploads/current`)
+    .then(r => (r.data && r.data.data) || null);
+
+const videoSessionStatus = (courseId, nodeId, assetId) =>
+  api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/media/uploads/${assetId}`).then(unwrap1);
+
+const videoSessionCreate = (courseId, nodeId, body) =>
+  api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/media/uploads`, {
+    method: 'POST', body, timeout: 120000
+  }).then(unwrap1);
+
+const videoComplete = (courseId, nodeId, assetId) =>
+  api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/media/uploads/${assetId}/complete`, {
+    method: 'POST', body: {}, timeout: 180000
+  }).then(unwrap1);
+
+const videoAbort = (courseId, nodeId, assetId) =>
+  api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/media/uploads/${assetId}/abort`, {
+    method: 'POST', body: {}
+  }).then(unwrap1);
+
+/** 传一个分片：PUT 裸二进制 + X-Reachany-Upload-* 头 */
+async function videoPartPush({ courseId, nodeId, assetId, partNumber, sha256, chunk }) {
+  return call('upload', {
+    path: '/api/teacher/video/upload',
+    method: 'PUT',
+    contentType: 'application/octet-stream',
+    headers: {
+      'X-Reachany-Upload-Mode': 'multipart',
+      'X-Reachany-Upload-Course': courseId,
+      'X-Reachany-Upload-Node': nodeId,
+      'X-Reachany-Upload-Asset': assetId,
+      'X-Reachany-Upload-Part': String(partNumber),
+      'X-Reachany-Upload-Sha256': sha256,
+      'X-Reachany-Upload-Size': String(chunk.length)
+    },
+    bodyBase64: chunk.toString('base64')
+  }, 240000);
+}
+
+/**
+ * 完整上传一个本地视频到视频模块。
+ * 断点续传：已有 session 且 fingerprint/size 一致就接着传，只补没传完的分片。
+ */
+async function videoUpload(courseId, nodeId, filePath, { durationSeconds, dryRun = false, log = () => {} } = {}) {
+  const buf = fs.readFileSync(filePath);
+  const filename = path.basename(filePath);
+  const { fingerprint, partSha256 } = videoManifest(buf);
+  const meta = {
+    filename, sizeBytes: buf.length, fingerprint,
+    partCount: partSha256.length, durationSeconds
+  };
+  log(`文件 ${filename} ${(buf.length / 1048576).toFixed(1)}MB，${meta.partCount} 片，fingerprint ${fingerprint.slice(0, 16)}…`);
+  if (dryRun) return { dryRun: true, ...meta, partSha256 };
+
+  let session = await videoSessionCurrent(courseId, nodeId);
+  if (session && (session.fingerprint !== fingerprint || session.sizeBytes !== buf.length)) {
+    log(`发现不匹配的旧会话 ${session.assetId}，先 abort`);
+    await videoAbort(courseId, nodeId, session.assetId);
+    session = null;
+  }
+  if (!session) {
+    session = await videoSessionCreate(courseId, nodeId, {
+      clientUploadId: crypto.randomUUID(),
+      filename,
+      contentType: 'video/mp4',
+      sizeBytes: buf.length,
+      durationSeconds: Math.max(1, Math.ceil(durationSeconds || 0)),
+      fingerprint,
+      partSha256
+    });
+    log(`建会话 ${session.assetId}（${session.partCount} 片 × 8MB）`);
+  } else {
+    log(`续传已有会话 ${session.assetId}`);
+  }
+  if (session.partCount !== partSha256.length) {
+    throw new Error(`服务端 ${session.partCount} 片，本地算出 ${partSha256.length} 片，不一致`);
+  }
+
+  const done = new Set((session.uploadedParts || []).map(p => p.partNumber));
+  for (let i = 1; i <= partSha256.length; i++) {
+    if (done.has(i)) { log(`分片 ${i} 已存在，跳过`); continue; }
+    const chunk = buf.subarray((i - 1) * VIDEO_PART, Math.min(i * VIDEO_PART, buf.length));
+    const r = await videoPartPush({
+      courseId, nodeId, assetId: session.assetId,
+      partNumber: i, sha256: partSha256[i - 1], chunk
+    });
+    const st = r && r.status;
+    // 分片成功时服务端回 204 No Content
+    if (!(st >= 200 && st < 300)) throw new Error(`分片 ${i} 上传失败 HTTP ${st}: ${JSON.stringify(r.data).slice(0, 200)}`);
+    log(`分片 ${i}/${partSha256.length} 完成（${chunk.length} 字节）`);
+  }
+
+  const done2 = await videoComplete(courseId, nodeId, session.assetId);
+  log(`complete → state=${done2 && done2.state}`);
+  const draft = await videoDraft(courseId, nodeId);
+  return { assetId: session.assetId, complete: done2, draft };
+}
+
+// ---------- 视频：字幕与处理决策 ----------
+// 状态机：pending_upload → uploaded →（转码）→ subtitle_required →（字幕决策）→ ready
+// subtitle_required 时字幕不可直接编辑，必须先回答"要不要自动生成字幕"。
+const videoSubtitles = (courseId, nodeId) =>
+  api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/subtitles`).then(unwrap1);
+
+const videoPreview = (courseId, nodeId) =>
+  api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/preview`).then(unwrap1);
+
+/** 写字幕。body 的乐观锁字段叫 expectedContentDigest（不是 contentDigest） */
+const videoSaveSubtitles = (courseId, nodeId, { subtitleCues, defaultShowSubtitles, expectedContentDigest }) =>
+  api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/subtitles`, {
+    method: 'PUT',
+    body: { subtitleCues, defaultShowSubtitles: defaultShowSubtitles !== false, expectedContentDigest }
+  }).then(unwrap1);
+
+/**
+ * subtitle_required 状态下的决策：generateSubtitles=true 走平台 ASR，
+ * false 表示"不要字幕"直接进入 ready。
+ */
+const videoDecideSubtitles = async (courseId, nodeId, generateSubtitles) => {
+  const cur = await videoSubtitles(courseId, nodeId);
+  const r = await api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/processing/subtitles`, {
+    method: 'POST',
+    body: { expectedContentDigest: cur.contentDigest, generateSubtitles: !!generateSubtitles }
+  });
+  return unwrap1(r);
+};
+
+const videoRetry = (courseId, nodeId) =>
+  api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/processing/retry`, { method: 'POST', body: {} }).then(unwrap1);
+
+const videoTranscode = (courseId, nodeId) =>
+  api(`/api/teacher/video/courses/${courseId}/nodes/${nodeId}/processing/transcode`, { method: 'POST', body: {} }).then(unwrap1);
+
+// ---------- 小组活动模块 ----------
+// 根路径 /api/teacher/group-collaboration，结构和测验/视频都不同：
+//   草稿  GET/PUT /courses/{c}/nodes/{n}/draft
+//   发布  POST   /courses/{c}/nodes/{n}/publication?expectedContentDigest=...
+//   批阅  GET    /reviews/page、/reviews/{id}、/applications/page
+//   申请  POST   /applications/{id}/decision  body {decision}
+// instructions 与 rubric 都是富文本文档 JSON（{type:'doc',content:[...]}），不是纯字符串。
+const GC = '/api/teacher/group-collaboration';
+
+const gcDoc = text => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+
+/** 从富文本文档里抽出纯文本，便于终端展示 */
+function gcText(node) {
+  if (!node) return '';
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) return node.map(gcText).join('');
+  let s = '';
+  if (node.type === 'text' && node.text) s += node.text;
+  if (Array.isArray(node.content)) s += node.content.map(gcText).join('');
+  if (node.type === 'paragraph' || node.type === 'heading') s += '\n';
+  return s;
+}
+
+const gcDraft = (courseId, nodeId) =>
+  api(`${GC}/courses/${courseId}/nodes/${nodeId}/draft`).then(unwrap1);
+
+const gcSaveDraft = (courseId, nodeId, body) =>
+  api(`${GC}/courses/${courseId}/nodes/${nodeId}/draft`, { method: 'PUT', body, timeout: 60000 }).then(unwrap1);
+
+/** 保存小组活动：首次保存不需要 expectedContentDigest，之后必须带（做冲突检测） */
+async function gcSave(courseId, nodeId, { instructions, rubric, minParticipants, maxParticipants, submissionDeadline, crossTemplateMatching } = {}) {
+  const cur = await gcDraft(courseId, nodeId);
+  const body = {
+    instructions: typeof instructions === 'string' ? gcDoc(instructions) : (instructions || gcDoc('')),
+    rubric: typeof rubric === 'string' ? gcDoc(rubric) : (rubric || gcDoc('')),
+    attachments: cur.attachments || [],
+    rubricAttachments: cur.rubricAttachments || [],
+    minParticipants: Number(minParticipants ?? cur.minParticipants ?? 2),
+    maxParticipants: Number(maxParticipants ?? cur.maxParticipants ?? 2),
+    submissionDeadline: submissionDeadline || cur.submissionDeadline || null,
+    crossTemplateMatching: !!(crossTemplateMatching ?? cur.crossTemplateMatching)
+  };
+  if (cur.contentDigest) body.expectedContentDigest = cur.contentDigest;
+  return gcSaveDraft(courseId, nodeId, body);
+}
+
+const gcPublish = (courseId, nodeId, expectedContentDigest) =>
+  api(`${GC}/courses/${courseId}/nodes/${nodeId}/publication?expectedContentDigest=${encodeURIComponent(expectedContentDigest)}`, {
+    method: 'POST', body: {}, timeout: 120000
+  }).then(unwrap1);
+
+async function gcPublishAuto(courseId, nodeId) {
+  const d = await gcDraft(courseId, nodeId);
+  if (!d.exists || !d.contentDigest) throw new Error('小组活动草稿还没内容，先 gc-save');
+  return gcPublish(courseId, nodeId, d.contentDigest);
+}
+
+/** 批阅列表：status 可选，projectId 可选 */
+const gcReviews = ({ page = 1, pageSize = 20, status, projectId } = {}) => {
+  const q = new URLSearchParams({ page, pageSize });
+  if (status) q.set('status', status);
+  const r = gcReviewsRaw(q);
+  return r;
+};
+const gcReviewsRaw = q => api(`${GC}/reviews/page?${q.toString()}`).then(unwrap1);
+const gcReviewDetail = id => api(`${GC}/reviews/${encodeURIComponent(id)}`).then(unwrap1);
+const gcApplications = ({ page = 1, pageSize = 20, view = 'all' } = {}) => {
+  const q = new URLSearchParams({ page, pageSize, view });
+  return api(`${GC}/applications/page?${q.toString()}`).then(unwrap1);
+};
+const gcDecide = (applicationId, decision) =>
+  api(`${GC}/applications/${encodeURIComponent(applicationId)}/decision`, { method: 'POST', body: { decision } }).then(unwrap1);
+
 // ---------- 教学运营（轨道 / 课堂 / 测验批阅 / 小组 / 音色 / 知识库） ----------
 // 这一族接口是 {code,message,data} 一层包装，和 quiz 的两层不一样
 // api() 返回的 r.data 已经是响应体，所以要先剥掉外面的 {code,message,data}
@@ -943,6 +1176,10 @@ module.exports = {
   coursePermCandidates, courseGrant, courseGrantTransition,
   deckQS, deckDoc, deckPublish, deckNarrationRegenerate, jobWait,
   quizDraft, quizPublish, srRead, srSave, srSetDays, SR_DAYS,
+  videoManifest, videoDraft, videoSessionCurrent, videoSessionStatus, videoSessionCreate,
+  videoPartPush, videoComplete, videoAbort, videoUpload, VIDEO_PART,
+  videoSubtitles, videoPreview, videoSaveSubtitles, videoDecideSubtitles, videoRetry, videoTranscode,
+  gcDraft, gcSave, gcPublish, gcPublishAuto, gcReviews, gcReviewDetail, gcApplications, gcDecide, gcDoc, gcText,
   createCourse, deleteCourse,
   draftNavigation, createChapter, createSection, createModuleNode,
   renameNode, deleteNode, removeModule, unpublishModule, publishNode, copyModuleNode, buildTree,
@@ -990,6 +1227,129 @@ if (require.main === module) {
         const r = await quizPublish(a1, a2);
         console.log(`status=${r.status} digest=${r.digest}`);
         console.log(JSON.stringify(r.data, null, 1).slice(0, 600));
+        break;
+      }
+      case 'video': {
+        // video <courseId> <nodeId>   读视频模块草稿 + 未完成会话
+        const d = await videoDraft(a1, a2);
+        console.log('草稿:', JSON.stringify({
+          processingStatus: d.processingStatus, videoObjectKey: d.videoObjectKey,
+          contentDigest: d.contentDigest && d.contentDigest.slice(0, 16) + '…',
+          declared: d.declaredMetadata, probed: d.probedMetadata,
+          subtitleCueCount: d.subtitleCueCount, errorCode: d.errorCode
+        }, null, 1));
+        const s = await videoSessionCurrent(a1, a2);
+        console.log('未完成会话:', s ? `${s.assetId} ${s.state} ${s.partCount}片 已传${(s.uploadedParts || []).length}片 到期${s.expiresAt}` : '无');
+        break;
+      }
+      case 'video-upload': {
+        // video-upload <courseId> <nodeId> <filePath> [--duration=12] [--dry]
+        const dur = (process.argv.slice(2).find(x => /^--duration=/.test(x)) || '').replace('--duration=', '');
+        const dry = process.argv.slice(2).includes('--dry');
+        if (!a3) { console.log('用法: video-upload <courseId> <nodeId> <filePath> [--duration=秒] [--dry]'); break; }
+        const out = await videoUpload(a1, a2, a3, {
+          durationSeconds: Number(dur) || 0, dryRun: dry, log: s => console.log('[upload]', s)
+        });
+        console.log(JSON.stringify(out, null, 1).slice(0, 2000));
+        break;
+      }
+      case 'video-abort': {
+        const s = await videoSessionCurrent(a1, a2);
+        if (!s) { console.log('没有未完成会话'); break; }
+        await videoAbort(a1, a2, s.assetId);
+        console.log('已放弃', s.assetId);
+        break;
+      }
+      case 'video-sub': {
+        // video-sub <courseId> <nodeId> [--gen] [--drop] 
+        // 读字幕；--gen 走平台自动生成；--drop 表示不要字幕直接 ready
+        const flags = process.argv.slice(2);
+        const d0 = await videoDraft(a1, a2);
+        console.log('状态', d0.processingStatus);
+        if (flags.includes('--gen') || flags.includes('--drop')) {
+          const r = await videoDecideSubtitles(a1, a2, flags.includes('--gen'));
+          console.log('决策完成 →', r.processingStatus, 'digest', (r.contentDigest || '').slice(0, 12));
+          break;
+        }
+        const s = await videoSubtitles(a1, a2);
+        console.log(`字幕 ${s.subtitleCues.length} 条，默认显示=${s.defaultShowSubtitles}`);
+        s.subtitleCues.forEach((c, i) => console.log(`  ${i + 1}. [${c.startMs}-${c.endMs}ms] ${c.text}`));
+        break;
+      }
+      case 'video-sub-save': {
+        // video-sub-save <courseId> <nodeId> <cues.json>
+        // cues.json: [{startMs,endMs,text}, ...]
+        const cues = JSON.parse(fs.readFileSync(a3, 'utf8'));
+        const cur = await videoSubtitles(a1, a2);
+        const r = await videoSaveSubtitles(a1, a2, {
+          subtitleCues: cues, defaultShowSubtitles: true, expectedContentDigest: cur.contentDigest
+        });
+        console.log('已保存字幕 →', r.processingStatus, '条数', (r.subtitleCues || []).length);
+        break;
+      }
+      case 'video-preview': {
+        const p = await videoPreview(a1, a2);
+        console.log(p.playbackUrl, '\n有效期(秒)', p.expiresInSeconds);
+        break;
+      }
+      case 'video-retry': {
+        if (process.argv.includes('--transcode')) {
+          const r = await videoTranscode(a1, a2);
+          console.log('转码 →', r.processingStatus);
+        } else {
+          const r = await videoRetry(a1, a2);
+          console.log('重试 →', r.processingStatus);
+        }
+        break;
+      }
+      case 'gc': {
+        // gc <courseId> <nodeId>
+        const d = await gcDraft(a1, a2);
+        console.log('已保存:', d.exists, 'digest', (d.contentDigest || '无').slice(0, 12));
+        console.log('人数', d.minParticipants ?? '-', '~', d.maxParticipants ?? '-', '截止', d.submissionDeadline || '未设');
+        console.log('任务内容:', gcText(d.instructions).trim() || '（空）');
+        console.log('评分维度:', gcText(d.rubric).trim() || '（空）');
+        break;
+      }
+      case 'gc-save': {
+        // gc-save <courseId> <nodeId> --task="..." --rubric="..." --min=2 --max=4 --deadline=2026-12-25T15:59:00Z
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const r = await gcSave(a1, a2, {
+          instructions: opt('task'), rubric: opt('rubric'),
+          minParticipants: opt('min'), maxParticipants: opt('max'),
+          submissionDeadline: opt('deadline')
+        });
+        console.log('已保存 digest', (r.contentDigest || '').slice(0, 12));
+        break;
+      }
+      case 'gc-publish': {
+        const r = await gcPublishAuto(a1, a2);
+        console.log(`发布 ✓ v${r.versionNo} ${r.publishedModuleVersionId}`);
+        break;
+      }
+      case 'gc-reviews': {
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const r = await gcReviews({ page: Number(opt('page') || 1), pageSize: 20, status: opt('status'), projectId: opt('project') });
+        const items = r.items || r.rows || (Array.isArray(r) ? r : []);
+        console.log(`共 ${r.total ?? items.length} 条`);
+        items.slice(0, 20).forEach(x => console.log(` ${x.id} ${x.status || ''} ${x.studentName || x.submitterName || ''}`));
+        break;
+      }
+      case 'gc-review': {
+        // gc-review <reviewId>
+        const r = await gcReviewDetail(a1);
+        console.log('状态', r.status || '-', '学生', r.studentName || r.submitterName || '-');
+        console.log('任务说明:', (r.taskInstructions || '').slice(0, 200));
+        console.log('提交内容:', JSON.stringify(r.submission || {}).slice(0, 600));
+        break;
+      }
+      case 'gc-applications': {
+        const r = await gcApplications({ page: 1, pageSize: 20, view: 'all' });
+        const items = r.items || r.rows || (Array.isArray(r) ? r : []);
+        console.log(`共 ${r.total ?? items.length} 条`);
+        items.slice(0, 20).forEach(x => console.log(` ${x.id} ${x.status || ''} ${x.applicantName || ''}`));
         break;
       }
       case 'sr': {
