@@ -52,6 +52,130 @@ const courseStructurePut = (courseId, nodes, expectedLockVersion) =>
     method: 'PUT', body: { nodes, expectedLockVersion }
   });
 
+// ---------- 课程结构（authoring/ops：章 / 节 / 模块 全生命周期） ----------
+// 这条路径不带 /api 前缀，属于 /teacher 路由组；写操作全部要 Idempotency-Key。
+// action 取值（实抓自课程大纲页前端）：create-chapter / create-section / create-module /
+// rename-node / publish-module / unpublish-module / remove-module / update-estimated-minutes
+// 排序走 PUT {expectedLockVersion, nodes}；删除章/节走 DELETE {courseNodeId, expectedLockVersion}
+
+const draftNavigation = courseId =>
+  api(`/teacher/courses/${encodeURIComponent(courseId)}/draft-navigation`)
+    .then(unwrap1)
+    .then(b => (b && b.result) || b);
+
+async function structureOp(courseId, body, method = 'POST') {
+  const r = await api(`/teacher/courses/${encodeURIComponent(courseId)}/authoring/ops`, {
+    method,
+    body,
+    headers: { 'Idempotency-Key': crypto.randomUUID() }
+  });
+  const d = r.data;
+  if (!d || d.ok !== true) {
+    const err = new Error(`${method} authoring/ops 失败: ${(d && (d.error || d.errorKind)) || ('HTTP ' + r.status)}`);
+    err.status = r.status;
+    err.payload = d;
+    throw err;
+  }
+  return d.result || {};
+}
+
+const createChapter = (courseId, title) =>
+  structureOp(courseId, { action: 'create-chapter', title });
+
+const createSection = (courseId, chapterId, title) =>
+  structureOp(courseId, { action: 'create-section', chapterId, title });
+
+const createModuleNode = (courseId, moduleType, parentNodeId, title) =>
+  structureOp(courseId, { action: 'create-module', moduleType, parentNodeId, title });
+
+const renameNode = (courseId, courseNodeId, title) => {
+  return draftNavigation(courseId).then(nav =>
+    structureOp(courseId, {
+      action: 'rename-node', courseNodeId,
+      expectedLockVersion: nav.workspace.lockVersion, title
+    }));
+};
+
+/** 删除：模块走 remove-module action；章/节走 DELETE（非空会报 not_empty） */
+async function deleteNode(courseId, courseNodeId) {
+  const nav = await draftNavigation(courseId);
+  const n = (nav.nodes || []).find(x => x.courseNodeId === courseNodeId);
+  if (!n) throw new Error('找不到节点 ' + courseNodeId);
+  if (n.nodeType === 'module') {
+    return structureOp(courseId, { action: 'remove-module', courseNodeId });
+  }
+  return structureOp(courseId, {
+    courseNodeId, expectedLockVersion: nav.workspace.lockVersion
+  }, 'DELETE');
+}
+
+const removeModule = (courseId, courseNodeId) =>
+  structureOp(courseId, { action: 'remove-module', courseNodeId });
+
+async function unpublishModule(courseId, courseNodeId, publishedVersionId, moduleLockVersion) {
+  if (publishedVersionId === undefined) {
+    const nav = await draftNavigation(courseId);
+    const n = (nav.nodes || []).find(x => x.courseNodeId === courseNodeId);
+    if (!n) throw new Error('找不到节点 ' + courseNodeId);
+    publishedVersionId = n.moduleCurrentPublishedVersionId || null;
+    moduleLockVersion = n.moduleLockVersion;
+    if (!publishedVersionId) throw new Error('该模块没有已发布版本，无需下架');
+  }
+  return structureOp(courseId, {
+    action: 'unpublish-module', courseNodeId,
+    expectedPublishedVersionId: publishedVersionId,
+    expectedModuleLockVersion: moduleLockVersion
+  });
+}
+
+/** 复制模块：副本插在源节点之后。URL 里的 nodeId 是被复制的源节点。
+ *  placement 必须是三个合法 UUID 或 null，缺字段会报
+ *  "Placement identities must be UUID values or null anchors"。 */
+async function copyModuleNode(courseId, courseNodeId, placement) {
+  if (!placement) {
+    const nav = await draftNavigation(courseId);
+    const nodes = nav.nodes || [];
+    const self = nodes.find(n => n.courseNodeId === courseNodeId);
+    if (!self) throw new Error('找不到节点 ' + courseNodeId);
+    const sibs = nodes
+      .filter(n => (n.parentNodeId || null) === (self.parentNodeId || null))
+      .sort((a, b) => (a.sortKey || 0) - (b.sortKey || 0));
+    const i = sibs.findIndex(n => n.courseNodeId === courseNodeId);
+    placement = {
+      parentNodeId: self.parentNodeId || null,
+      previousSiblingNodeId: courseNodeId,
+      nextSiblingNodeId: sibs[i + 1] ? sibs[i + 1].courseNodeId : null
+    };
+  }
+  const r = await api(
+    `/teacher/module-marketplace/courses/${encodeURIComponent(courseId)}/nodes/${encodeURIComponent(courseNodeId)}/copy`,
+    {
+      method: 'POST',
+      body: { targetCourseId: courseId, ...placement },
+      headers: { 'Idempotency-Key': crypto.randomUUID() }
+    }
+  );
+  if (!r.data || r.data.ok !== true) throw new Error('复制模块失败: ' + JSON.stringify(r.data).slice(0, 200));
+  return r.data.result || {};
+}
+
+/** 把扁平 nodes 还原成 章→节→模块 树 */
+function buildTree(nav) {
+  const nodes = nav.nodes || [];
+  const byParent = new Map();
+  for (const n of nodes) {
+    const k = n.parentNodeId || 'root';
+    if (!byParent.has(k)) byParent.set(k, []);
+    byParent.get(k).push(n);
+  }
+  for (const arr of byParent.values()) arr.sort((a, b) => (a.sortKey || 0) - (b.sortKey || 0));
+  const walk = (pid, depth) => (byParent.get(pid) || []).flatMap(n => [
+    { ...n, depth },
+    ...(n.nodeType === 'module' ? [] : walk(n.courseNodeId, depth + 1))
+  ]);
+  return walk('root', 0);
+}
+
 // ---------- 课件（reach-deck） ----------
 function deckQS(ids) {
   return new URLSearchParams({
@@ -319,12 +443,55 @@ function inspectDeck(doc) {
   });
 }
 
+/** 大响应专用：走 download 落盘再读，避免扩展消息通道超时 */
+async function downloadJson(reqPath, { method = 'GET', body, timeout = 150000 } = {}) {
+  const sink = path.join(process.env.TEMP || '/tmp',
+    `reach-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`);
+  const p = { path: reqPath, method, sink, maxMs: timeout - 20000 };
+  if (body !== undefined) p.body = typeof body === 'string' ? body : JSON.stringify(body);
+  const w = await call('download', p, timeout);
+  if (!w.ok) throw new Error(`download ${reqPath} 失败: ${w.error || JSON.stringify(w).slice(0, 160)}`);
+  if (w.status !== 200 && w.status !== 201) throw new Error(`download ${reqPath} HTTP ${w.status}`);
+  return JSON.parse(fs.readFileSync(sink, 'utf8'));
+}
+
+/** 平台侧「预览」：先取已发布版本的整份文档，再建 managed_preview 会话 */
+async function previewNode(courseId, courseNodeId) {
+  const raw = await downloadJson(
+    `/teacher/courses/${encodeURIComponent(courseId)}/preview/${encodeURIComponent(courseNodeId)}`);
+  const info = unwrap1({ data: raw }).result || unwrap1({ data: raw });
+  const sessionId = crypto.randomUUID();
+  const s = await downloadJson('/api/portal/teacher/reach-deck-preview-sessions', {
+    method: 'POST',
+    body: {
+      entryKind: 'managed_preview',
+      courseId,
+      courseNodeId,
+      expectedModuleId: info.moduleId,
+      expectedModuleVersionId: info.moduleVersionId,
+      expectedContentDigest: info.contentDigest,
+      expectedDraftRevision: null,
+      sessionId
+    }
+  });
+  const d = unwrap1({ data: s });
+  if (!d || !d.sessionId) throw new Error('预览会话失败: ' + JSON.stringify(d).slice(0, 200));
+  return {
+    sessionId: d.sessionId,
+    pages: (info.document && info.document.nativeSlides || []).length,
+    versionNo: info.versionNo,
+    moduleVersionId: info.moduleVersionId
+  };
+}
+
 module.exports = {
   api, courseGet, courseList, courseStructurePut,
   deckQS, deckDoc, deckPublish, deckNarrationRegenerate, jobWait,
   quizDraft, quizPublish,
   createCourse, deleteCourse,
-  previewSession, inspectDeck,
+  draftNavigation, createChapter, createSection, createModuleNode,
+  renameNode, deleteNode, removeModule, unpublishModule, copyModuleNode, buildTree,
+  previewSession, inspectDeck, previewNode, downloadJson,
   // 教学运营
   unwrap1, projects, resolveProject, projectTracks, projectStudents, projectProgress,
   classroomOverview, classroomTracks, classroomStudyTime, classroomModuleVersions,
@@ -337,7 +504,7 @@ module.exports = {
 
 // ---------------- CLI ----------------
 if (require.main === module) {
-  const [cmd, a1, a2] = process.argv.slice(2);
+  const [cmd, a1, a2, a3, a4] = process.argv.slice(2);
   const readIds = f => JSON.parse(fs.readFileSync(f, 'utf8')).ids;
   (async () => {
     switch (cmd) {
@@ -540,6 +707,57 @@ if (require.main === module) {
         (r.items || []).forEach(d => console.log(`${d.displayOrder}\t${d.key}\t${d.name}`));
         break;
       }
+      // ---------- 课程结构（章 / 节 / 模块） ----------
+      case 'tree': {
+        const nav = await draftNavigation(a1);
+        const rows = buildTree(nav);
+        console.log(`课程 ${nav.code || nav.courseId} · lockVersion ${nav.workspace.lockVersion} · ${rows.length} 个节点`);
+        for (const n of rows) {
+          const pad = '  '.repeat(n.depth);
+          const tag = n.nodeType === 'chapter' ? '章' : n.nodeType === 'section' ? '节' : (n.moduleType || '模块');
+          const name = n.title || n.moduleTitle || '(未命名)';
+          const mark = n.moduleCurrentPublishedVersionId ? ' ·已发布' : '';
+          console.log(`${pad}[${tag}] ${name}${mark}  (${n.courseNodeId})`);
+        }
+        break;
+      }
+      case 'add-chapter': {
+        const r = await createChapter(a1, a2);
+        console.log(`新建章 ✓ ${r.title || a2}  ${r.courseNodeId || ''}  lock=${r.lockVersion ?? ''}`);
+        break;
+      }
+      case 'add-section': {
+        const r = await createSection(a1, a2, a3);
+        console.log(`新建节 ✓ ${r.title || a3}  ${r.courseNodeId || ''}  lock=${r.lockVersion ?? ''}`);
+        break;
+      }
+      case 'add-node': {
+        // add-node <courseId> <moduleType> <parentNodeId|-> <title>
+        const parent = a3 === '-' || a3 === 'root' ? null : a3;
+        const r = await createModuleNode(a1, a2, parent, a4);
+        console.log(`新建模块 ✓ [${a2}] ${r.title || a4}  ${r.courseNodeId || ''}  lock=${r.lockVersion ?? ''}`);
+        break;
+      }
+      case 'rename': {
+        const r = await renameNode(a1, a2, a3);
+        console.log(`重命名 ✓ ${r.title || a3}  lock=${r.lockVersion ?? ''}`);
+        break;
+      }
+      case 'rm-node': {
+        const r = await deleteNode(a1, a2);
+        console.log(`删除 ✓ ${a2} (${r.nodeType}) lock=${r.lockVersion ?? ''}`);
+        break;
+      }
+      case 'copy-node': {
+        const r = await copyModuleNode(a1, a2);
+        console.log(`复制 ✓ ${JSON.stringify(r).slice(0, 200)}`);
+        break;
+      }
+      case 'unpublish': {
+        const r = await unpublishModule(a1, a2, a3 || null, a4 ? Number(a4) : null);
+        console.log(`下架 ✓ ${JSON.stringify(r).slice(0, 200)}`);
+        break;
+      }
       // ---------- 内容自检 / 讲稿 / 预览 / 风险 ----------
       case 'pages': {
         const ids = readIds(a1);
@@ -582,6 +800,12 @@ if (require.main === module) {
         const r = await previewSession(ids);
         console.log(`预览会话 ${r.sessionId}`);
         console.log(`平台侧读到 ${r.pages} 页 · entryKind=${r.entryKind} · workspace=${r.target.workspaceType} · rev=${r.target.draftRevision}`);
+        break;
+      }
+      case 'preview-node': {
+        const r = await previewNode(a1, a2);
+        console.log(`平台预览会话 ${r.sessionId}`);
+        console.log(`已发布版本 v${r.versionNo} · ${r.pages} 页 · ${r.moduleVersionId}`);
         break;
       }
       case 'risks': {
