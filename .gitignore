@@ -12,3 +12,4 @@ Thumbs.db
 pipeline/course-ids.json
 pipeline/course-ids-*.json
 !pipeline/course-ids.example.json
+pipeline/ids-manifest.json
