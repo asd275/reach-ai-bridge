@@ -115,6 +115,11 @@ async function handle(method, p) {
     return net.slice(-limit);
   }
 
+  if (method === 'netAll') {
+    await chrome.storage.local.set({ netAll: !!p.on });
+    return { netAll: !!p.on };
+  }
+
   if (method === 'netClear') {
     await chrome.storage.local.set({ net: [] });
     return { cleared: true };
@@ -239,9 +244,9 @@ async function handle(method, p) {
               el.dispatchEvent(new Event('change', { bubbles: true }));
               return { ok: true, value: el.value };
             }
-            // 通用文本写入：input/textarea 走原生 setter，contenteditable / 富文本编辑器
-            // （ProseMirror、Slate、Lexical 这类）走 execCommand('insertText')，
-            // 这样 beforeinput/input 事件是浏览器真实派发的，受控组件才会同步状态。
+            // 通用文本写入：input/textarea 走原生 setter；contenteditable / 富文本
+            // （ProseMirror、Slate、Lexical）走 execCommand('insertText')，让浏览器真实
+            // 派发 beforeinput/input，受控组件才会同步状态。
             case 'type': {
               const text = a.value == null ? '' : String(a.value);
               el.focus();
@@ -258,10 +263,10 @@ async function handle(method, p) {
               sel.removeAllRanges();
               sel.addRange(range);
               if (a.replace !== false) document.execCommand('delete', false, null);
-              let ok = false;
-              try { ok = document.execCommand('insertText', false, text); } catch (e) { ok = false; }
+              let done = false;
+              try { done = document.execCommand('insertText', false, text); } catch (e) { done = false; }
               const got = (el.innerText || el.textContent || '').trim();
-              if (!ok || got.length < text.trim().length) {
+              if (!done || got.length < text.trim().length) {
                 el.textContent = text;
                 el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
               }
@@ -317,48 +322,6 @@ async function handle(method, p) {
     if (!ru) throw new Error('上传没有返回结果');
     if (!ru.ok) throw new Error(ru.error);
     return ru;
-  }
-
-  // 把本机真实文件塞进页面的 input[type=file]，再派发 change，让页面自己走它的上传逻辑。
-  // 用途：抓那种「只有点上传才会发请求」的接口（如批量导入），参数 { file, selector?, index?, name?, mime? }
-  if (method === 'setFile') {
-    const tabId = await pickTab(p.tabId);
-    if (!p.file) throw new Error('setFile 需要 file（本地绝对路径）');
-    const fr = await fetch('http://127.0.0.1:8787/sink?path=' + encodeURIComponent(p.file), { cache: 'no-store' });
-    if (!fr.ok) throw new Error('读本地文件失败 HTTP ' + fr.status);
-    const bytes = new Uint8Array(await fr.arrayBuffer());
-    let s = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    const b64 = btoa(s);
-    const out = await chrome.scripting.executeScript({
-      target: { tabId },
-      world: 'ISOLATED',
-      args: [JSON.stringify({
-        selector: p.selector || 'input[type=file]',
-        index: p.index || 0,
-        name: p.name || (p.file.split(/[\\/]/).pop()),
-        mime: p.mime || 'text/csv',
-        b64
-      })],
-      func: (raw) => {
-        const a = JSON.parse(raw);
-        const els = document.querySelectorAll(a.selector);
-        const el = els[a.index];
-        if (!el) return { ok: false, error: '找不到文件输入框: ' + a.selector + ' 共 ' + els.length + ' 个' };
-        const bin = atob(a.b64);
-        const u8 = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-        const f = new File([u8], a.name, { type: a.mime });
-        const dt = new DataTransfer();
-        dt.items.add(f);
-        el.files = dt.files;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        return { ok: true, count: el.files.length, name: el.files[0] && el.files[0].name, size: el.files[0] && el.files[0].size };
-      }
-    });
-    const rf = out && out[0] && out[0].result;
-    if (!rf) throw new Error('setFile 没有返回结果');
-    return rf;
   }
 
   // 流式读取：有的接口边推送边保持连接，常规 fetch 永远等不到结尾，这里读到上限就主动断开
@@ -638,8 +601,16 @@ chrome.webRequest.onBeforeRequest.addListener(
   d => {
     const isApi = /^https:\/\/teacher\.reachacademy\.cn\/api\//.test(d.url);
     const isWrite = d.method !== 'GET' && /^https:\/\/teacher\.reachacademy\.cn\//.test(d.url);
-    if (!isApi && !isWrite) return;
-    save({ rid: d.requestId, t: Date.now(), method: d.method, url: d.url, headers: {}, body: decodeBody(d.requestBody) });
+    if (isApi || isWrite) {
+      save({ rid: d.requestId, t: Date.now(), method: d.method, url: d.url, headers: {}, body: decodeBody(d.requestBody) });
+      return;
+    }
+    // 抓静态资源（chunk / 页面）要临时开 netAll，默认关
+    chrome.storage.local.get('netAll').then(({ netAll }) => {
+      if (!netAll) return;
+      if (d.type === 'image' || d.type === 'font') return;
+      save({ rid: d.requestId, t: Date.now(), method: d.method, url: d.url, headers: {}, body: decodeBody(d.requestBody) });
+    });
   },
   { urls: ['https://teacher.reachacademy.cn/*'] },
   ['requestBody']

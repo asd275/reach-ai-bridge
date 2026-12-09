@@ -1865,6 +1865,54 @@ const groupApplications = ({ page = 1, pageSize = 20 } = {}) =>
 const voiceClones = () => api('/api/teacher/voice-clones').then(unwrap1);
 const voiceSlots = () => api('/api/teacher/voice-clones/slots').then(unwrap1);
 const timetables = () => api('/api/portal/teacher/me/timetables').then(unwrap1);
+
+// ---------- 我的课表写操作（第 7 批实测） ----------
+// POST 建表、PATCH 改名（整体校验，name 必填）、POST /slots 加时段、DELETE /slots 删时段、DELETE 删表。
+// 注意 PUT /timetables/{id} 与 PUT /timetables 都是 405「教师课表路径不受支持」，改时段只能删了重加。
+const TIMETABLES = '/api/portal/teacher/me/timetables';
+const timetableCreate = name =>
+  api(TIMETABLES, { method: 'POST', body: { name } }).then(unwrap1);
+const timetablePatch = (id, patch) =>
+  api(`${TIMETABLES}/${id}`, { method: 'PATCH', body: patch }).then(unwrap1);
+const timetableDelete = id => api(`${TIMETABLES}/${id}`, { method: 'DELETE' }).then(r => r.data);
+const timetableSlotAdd = (id, slot) =>
+  api(`${TIMETABLES}/${id}/slots`, { method: 'POST', body: slot }).then(unwrap1);
+const timetableSlotDelete = (id, slotId) =>
+  api(`${TIMETABLES}/${id}/slots/${slotId}`, { method: 'DELETE' }).then(r => r.data);
+
+// ---------- 测验批阅（7.x，第 7 批实测） ----------
+// 关键：AI 已批完的提交，教师"改分"不是直接改，而是 PUT review-draft 存草稿，
+// 再 POST publications 下发；GET publications 是下发历史。草稿一旦建立无法删除（DELETE 405）。
+const QREV = '/api/teacher/quiz/review/submissions';
+/** 提交详情。有作答的卷子响应很大（含 PDF/图片引用），走 download 落盘，别用 api 通道 */
+const reviewSubmission = async (id, timeout = 180000) => {
+  const raw = await downloadJson(`${QREV}/${id}`, { timeout });
+  return raw && raw.data !== undefined ? raw.data : raw;
+};
+const reviewDraftGet = (id, timeout = 180000) => api(`${QREV}/${id}/review-draft`, { timeout }).then(unwrap1);
+const reviewDraftSave = (id, { expectedDraftRevision = 0, expectedSourceFingerprint, content }) =>
+  api(`${QREV}/${id}/review-draft`, {
+    method: 'PUT',
+    body: { expectedDraftRevision, expectedSourceFingerprint, content }
+  }).then(unwrap1);
+const reviewPublications = (id, beforeSequence) =>
+  api(`${QREV}/${id}/publications${beforeSequence ? `?beforeSequence=${beforeSequence}` : ''}`).then(unwrap1);
+/** 下发（7.3）。会真正推给学生成绩，调用前必须确认。 */
+const reviewPublish = (id, { expectedDraftRevision = 0, expectedSourceFingerprint, content }) =>
+  api(`${QREV}/${id}/publications`, {
+    method: 'POST',
+    body: { expectedDraftRevision, expectedSourceFingerprint, content },
+    headers: { 'Idempotency-Key': crypto.randomUUID() }
+  }).then(r => ({ ok: r.status === 200, status: r.status, data: r.data }));
+/** 启动批阅（批量批阅的底座）：对一份提交开一次批阅会话 */
+const reviewStart = (id, body = {}) =>
+  api(`${QREV}/${id}/review-start`, {
+    method: 'POST', body, headers: { 'Idempotency-Key': crypto.randomUUID() }
+  }).then(r => ({ ok: r.status === 200, status: r.status, data: r.data }));
+
+// ---------- 课堂看板补充（9.3） ----------
+const classroomStudentBrief = (pid, studentId) =>
+  api(`/api/teacher/classroom/${pid}/classroom/students/${studentId}/brief`).then(unwrap1);
 const knowledgeBase = (courseId, { offset = 0, limit = 10, query = '' } = {}) =>
   api(`/api/portal/teacher/courses/${courseId}/knowledge-base?offset=${offset}&limit=${limit}&query=${encodeURIComponent(query)}`).then(unwrap1);
 const srlDefinitions = () => api('/api/teacher/srl/definitions').then(unwrap1);
@@ -2041,6 +2089,7 @@ module.exports = {
   // 教学运营
   unwrap1, projects, resolveProject, projectTracks, projectStudents, projectProgress,
   classroomOverview, classroomTracks, classroomStudyTime, classroomModuleVersions,
+  classroomStudentBrief,
   trackPage, trackFilterOptions, trackGet, trackAssignment, changeRequests, pendingChanges,
   defaultTracks, defaultTrack, defaultTrackModules, assignmentPlans, trackCatalog,
   createProject, updateProject, addProjectStudent, onboardStudent, removeProjectStudent,
@@ -2055,7 +2104,9 @@ module.exports = {
   nodeReuse, nodeConvert, copyCourse,
   assessments, assessmentFilters, quizReviewSubmissions, quizMissingRisks,
   groupReviews, groupApplications,
-  voiceClones, voiceSlots, timetables, knowledgeBase, srlDefinitions
+  voiceClones, voiceSlots, timetables, knowledgeBase, srlDefinitions,
+  timetableCreate, timetablePatch, timetableDelete, timetableSlotAdd, timetableSlotDelete,
+  reviewSubmission, reviewDraftGet, reviewDraftSave, reviewPublications, reviewPublish, reviewStart,
 };
 
 // ---------------- CLI ----------------
@@ -3048,7 +3099,151 @@ if (require.main === module) {
       }
       case 'timetable': {
         const r = await timetables();
-        (Array.isArray(r) ? r : []).forEach(t => console.log(`${t.id}\t${t.name}\t${(t.slots || []).length} 时段`));
+        (Array.isArray(r) ? r : []).forEach(t => {
+          console.log(`${t.id}\t${t.name}\t${(t.slots || []).length} 时段\tlock=${t.lockVersion}`);
+          (t.slots || []).sort((x, y) => x.weekday - y.weekday || String(x.startTime).localeCompare(String(y.startTime)))
+            .forEach(s => console.log(`   周${s.weekday} ${String(s.startTime).slice(0, 5)}-${String(s.endTime).slice(0, 5)} ${s.title}  (${s.id})`));
+        });
+        break;
+      }
+      case 'tt-new': {
+        if (!a1) { console.log('用法: tt-new <课表名>'); break; }
+        const r = await timetableCreate(a1);
+        console.log(`已新建 ${r.name}  ${r.id}`);
+        break;
+      }
+      case 'tt-rename': {
+        if (!a2) { console.log('用法: tt-rename <id> <新名字>  （PATCH 是整体校验，name 必填）'); break; }
+        const r = await timetablePatch(a1, { name: a2 });
+        console.log(`已改名 ${r.name}  lock=${r.lockVersion}`);
+        break;
+      }
+      case 'tt-slot-add': {
+        // tt-slot-add <课表id> <星期1-7> <HH:mm> <HH:mm> <时段名>
+        if (!a4) { console.log('用法: tt-slot-add <课表id> <1-7> <08:00> <08:45> <时段名>'); break; }
+        const r = await timetableSlotAdd(a1, { weekday: Number(a2), startTime: a3, endTime: a4, title: a5 || '未命名' });
+        console.log(`已加时段 周${r.weekday} ${r.startTime}-${r.endTime} ${r.title}  (${r.id})`);
+        break;
+      }
+      case 'tt-slot-del': {
+        if (!a2) { console.log('用法: tt-slot-del <课表id> <时段id>'); break; }
+        const r = await timetableSlotDelete(a1, a2);
+        console.log('已删时段', JSON.stringify(r).slice(0, 100));
+        break;
+      }
+      case 'tt-del': {
+        if (!a1) { console.log('用法: tt-del <课表id>'); break; }
+        const r = await timetableDelete(a1);
+        console.log('已删课表', JSON.stringify(r).slice(0, 100));
+        break;
+      }
+      case 'reviews': {
+        // reviews [projectId] [--status=]
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const qs = [a1 ? `projectId=${a1}` : '', opt('status') ? `status=${opt('status')}` : '', 'limit=50'].filter(Boolean).join('&');
+        const r = await quizReviewSubmissions(qs);
+        const items = Array.isArray(r) ? r : (r.items || []);
+        console.log(`提交 ${items.length} 条`);
+        items.slice(0, 15).forEach(i => console.log(
+          `  ${i.submissionId}  ${i.studentName || '-'}  ${i.status}  ${i.recovery && i.recovery.state || '-'}  ${i.totalScore} 分  ${String(i.moduleTitle).slice(0, 20)}`));
+        break;
+      }
+      case 'review-show': {
+        if (!a1) { console.log('用法: review-show <submissionId>'); break; }
+        const d = await reviewSubmission(a1);
+        const dr = await reviewDraftGet(a1);
+        console.log(`${d.studentName || '-'}  ${String(d.moduleTitle).slice(0, 30)}  用时 ${Math.round((d.durationSeconds || 0) / 60)} 分  总分 ${d.feedforwardOverall && d.feedforwardOverall.totalScore}`);
+        console.log(`题数 ${(d.feedforwardQuestions || []).length}  草稿 ${dr.draft ? `rev${dr.draft.revision}/${dr.draft.state}` : '无'}  可编辑 ${dr.editable}`);
+        console.log(`官方可改指纹 ${String(dr.sourceFingerprint).slice(0, 16)}…  已下发 ${dr.currentPublicationId ? '是' : '否'}`);
+        const qs = (dr.official && dr.official.result && dr.official.result.questions) || [];
+        qs.forEach(q => console.log(`  ${q.id.slice(0, 18)}…  ${q.score && q.score.value}/${q.maxScore}  ${q.grading && q.grading.result}  ${q.grading && q.grading.source}${q.feedback ? ' 有反馈' : ''}`));
+        break;
+      }
+      case 'review-save': {
+        // review-save <submissionId> [--q=<题id>=<分>]... [--comment=]
+        if (!a1) { console.log('用法: review-save <submissionId> --q=<题id>=<分> [--comment=总评] [--dry]'); break; }
+        const args = process.argv.slice(2);
+        const setQ = args.filter(x => x.startsWith('--q=')).map(x => x.slice(4));
+        const comment = (args.find(x => x.startsWith('--comment=')) || '').slice(10);
+        const dry = args.includes('--dry');
+        const dr = await reviewDraftGet(a1);
+        const base = dr.draft && dr.draft.state === 'editing' ? dr.draft.content : dr.official;
+        const content = JSON.parse(JSON.stringify(base));
+        const qs = (content.result && content.result.questions) || [];
+        let changed = 0;
+        for (const spec of setQ) {
+          const at = spec.lastIndexOf('=');
+          const qid = spec.slice(0, at), score = Number(spec.slice(at + 1));
+          const q = qs.find(x => String(x.id) === qid || String(x.id).startsWith(qid));
+          if (!q) { console.log('  找不到题', qid); continue; }
+          q.score = { ...(typeof q.score === 'object' ? q.score : {}), value: score, source: 'teacher' };
+          q.grading = { ...(q.grading || {}), source: 'teacher', result: score >= q.maxScore ? 'correct' : score === 0 ? 'incorrect' : 'partial' };
+          q.status = 'graded';
+          changed++;
+        }
+        if (comment) {
+          content.result.overall = { ...(content.result.overall || {}), comment: { format: 'tiptap', source: 'teacher', content: comment } };
+        }
+        const total = qs.reduce((n, q) => n + (q.score && typeof q.score.value === 'number' ? q.score.value : 0), 0);
+        content.score = total;
+        if (content.result && content.result.overall) content.result.overall.totalScore = total;
+        console.log(`改了 ${changed} 题，总分 ${total}${comment ? '，含总评' : ''}`);
+        if (dry) { console.log('--dry：未提交'); break; }
+        const saved = await reviewDraftSave(a1, {
+          expectedDraftRevision: dr.draft ? dr.draft.revision : 0,
+          expectedSourceFingerprint: dr.sourceFingerprint,
+          content
+        });
+        console.log(`草稿已保存 rev${saved.revision || '?'}  （只是草稿，学生看不到；要下发用 review-publish）`);
+        break;
+      }
+      case 'review-pubs': {
+        if (!a1) { console.log('用法: review-pubs <submissionId>'); break; }
+        const r = await reviewPublications(a1);
+        const items = r.items || [];
+        console.log(`下发历史 ${items.length} 条`);
+        items.forEach(i => console.log('  ' + JSON.stringify(i).slice(0, 180)));
+        break;
+      }
+      case 'review-publish': {
+        if (!a1) { console.log('用法: review-publish <submissionId> --yes  （会推送给学生，必须带 --yes）'); break; }
+        if (!process.argv.includes('--yes')) { console.log('这条会让学生看到新成绩，确认后加 --yes 再跑'); break; }
+        const dr = await reviewDraftGet(a1);
+        if (!dr.draft) { console.log('没有草稿，先 review-save'); break; }
+        const r = await reviewPublish(a1, {
+          expectedDraftRevision: dr.draft.revision,
+          expectedSourceFingerprint: dr.sourceFingerprint,
+          content: dr.draft.content
+        });
+        console.log(r.ok ? '已下发' : '下发失败', r.status, JSON.stringify(r.data).slice(0, 300));
+        break;
+      }
+      case 'board': {
+        // board [projectId] [--sort=online_first|stage]
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const r = await classroomOverview(a1, { sort: opt('sort') || 'online_first' });
+        let total = 0, online = 0;
+        (r.studentGroups || []).forEach(g => {
+          const ss = g.students || [];
+          total += ss.length;
+          ss.forEach(s => { if (s.presence && s.presence.online) online++; });
+        });
+        console.log(`快照 ${r.generatedAt}  在线窗口 ${r.onlineWindowSeconds}s  分组 ${(r.studentGroups || []).length}  学生 ${total}  在线 ${online}`);
+        (r.studentGroups || []).forEach(g => {
+          console.log(` [${g.kind}] ${g.key}  模块 ${g.moduleVersionId ? String(g.moduleVersionId).slice(0, 8) : '-'}  学生 ${(g.students || []).length}`);
+          (g.students || []).slice(0, 8).forEach(s => console.log(`   ${s.studentName}  ${s.presence && s.presence.online ? '在线' : '离线'}  ${(s.currentActivity && s.currentActivity.moduleTitle) || '-'}  ${(s.stage && s.stage.label) || ''}`));
+        });
+        break;
+      }
+      case 'board-stu': {
+        if (!a2) { console.log('用法: board-stu <projectId> <studentId>'); break; }
+        const b = await classroomStudentBrief(a1, a2);
+        console.log(`截至 ${b.asOf}`);
+        if (b.completion) console.log(`完成 ${b.completion.completedModules}/${b.completion.totalModules}`);
+        if (b.currentModule) console.log(`当前位置 ${b.currentModule.moduleTitle}  最后活动 ${b.currentModule.lastActivityAt}`);
+        (b.attentionNotes || []).forEach(n => console.log(` 注意 ${n.code} ${n.count ?? ''}`));
         break;
       }
       case 'srl': {
