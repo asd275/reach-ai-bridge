@@ -28,7 +28,10 @@ if (-not $studio) {
 }
 Check 'course-studio 仓库' ([bool]$studio) '私有仓库，先登录 GitHub 再克隆：gh auth login 或配置 PAT，然后 git clone 到本仓库同级目录'
 if ($studio) {
-  Check 'venv 已建' (Test-Path (Join-Path $studio '.venv\Scripts\python.exe')) "cd `"$studio`"; python -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt"
+  $pyexe = Join-Path $studio '.venv\Scripts\python.exe'
+  Check 'venv 已建' (Test-Path $pyexe) "cd `"$studio`"; python -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt"
+  $pwCache = if ($env:PLAYWRIGHT_BROWSERS_PATH) { $env:PLAYWRIGHT_BROWSERS_PATH } else { Join-Path $env:LOCALAPPDATA 'ms-playwright' }
+  Check 'playwright 内核（Chromium）' (Test-Path $pwCache) "画质检查靠它，120MB 左右：cd `"$studio`"; .\.venv\Scripts\python.exe -m playwright install chromium"
   Check 'API 密钥 config.json' (Test-Path (Join-Path $studio 'course-site\config.json')) '复制 course-site\config.example.json 为 config.json，填 deepseek 的 api_key / base_url / model'
   Check '平台渲染器' (Test-Path (Join-Path $repo 'tools\deck-style.js')) '仓库不完整，重新克隆本仓库'
 }

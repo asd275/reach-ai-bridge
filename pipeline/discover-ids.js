@@ -15,7 +15,9 @@ const OUT = path.join(__dirname);
 
 const courseId = process.argv[2];
 const WRITE = process.argv.includes('--write');
-if (!courseId) { console.error('用法: node discover-ids.js <courseId> [--write]'); process.exit(1); }
+const pickIdx = process.argv.indexOf('--pick');
+const PICK = pickIdx > 0 ? Number(process.argv[pickIdx + 1]) : 0;
+if (!courseId) { console.error('用法: node discover-ids.js <courseId> [--write] [--pick <序号>]'); process.exit(1); }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function bridge(tool, p = {}, t = 90000) {
@@ -86,7 +88,7 @@ async function bridge(tool, p = {}, t = 90000) {
     console.log(`     node=${n.courseNodeId}  mod=${n.moduleId}  ver=${n.moduleVersionId}  ${n.status || ''}`);
   });
 
-  if (!WRITE) { console.log('\n（预览模式，加 --write 才会落盘）'); await bridge('close', { tabId }); return; }
+  if (!WRITE && !PICK) { console.log('\n（预览模式，加 --write 才会落盘，或用 --pick <序号> 直接指定出课目标）'); await bridge('close', { tabId }); return; }
 
   const written = [];
   for (const n of nodes) {
@@ -111,5 +113,27 @@ async function bridge(tool, p = {}, t = 90000) {
 
   console.log(`\n已写 ${written.length} 个 ids 文件 + ids-manifest.json`);
   written.forEach(w => console.log(`  ${w.f}  ←  ${w.t}`));
+
+  // --pick <序号>：把这个模块直接写成 course-ids.json，省掉手工填六个 id
+  if (PICK) {
+    const n = nodes[PICK - 1];
+    if (!n) throw new Error(`序号越界：只有 ${nodes.length} 个节点`);
+    if (!n.moduleVersionId) throw new Error(`第 ${PICK} 个节点没有草稿版本，换一个`);
+    const payload = {
+      ids: {
+        organizationId: org,
+        courseId,
+        courseWorkspaceType: 'draft',
+        courseNodeId: n.courseNodeId,
+        moduleId: n.moduleId,
+        moduleVersionId: n.moduleVersionId,
+        moduleTitle: n.title
+      }
+    };
+    fs.writeFileSync(path.join(OUT, 'course-ids.json'),
+      JSON.stringify(payload, null, 2) + '\n', 'utf8');
+    console.log(`\n已写成 course-ids.json ← 第 ${PICK} 个：${n.title}`);
+  }
+
   await bridge('close', { tabId });
 })().catch(e => { console.error('FATAL', e.message); process.exit(1); });

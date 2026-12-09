@@ -57,8 +57,25 @@ async function pull(name) {
   if (!srcFile) { console.error('用法: node push-native.js <nativeSlides.json>'); process.exit(1); }
   const src = JSON.parse(fs.readFileSync(srcFile, 'utf8'));
 
-  const base = await pull('nn-base.json');
+  let base = await pull('nn-base.json');
+
+  // 新建模块在前端从未打开过时没有编辑工作区，materialized 为 false，
+  // 此时读不到基线 rev/digest，必须先 blank 建一份空白文档。
+  if (!base.materialized) {
+    console.log('模块还没有编辑工作区，先 blank 初始化…');
+    const b = await bridge('api', {
+      path: `/api/reach-deck/workspace/blank?${qs(true)}`, method: 'POST', body: {}
+    }, 90000);
+    const bst = b.result?.status ?? b.status;
+    console.log('blank http=%s', bst);
+    if (bst !== 200 && bst !== 201 && bst !== 409) {
+      throw new Error('blank 初始化失败：' + JSON.stringify(b).slice(0, 400));
+    }
+    base = await pull('nn-base.json');
+  }
+
   const mat = base.materialization;
+  if (!mat) throw new Error('基线仍无 materialization，模块状态异常：' + JSON.stringify(base).slice(0, 200));
   console.log('基线 draftRevision=%s digest=%s', mat.draftRevision, mat.contentDigest);
 
   const pages = src.nativeSlides.map((n, i) => ({
