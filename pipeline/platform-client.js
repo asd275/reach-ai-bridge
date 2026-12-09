@@ -112,6 +112,10 @@ async function deleteNode(courseId, courseNodeId) {
 const removeModule = (courseId, courseNodeId) =>
   structureOp(courseId, { action: 'remove-module', courseNodeId });
 
+/** 发布模块（走 authoring/ops，比 /api/reach-deck/publication/module 更轻，不需要 digest） */
+const publishNode = (courseId, courseNodeId) =>
+  structureOp(courseId, { action: 'publish-module', courseNodeId });
+
 async function unpublishModule(courseId, courseNodeId, publishedVersionId, moduleLockVersion) {
   if (publishedVersionId === undefined) {
     const nav = await draftNavigation(courseId);
@@ -490,7 +494,7 @@ module.exports = {
   quizDraft, quizPublish,
   createCourse, deleteCourse,
   draftNavigation, createChapter, createSection, createModuleNode,
-  renameNode, deleteNode, removeModule, unpublishModule, copyModuleNode, buildTree,
+  renameNode, deleteNode, removeModule, unpublishModule, publishNode, copyModuleNode, buildTree,
   previewSession, inspectDeck, previewNode, downloadJson,
   // 教学运营
   unwrap1, projects, resolveProject, projectTracks, projectStudents, projectProgress,
@@ -754,8 +758,13 @@ if (require.main === module) {
         break;
       }
       case 'unpublish': {
-        const r = await unpublishModule(a1, a2, a3 || null, a4 ? Number(a4) : null);
+        const r = await unpublishModule(a1, a2, a3, a4 ? Number(a4) : undefined);
         console.log(`下架 ✓ ${JSON.stringify(r).slice(0, 200)}`);
+        break;
+      }
+      case 'publish-node': {
+        const r = await publishNode(a1, a2);
+        console.log(`发布 ✓ ${JSON.stringify(r).slice(0, 200)}`);
         break;
       }
       // ---------- 内容自检 / 讲稿 / 预览 / 风险 ----------
