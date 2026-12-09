@@ -132,10 +132,98 @@ async function quizPublish(courseId, nodeId, digest) {
   return { status: r.status, data: unwrap(r), digest: d };
 }
 
+// ---------- 教学运营（轨道 / 课堂 / 测验批阅 / 小组 / 音色 / 知识库） ----------
+// 这一族接口是 {code,message,data} 一层包装，和 quiz 的两层不一样
+// api() 返回的 r.data 已经是响应体，所以要先剥掉外面的 {code,message,data}
+const unwrap1 = r => {
+  const body = r && r.data !== undefined ? r.data : r;
+  if (body && typeof body === 'object' && 'code' in body && 'data' in body) return body.data;
+  return body;
+};
+
+// 班级（平台叫 project）
+const projects = () => api('/api/portal/teacher/me/projects').then(unwrap1);
+async function resolveProject(nameOrId) {
+  const list = await projects();
+  const arr = Array.isArray(list) ? list : (list.items || []);
+  const hit = arr.find(p => p.id === nameOrId)
+    || arr.find(p => p.name === nameOrId)
+    || arr.find(p => String(p.name || '').includes(nameOrId));
+  if (!hit) throw new Error(`找不到班级「${nameOrId}」，可选：${arr.map(p => p.name).join(' / ')}`);
+  return hit;
+}
+const projectTracks = pid => api(`/api/portal/teacher/me/projects/${pid}/tracks`).then(unwrap1);
+const projectStudents = (pid, page = 1, pageSize = 50) =>
+  api(`/api/portal/teacher/me/projects/${pid}/class-students?page=${page}&pageSize=${pageSize}`).then(unwrap1);
+const projectProgress = pid =>
+  api(`/api/portal/teacher/me/projects/${pid}/overall-progress`).then(unwrap1);
+
+// 课堂实时看板
+const classroomOverview = (pid, { trackScope = 'all', sort = 'online_first' } = {}) =>
+  api(`/api/teacher/classroom/${pid}/classroom/overview?trackScope=${trackScope}&sort=${sort}`).then(unwrap1);
+const classroomTracks = pid => api(`/api/teacher/classroom/${pid}/classroom/tracks`).then(unwrap1);
+const classroomStudyTime = pid => api(`/api/teacher/classroom/${pid}/classroom/study-time-summary`).then(unwrap1);
+const classroomModuleVersions = pid => api(`/api/teacher/classroom/${pid}/classroom/module-versions`).then(unwrap1);
+
+// 学生轨道
+const trackPage = ({ page = 1, pageSize = 20, lockFilter = 'all', projectId, trackName } = {}) => {
+  const q = new URLSearchParams({ page, pageSize, lockFilter });
+  if (projectId) q.set('projectId', projectId);
+  if (trackName) q.set('trackName', trackName);
+  return api(`/api/portal/teacher/me/tracks/resource-summaries/page?${q}`).then(unwrap1);
+};
+const trackFilterOptions = () =>
+  api('/api/portal/teacher/me/tracks/resource-summaries/filter-options').then(unwrap1);
+const trackGet = id => api(`/api/portal/teacher/me/tracks/${id}`).then(unwrap1);
+const trackAssignment = id => api(`/api/portal/teacher/me/tracks/${id}/assignment-projection`).then(unwrap1);
+const changeRequests = ({ page = 1, pageSize = 20, status = 'pending' } = {}) =>
+  api(`/api/portal/teacher/me/tracks/change-requests/page?page=${page}&pageSize=${pageSize}&status=${status}`).then(unwrap1);
+const pendingChanges = pid =>
+  api(`/api/portal/teacher/me/tracks/pending-change-requests${pid ? `?projectId=${pid}` : ''}`).then(unwrap1);
+
+// 轨道模板 / 推进方案 / 可编排课程库
+const defaultTracks = ({ page = 1, pageSize = 20, status = 'active' } = {}) =>
+  api(`/api/portal/teacher/default-tracks?page=${page}&pageSize=${pageSize}&status=${status}`).then(unwrap1);
+const defaultTrack = id => api(`/api/portal/teacher/default-tracks/${id}`).then(unwrap1);
+const defaultTrackModules = id => api(`/api/portal/teacher/default-tracks/${id}/modules`).then(unwrap1);
+const assignmentPlans = ({ page = 1, pageSize = 20 } = {}) =>
+  api(`/api/portal/teacher/default-tracks/assignment-plans/page?page=${page}&pageSize=${pageSize}`).then(unwrap1);
+const trackCatalog = ({ collection = 'created', page = 1, pageSize = 30, stage = 'all', grade = 'all', subject = 'all', source = 'all', sort = 'updated' } = {}) =>
+  api(`/api/portal/teacher/courses/track-catalog/page?stage=${stage}&grade=${grade}&subject=${subject}&source=${source}&sort=${sort}&collection=${collection}&locale=zh-CN&page=${page}&pageSize=${pageSize}`).then(unwrap1);
+
+// 测验批阅 / 统计
+const assessments = ({ view = 'review', status = 'actionable' } = {}) =>
+  api(`/api/teacher/assessment/instances?view=${view}&status=${status}`).then(unwrap1);
+const assessmentFilters = () => api('/api/teacher/assessment/filters').then(unwrap1);
+const quizReviewSubmissions = qs => api(`/api/teacher/quiz/review/submissions${qs ? '?' + qs : ''}`).then(unwrap1);
+const quizMissingRisks = qs => api(`/api/teacher/quiz/review/missing-submission-risks${qs ? '?' + qs : ''}`).then(unwrap1);
+
+// 小组合作批阅
+const groupReviews = ({ status = 'pending', projectId } = {}) =>
+  api(`/api/teacher/group-collaboration/reviews?status=${status}${projectId ? `&projectId=${projectId}` : ''}`).then(unwrap1);
+const groupApplications = ({ page = 1, pageSize = 20 } = {}) =>
+  api(`/api/teacher/group-collaboration/applications/page?page=${page}&pageSize=${pageSize}`).then(unwrap1);
+
+// 音色 / 课表 / 知识库 / SRL
+const voiceClones = () => api('/api/teacher/voice-clones').then(unwrap1);
+const voiceSlots = () => api('/api/teacher/voice-clones/slots').then(unwrap1);
+const timetables = () => api('/api/portal/teacher/me/timetables').then(unwrap1);
+const knowledgeBase = (courseId, { offset = 0, limit = 10, query = '' } = {}) =>
+  api(`/api/portal/teacher/courses/${courseId}/knowledge-base?offset=${offset}&limit=${limit}&query=${encodeURIComponent(query)}`).then(unwrap1);
+const srlDefinitions = () => api('/api/teacher/srl/definitions').then(unwrap1);
+
 module.exports = {
   api, courseGet, courseList, courseStructurePut,
   deckQS, deckDoc, deckPublish, deckNarrationRegenerate, jobWait,
-  quizDraft, quizPublish
+  quizDraft, quizPublish,
+  // 教学运营
+  unwrap1, projects, resolveProject, projectTracks, projectStudents, projectProgress,
+  classroomOverview, classroomTracks, classroomStudyTime, classroomModuleVersions,
+  trackPage, trackFilterOptions, trackGet, trackAssignment, changeRequests, pendingChanges,
+  defaultTracks, defaultTrack, defaultTrackModules, assignmentPlans, trackCatalog,
+  assessments, assessmentFilters, quizReviewSubmissions, quizMissingRisks,
+  groupReviews, groupApplications,
+  voiceClones, voiceSlots, timetables, knowledgeBase, srlDefinitions
 };
 
 // ---------------- CLI ----------------
@@ -227,6 +315,120 @@ if (require.main === module) {
           const na = n.slide.narration || {};
           console.log(`  P${i + 1} 讲稿=${(na.markdown || '').length}字 audio=${na.audioResourceId || '-'}`);
         });
+        break;
+      }
+      // ---------- 教学运营 ----------
+      case 'projects': {
+        const list = await projects();
+        (Array.isArray(list) ? list : list.items || []).forEach(p =>
+          console.log(`${p.id}\t${p.name}\t${p.status}`));
+        break;
+      }
+      case 'students': {
+        const p = await resolveProject(a1);
+        const r = await projectStudents(p.id);
+        const items = r.items || [];
+        console.log(`班级 ${p.name} 共 ${items.length} 人`);
+        items.forEach(s => console.log(`  ${s.displayName}\t${s.studentNo || '-'}\t${s.membershipStatus || ''}`));
+        break;
+      }
+      case 'progress': {
+        const list = await projects();
+        const arr = Array.isArray(list) ? list : list.items || [];
+        for (const p of (a1 ? arr.filter(x => x.name === a1 || x.id === a1) : arr)) {
+          const r = await projectProgress(p.id);
+          console.log(`${p.name}\t${r.overallProgressPercent}%`);
+        }
+        break;
+      }
+      case 'classroom': {
+        const p = await resolveProject(a1);
+        const r = await classroomOverview(p.id);
+        const ss = r.students || [];
+        const on = s => {
+          const pr = s.presence || {};
+          return (pr.state || pr.status || pr.presence || '').toString().toLowerCase().includes('onlin') ? 1 : 0;
+        };
+        console.log(`班级 ${p.name}：在线 ${ss.filter(on).length}/${ss.length}`);
+        ss.slice(0, 20).forEach(s => {
+          const act = s.currentActivity || {};
+          const st = s.stage ? `阶段${s.stage.index ?? ''}` : '-';
+          console.log(`  ${s.displayName}\t${on(s) ? '在线' : '离线'}\t${act.moduleTitle || '-'}\t${st}`);
+        });
+        break;
+      }
+      case 'tracks': {
+        const r = await trackPage({ pageSize: 50 });
+        const items = r.items || [];
+        console.log(`学生轨道 ${r.total ?? items.length} 条`);
+        items.forEach(t => console.log(`  ${t.studentName}\t${t.projectName}\t${t.name}\t${t.completedModules}/${t.totalModules}\t${t.lock ? t.lock.state : ''}`));
+        break;
+      }
+      case 'track': {
+        const r = await trackGet(a1);
+        console.log(JSON.stringify(r, null, 1).slice(0, 2500));
+        break;
+      }
+      case 'templates': {
+        const r = await defaultTracks({ pageSize: 50 });
+        for (const t of (r.items || [])) {
+          let brief = '';
+          try {
+            const m = await defaultTrackModules(t.id);
+            const mods = (m.courses || []).reduce((a, c) => a + (c.modules || []).length, 0);
+            brief = `\t${(m.courses || []).length} 课程 / ${mods} 模块 / ${(m.srlInstances || []).length} SRL`;
+          } catch (e) { brief = '\t(模块读取失败)'; }
+          console.log(`${t.id}\t${t.title}\tv${t.version}${brief}`);
+        }
+        break;
+      }
+      case 'plans': {
+        const r = await assignmentPlans({ pageSize: 50 });
+        (r.items || []).forEach(p => console.log(`${p.planId}\t${p.templateName}\t${p.startDate}~${p.endDate}\t${p.status}`));
+        break;
+      }
+      case 'changes': {
+        const r = await changeRequests({ status: a1 || 'pending' });
+        const items = r.items || [];
+        console.log(`变更申请 ${r.total ?? items.length} 条`);
+        items.forEach(c => console.log(`  ${JSON.stringify(c).slice(0, 160)}`));
+        break;
+      }
+      case 'assessments': {
+        const view = a1 === 'stats' ? 'statistics' : 'review';
+        const r = await assessments({ view, status: view === 'review' ? 'actionable' : 'all' });
+        const items = r.items || [];
+        console.log(`${view} 共 ${r.total ?? items.length} 条`);
+        items.slice(0, 10).forEach(i => console.log(`  ${JSON.stringify(i).slice(0, 200)}`));
+        break;
+      }
+      case 'groups': {
+        const r = await groupReviews({ status: 'pending' });
+        const items = Array.isArray(r) ? r : (r.items || []);
+        console.log(`小组待批 ${items.length} 条`);
+        break;
+      }
+      case 'voices': {
+        const c = await voiceClones();
+        const s = await voiceSlots();
+        console.log('已克隆音色: ' + (Array.isArray(c) ? c.length : 0));
+        console.log('音色槽: ' + JSON.stringify(s).slice(0, 200));
+        break;
+      }
+      case 'kb': {
+        const r = await knowledgeBase(a1);
+        console.log(`状态=${r.status} 已初始化=${r.status !== 'uninitialized'} 文档=${(r.documents || []).length} 代=${r.generation}`);
+        (r.documents || []).slice(0, 10).forEach(d => console.log('  ' + (d.title || d.name || d.id)));
+        break;
+      }
+      case 'timetable': {
+        const r = await timetables();
+        (Array.isArray(r) ? r : []).forEach(t => console.log(`${t.id}\t${t.name}\t${(t.slots || []).length} 时段`));
+        break;
+      }
+      case 'srl': {
+        const r = await srlDefinitions();
+        (r.items || []).forEach(d => console.log(`${d.displayOrder}\t${d.key}\t${d.name}`));
         break;
       }
       default:
