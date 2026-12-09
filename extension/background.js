@@ -319,6 +319,48 @@ async function handle(method, p) {
     return ru;
   }
 
+  // 把本机真实文件塞进页面的 input[type=file]，再派发 change，让页面自己走它的上传逻辑。
+  // 用途：抓那种「只有点上传才会发请求」的接口（如批量导入），参数 { file, selector?, index?, name?, mime? }
+  if (method === 'setFile') {
+    const tabId = await pickTab(p.tabId);
+    if (!p.file) throw new Error('setFile 需要 file（本地绝对路径）');
+    const fr = await fetch('http://127.0.0.1:8787/sink?path=' + encodeURIComponent(p.file), { cache: 'no-store' });
+    if (!fr.ok) throw new Error('读本地文件失败 HTTP ' + fr.status);
+    const bytes = new Uint8Array(await fr.arrayBuffer());
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    const b64 = btoa(s);
+    const out = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'ISOLATED',
+      args: [JSON.stringify({
+        selector: p.selector || 'input[type=file]',
+        index: p.index || 0,
+        name: p.name || (p.file.split(/[\\/]/).pop()),
+        mime: p.mime || 'text/csv',
+        b64
+      })],
+      func: (raw) => {
+        const a = JSON.parse(raw);
+        const els = document.querySelectorAll(a.selector);
+        const el = els[a.index];
+        if (!el) return { ok: false, error: '找不到文件输入框: ' + a.selector + ' 共 ' + els.length + ' 个' };
+        const bin = atob(a.b64);
+        const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        const f = new File([u8], a.name, { type: a.mime });
+        const dt = new DataTransfer();
+        dt.items.add(f);
+        el.files = dt.files;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return { ok: true, count: el.files.length, name: el.files[0] && el.files[0].name, size: el.files[0] && el.files[0].size };
+      }
+    });
+    const rf = out && out[0] && out[0].result;
+    if (!rf) throw new Error('setFile 没有返回结果');
+    return rf;
+  }
+
   // 流式读取：有的接口边推送边保持连接，常规 fetch 永远等不到结尾，这里读到上限就主动断开
   if (method === 'stream') {
     const tabId = await pickTab(p.tabId);

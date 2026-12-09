@@ -333,6 +333,43 @@ const studentCandidates = (pid, page = 1, pageSize = 20) =>
   api(`/api/portal/teacher/me/projects/${pid}/student-candidates?page=${page}&pageSize=${pageSize}`);
 const deleteProject = pid => api(`/api/portal/teacher/me/projects/${pid}`, { method: 'DELETE' });
 
+// ---------- 批量导入学生（两步：preview → confirm） ----------
+/**
+ * 发二进制 multipart。api() 只能发字符串 body，走它服务端收不到文件，
+ * 会把请求当成"确认"并回 409 Student import confirmation is unavailable，
+ * 所以二进制必须走 bridge 的 upload 工具。
+ */
+async function postMultipart(reqPath, fileBuf, filename = 'students.csv') {
+  const boundary = '----ReachForm' + crypto.randomBytes(8).toString('hex');
+  const head = Buffer.from(
+    `--${boundary}\r\n`
+    + `Content-Disposition: form-data; name="file"; filename="${filename}"\r\n`
+    + 'Content-Type: text/csv\r\n\r\n', 'utf8');
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+  const body = Buffer.concat([head, fileBuf, tail]);
+  return call('upload', {
+    path: reqPath,
+    method: 'POST',
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    bodyBase64: body.toString('base64')
+  }, 180000);   // { status, data }
+}
+
+// 列名固定为 username,display_name,email,student_no,grade_level（下划线），用户名与显示名必填
+const importPreview = (pid, fileBuf, filename) =>
+  postMultipart(`/api/portal/teacher/me/projects/${pid}/student-imports/preview`, fileBuf, filename);
+
+const importConfirm = (pid, fileBuf, filename, operationToken, classificationDigest, existingConfirmed = false) => {
+  const qs = new URLSearchParams({
+    existingStudentsConfirmed: String(existingConfirmed),
+    operationToken,
+    previewClassificationDigest: classificationDigest
+  });
+  return postMultipart(
+    `/api/portal/teacher/me/projects/${pid}/student-imports?${qs}`,
+    fileBuf, filename);
+};
+
 // ---------- 轨道模板 → 分发给班级（学生会立刻看到，属写操作）----------
 
 const ymd = d => (d instanceof Date ? d : new Date(d)).toLocaleDateString('sv-SE');
@@ -655,7 +692,7 @@ module.exports = {
   trackPage, trackFilterOptions, trackGet, trackAssignment, changeRequests, pendingChanges,
   defaultTracks, defaultTrack, defaultTrackModules, assignmentPlans, trackCatalog,
   createProject, updateProject, addProjectStudent, onboardStudent, removeProjectStudent,
-  studentCandidates, deleteProject,
+  studentCandidates, deleteProject, importPreview, importConfirm, postMultipart,
   trackTemplateFromCourse, stagesFromNodes, assignTrackPlan,
   assessments, assessmentFilters, quizReviewSubmissions, quizMissingRisks,
   groupReviews, groupApplications,
@@ -799,6 +836,41 @@ if (require.main === module) {
         const d = r.data?.data || {};
         console.log(`已建班 ${d.name} · ${d.code}`);
         console.log(`projectId=${d.id}`);
+        break;
+      }
+      case 'class-import': {
+        // class-import <班级> <csv路径> [--dry] [--force] [--existing]
+        // 列名固定：username,display_name,email,student_no,grade_level
+        const p = await resolveProject(a1);
+        const filePath = path.resolve(a2);
+        const buf = fs.readFileSync(filePath);
+        const name = path.basename(filePath);
+        const pv = await importPreview(p.id, buf, name);
+        const d = (pv.data && pv.data.data) || {};
+        const st = d.statistics || {};
+        if (pv.status !== 200) { console.log(`预览失败 status=${pv.status} ${JSON.stringify(pv.data).slice(0, 300)}`); break; }
+        console.log(`预览 ${st.total ?? 0} 行：新增 ${st.new ?? 0} · 已存在 ${st.existing ?? 0} · 无效 ${st.invalid ?? 0}`);
+        (d.rows || []).filter(r => (r.errors || []).length).slice(0, 10)
+          .forEach(r => {
+            const msg = r.errors.map(e => (typeof e === 'string' ? e : (e && (e.message || e.code)) || JSON.stringify(e))).join('；');
+            console.log(`  第 ${r.location?.row} 行（${r.classification}）：${msg}`);
+          });
+        if (st.invalid > 0 && !process.argv.includes('--force')) {
+          console.log('存在无效行，已停止（加 --force 可只导入有效行）');
+          break;
+        }
+        if (process.argv.includes('--dry')) { console.log('--dry：仅预览，未写入'); break; }
+        const r = await importConfirm(p.id, buf, name, d.operationToken, d.classificationDigest,
+          process.argv.includes('--existing'));
+        const res = (r.data && r.data.data) || r.data;
+        console.log(`导入 status=${r.status}`, JSON.stringify(res).slice(0, 400));
+        break;
+      }
+      case 'class-template': {
+        // class-template <输出csv路径>
+        const csv = 'username,display_name,email,student_no,grade_level\r\n';
+        fs.writeFileSync(path.resolve(a1), '\uFEFF' + csv, 'utf8');
+        console.log(`已写出 CSV 模板 ${a1}（列名不可改）`);
         break;
       }
       case 'class-edit': {
