@@ -212,10 +212,63 @@ const knowledgeBase = (courseId, { offset = 0, limit = 10, query = '' } = {}) =>
   api(`/api/portal/teacher/courses/${courseId}/knowledge-base?offset=${offset}&limit=${limit}&query=${encodeURIComponent(query)}`).then(unwrap1);
 const srlDefinitions = () => api('/api/teacher/srl/definitions').then(unwrap1);
 
+// ---------- 建课 / 删课（2026-12-09 实抓验证） ----------
+// 关键：courseId 是前端自己生成的 UUID，同时被当作 idempotency-key。
+// 也就是说建课不需要平台先分配 id，本地造一个就能建，建课这一步可以完全脚本化。
+const AGENT_PRESETS = [
+  { presetKey: 'course-agent.teacher.wuyin-mentor', presetVersion: 1 },
+  { presetKey: 'course-agent.teaching-assistant.wuyin-assistant', presetVersion: 1 },
+  { presetKey: 'course-agent.classmate.ruichi', presetVersion: 1 },
+  { presetKey: 'course-agent.classmate.zhiqi', presetVersion: 1 }
+];
+
+/**
+ * 新建一门空课程
+ * @param {object} o
+ *   name        课程名（必填）
+ *   stage       学段：小学 / 小学（五四制） / 初中 / 初中（五四制） / 高中 / 自定义…
+ *   gradeLevel  学年：高一 / 高二 / 高三（对应学段）
+ *   subjectCode 学科：语文 数学 英语 物理 化学 生物 道法 历史 地理 其他
+ *   tagline     一句话介绍
+ *   platformOpen 是否同时开放到平台（默认 false）
+ *   agentPresets 智能体预设，默认四位全选；传 [] 表示一个都不要
+ */
+async function createCourse(o) {
+  const courseId = crypto.randomUUID();
+  const code = 'DECK-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+  const body = {
+    agentPresetSelection: o.agentPresets === undefined ? AGENT_PRESETS : o.agentPresets,
+    classification: {
+      stageMode: 'preset',
+      stage: o.stage || '高中',
+      gradeLevel: o.gradeLevel || '高二',
+      subjectMode: 'preset',
+      subjectCode: o.subjectCode || '其他'
+    },
+    name: o.name,
+    platformOpenOnCreate: !!o.platformOpen,
+    tagline: o.tagline || '',
+    summary: `[学段:${o.stage || '高中'}][学科:${o.subjectCode || '其他'}]`,
+    code,
+    courseId
+  };
+  const r = await api('/teacher/authoring/create', {
+    method: 'POST', body, headers: { 'idempotency-key': courseId }
+  });
+  const d = r.data || {};
+  if (!d.ok) throw new Error('建课失败: ' + JSON.stringify(d).slice(0, 300));
+  return { courseId: d.id || courseId, code, draftWorkspaceId: d.course?.draftWorkspaceId };
+}
+
+/** 删除（归档）课程：POST archive，无 body。软删除，前端列表不再显示 */
+const deleteCourse = courseId =>
+  api(`/api/portal/teacher/courses/${courseId}/archive`, { method: 'POST' }).then(unwrap1);
+
 module.exports = {
   api, courseGet, courseList, courseStructurePut,
   deckQS, deckDoc, deckPublish, deckNarrationRegenerate, jobWait,
   quizDraft, quizPublish,
+  createCourse, deleteCourse,
   // 教学运营
   unwrap1, projects, resolveProject, projectTracks, projectStudents, projectProgress,
   classroomOverview, classroomTracks, classroomStudyTime, classroomModuleVersions,
@@ -429,6 +482,24 @@ if (require.main === module) {
       case 'srl': {
         const r = await srlDefinitions();
         (r.items || []).forEach(d => console.log(`${d.displayOrder}\t${d.key}\t${d.name}`));
+        break;
+      }
+      // ---------- 建课 / 删课 ----------
+      case 'create-course': {
+        const r = await createCourse({
+          name: a1 || '未命名课程',
+          stage: a2 || '高中',
+          gradeLevel: process.argv[5] || '高二',
+          subjectCode: process.argv[6] || '其他',
+          tagline: process.argv[7] || ''
+        });
+        console.log(`已建课 ${r.courseId}  code=${r.code}  workspace=${r.draftWorkspaceId}`);
+        console.log(`https://teacher.reachacademy.cn/teacher/courses/${r.courseId}?tab=modules`);
+        break;
+      }
+      case 'delete-course': {
+        await deleteCourse(a1);
+        console.log('已归档 ' + a1);
         break;
       }
       default:
