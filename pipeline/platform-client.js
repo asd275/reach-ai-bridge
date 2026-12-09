@@ -260,6 +260,84 @@ async function quizPublish(courseId, nodeId, digest) {
   return { status: r.status, data: unwrap(r), digest: d };
 }
 
+// ---------- 间隔复习（spaced-review）----------
+// 它不是独立体系：内容和测验共用 /api/teacher/quiz/... 一套接口，
+// 只是在 content 里多一个 spaced_review 段：
+//   { version: 1, assignments: [{ root_question_id, review_days: [1,3,7,...] }] }
+// 合法天数只有 1/3/7/15/30/60；assignments 必须覆盖每道根题恰好一次，否则前端校验拒绝。
+// 根题 = 不含小题的题；子题自动沿用根题的安排。
+// 「按日期筛选题目」是纯前端行为（只改可见性，不改配置），对应命令里就是 --day 过滤显示。
+const SR_DAYS = [1, 3, 7, 15, 30, 60];
+
+const srSave = (courseId, nodeId, content, moduleVersionId, expectedContentDigest) =>
+  api(`/api/teacher/quiz/courses/${courseId}/nodes/${nodeId}/draft`, {
+    method: 'PUT',
+    body: expectedContentDigest
+      ? { content, moduleVersionId, expectedContentDigest }
+      : { content, moduleVersionId },
+    timeout: 60000
+  }).then(r => {
+    const env = r.data || {};
+    if (r.status !== 200 || env.code !== 0) {
+      const e = new Error(`保存草稿失败: ${env.message || ('HTTP ' + r.status)}`);
+      e.status = r.status; e.payload = env; throw e;
+    }
+    return env.data;
+  });
+
+/** 读草稿并解析出「题号 → 复习日期」，没有 spaced_review 就返回 null */
+async function srRead(courseId, nodeId) {
+  const d = await quizDraft(courseId, nodeId);
+  const c = d.content || {};
+  const sr = c.spaced_review;
+  if (!sr) return { isSpacedReview: false, questions: [], content: c, moduleVersionId: d.moduleVersionId };
+  const map = new Map((sr.assignments || []).map(a => [a.root_question_id, a.review_days]));
+  const questions = (c.questions || []).map((q, i) => ({
+    index: i + 1,
+    id: q.id,
+    type: q.question_type,
+    subCount: (q.sub_problems || []).length,
+    days: map.get(q.id) || [],
+    stem: firstText(q)
+  }));
+  return { isSpacedReview: true, questions, content: c, moduleVersionId: d.moduleVersionId, exists: d.exists };
+}
+
+function firstText(q) {
+  const walk = n => {
+    if (!n) return '';
+    if (n.type === 'text' && typeof n.text === 'string') return n.text;
+    if (Array.isArray(n.content)) { for (const x of n.content) { const s = walk(x); if (s) return s; } }
+    return '';
+  };
+  let s = walk(q.question);
+  if (!s && Array.isArray(q.sub_problems)) s = walk(q.sub_problems[0] && q.sub_problems[0].question);
+  return String(s).replace(/\s+/g, ' ').slice(0, 40);
+}
+
+/**
+ * 设某道根题的复习日期。qRef 可以是 1 起的序号，也可以是题目 id。
+ * days 必须是 SR_DAYS 的子集。
+ */
+async function srSetDays(courseId, nodeId, qRef, days) {
+  const bad = days.filter(d => !SR_DAYS.includes(Number(d)));
+  if (bad.length) throw new Error(`复习日期只能是 ${SR_DAYS.join('/')}，收到 ${bad.join(',')}`);
+  const d = await quizDraft(courseId, nodeId);
+  const c = d.content;
+  if (!c || !c.spaced_review) throw new Error('这个模块的草稿里没有 spaced_review，不是间隔复习模块');
+  const qs = c.questions || [];
+  const target = /^\d+$/.test(String(qRef)) ? qs[Number(qRef) - 1] : qs.find(q => q.id === qRef);
+  if (!target) throw new Error(`找不到第 ${qRef} 题（共 ${qs.length} 题）`);
+  const want = [...new Set(days.map(Number))].sort((a, b) => a - b);
+  const sr = {
+    ...c.spaced_review,
+    assignments: c.spaced_review.assignments.map(a =>
+      a.root_question_id === target.id ? { ...a, review_days: want } : a)
+  };
+  const saved = await srSave(courseId, nodeId, { ...c, spaced_review: sr }, d.moduleVersionId, d.contentDigest);
+  return { questionId: target.id, days: want, contentDigest: saved.contentDigest };
+}
+
 // ---------- 教学运营（轨道 / 课堂 / 测验批阅 / 小组 / 音色 / 知识库） ----------
 // 这一族接口是 {code,message,data} 一层包装，和 quiz 的两层不一样
 // api() 返回的 r.data 已经是响应体，所以要先剥掉外面的 {code,message,data}
@@ -864,7 +942,7 @@ module.exports = {
   courseCoverUpload, courseCoverGenerate, courseCoverStatus, courseCoverWait, courseCoverGenerateAndApply,
   coursePermCandidates, courseGrant, courseGrantTransition,
   deckQS, deckDoc, deckPublish, deckNarrationRegenerate, jobWait,
-  quizDraft, quizPublish,
+  quizDraft, quizPublish, srRead, srSave, srSetDays, SR_DAYS,
   createCourse, deleteCourse,
   draftNavigation, createChapter, createSection, createModuleNode,
   renameNode, deleteNode, removeModule, unpublishModule, publishNode, copyModuleNode, buildTree,
@@ -912,6 +990,30 @@ if (require.main === module) {
         const r = await quizPublish(a1, a2);
         console.log(`status=${r.status} digest=${r.digest}`);
         console.log(JSON.stringify(r.data, null, 1).slice(0, 600));
+        break;
+      }
+      case 'sr': {
+        // sr <courseId> <nodeId> [--day=7]
+        const day = (process.argv.slice(2).find(x => /^--day=/.test(x)) || '').replace('--day=', '');
+        const r = await srRead(a1, a2);
+        if (!r.isSpacedReview) { console.log('这不是间隔复习模块（草稿里没有 spaced_review，可能是普通测验）'); break; }
+        const list = day ? r.questions.filter(q => q.days.includes(Number(day))) : r.questions;
+        console.log(`共 ${r.questions.length} 题${day ? `，第 ${day} 天可见 ${list.length} 题` : ''}`);
+        for (const q of list) {
+          console.log(`  ${q.index}. [${q.type}] ${q.stem || '（无题干）'}  天数=${q.days.join('/') || '未设'}`);
+        }
+        break;
+      }
+      case 'sr-set': {
+        // sr-set <courseId> <nodeId> --q=3 --days=1,3,7
+        const o = {};
+        for (const arg of process.argv.slice(2)) {
+          const mm = /^--(q|days)=([\s\S]+)$/.exec(arg);
+          if (mm) o[mm[1]] = mm[2];
+        }
+        if (!o.q || !o.days) { console.log('用法：sr-set <courseId> <nodeId> --q=3 --days=1,3,7'); break; }
+        const res = await srSetDays(a1, a2, o.q, o.days.split(',').map(x => x.trim()).filter(Boolean));
+        console.log(`第 ${o.q} 题 → 天数 ${res.days.join('/')}  摘要 ${res.contentDigest}`);
         break;
       }
       case 'quiz-draft': {
