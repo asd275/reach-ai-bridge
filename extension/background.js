@@ -239,6 +239,35 @@ async function handle(method, p) {
               el.dispatchEvent(new Event('change', { bubbles: true }));
               return { ok: true, value: el.value };
             }
+            // 通用文本写入：input/textarea 走原生 setter，contenteditable / 富文本编辑器
+            // （ProseMirror、Slate、Lexical 这类）走 execCommand('insertText')，
+            // 这样 beforeinput/input 事件是浏览器真实派发的，受控组件才会同步状态。
+            case 'type': {
+              const text = a.value == null ? '' : String(a.value);
+              el.focus();
+              if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+                const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+                return { ok: true, value: el.value };
+              }
+              const sel = window.getSelection();
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              sel.removeAllRanges();
+              sel.addRange(range);
+              if (a.replace !== false) document.execCommand('delete', false, null);
+              let ok = false;
+              try { ok = document.execCommand('insertText', false, text); } catch (e) { ok = false; }
+              const got = (el.innerText || el.textContent || '').trim();
+              if (!ok || got.length < text.trim().length) {
+                el.textContent = text;
+                el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+              }
+              sel.removeAllRanges();
+              return { ok: true, value: (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200) };
+            }
             default: return { ok: false, error: '未知页面操作: ' + a.op };
           }
         } catch (e) { return { ok: false, error: String(e) }; }

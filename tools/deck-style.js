@@ -175,14 +175,17 @@ function partCard(ctx, o) {
   const figName = o.fig;
   const figH = figName ? Math.min(Math.round(innerW * 0.44), o.figMax ?? 130) : 0;
   const figW = figName ? Math.min(innerW, Math.round(figH * 1.5)) : 0;
-  const tagH = o.tag ? Math.ceil((o.tagSize ?? TY.tag) * 1.3) + 12 : 0;
+  let tagSize = o.tagSize ?? TY.tag;
+  // 卡片里的胶囊也只容一行：宽不够就缩字号，别折行
+  if (o.tag) while (tagSize > 16 && estTextW(o.tag, tagSize) + 48 > innerW) tagSize -= 1;
+  const tagH = o.tag ? Math.ceil(tagSize * 1.3) + 12 : 0;
   const titleH = o.title ? estTextH(o.title, innerW, o.titleSize ?? TY.cardTitle, LH.cardTitle) : 0;
   const bodyH = o.body ? estTextH(o.body, innerW, o.bodySize ?? TY.body, LH.body) : 0;
-  const tagSize = o.tagSize ?? TY.tag;
-  const chipW = o.tag ? Math.min(innerW, Math.ceil(o.tag.length * tagSize * 1.05) + 34) : 0;
+  const chipW = o.tag ? Math.min(innerW, Math.ceil(estTextW(o.tag, tagSize)) + 48) : 0;
 
+  // +10 是标题/正文文本框各自比估算多留的 4px、6px，不加就会压到卡底
   const need = PD + (figH ? figH + T.space.tagGap : 0) + tagH
-    + (o.title ? titleH + 8 : 0) + (o.tag ? T.space.tagGap : 0) + bodyH + PD;
+    + (o.title ? titleH + 8 : 0) + (o.tag ? T.space.tagGap : 0) + bodyH + PD + 10;
   // 给了写死高度也不能小于内容所需：宁可撑高，也不能让文字溢到卡外
   const h = Math.max(o.h ?? 0, need);
   const off = o.valign === 'top' ? 0 : Math.max(0, Math.round((h - need) / 2));
@@ -205,15 +208,19 @@ function partCard(ctx, o) {
     ctx.els.push(t); ctx.texts.push(t.transform);
     cy += tagH + T.space.tagGap;
   }
+  // 字号必须与上面 need 的算法一致：量的时候用 bodySize，画的时候也用 bodySize，
+  // 否则量 22px 画 25px，文字必然溢出卡外（这个不一致曾经让每页都漏水）。
+  const titleSize = o.titleSize ?? TY.cardTitle;
+  const bodySize = o.bodySize ?? TY.body;
   if (o.title) {
     const t = tf(id + 'h', o.x + PD, cy, innerW, titleH + 4, [o.title],
-      { size: TY.cardTitle, weight: TW.cardTitle, color: P.ink, lh: Math.round(TY.cardTitle * LH.cardTitle) });
+      { size: titleSize, weight: TW.cardTitle, color: P.ink, lh: Math.round(titleSize * LH.cardTitle) });
     ctx.els.push(t); ctx.texts.push(t.transform);
     cy += titleH + 8;
   }
   if (o.body) {
     const t = tf(id + 'p', o.x + PD, cy, innerW, bodyH + 6, [o.body],
-      { size: TY.body, weight: TW.body, color: P.muted, lh: Math.round(TY.body * LH.body) });
+      { size: bodySize, weight: TW.body, color: P.muted, lh: Math.round(bodySize * LH.body) });
     ctx.els.push(t); ctx.texts.push(t.transform);
   }
   return { id, h };
@@ -246,9 +253,12 @@ function partText(ctx, o) {
 }
 
 function partChip(ctx, o) {
-  const size = o.size ?? T.tag ?? TY.tag;
+  let size = o.size ?? T.tag ?? TY.tag;
+  // 胶囊只允许一行：先按实际字宽定宽，宽过安全区就缩字号，绝不让它折行
+  const maxW = S.right - S.left;
+  while (size > 16 && estTextW(o.tag, size) + 48 > maxW) size -= 1;
   const h = Math.ceil(size * 1.3) + 12;
-  const w = Math.ceil(o.tag.length * size * 1.05) + 34;
+  const w = Math.min(maxW, Math.ceil(estTextW(o.tag, size)) + 48);
   // 小标签越界时自动收进安全区，不必让模型为几像素重画整页
   const x = Math.min(Math.max(o.x, S.left), Math.max(S.left, S.right - w));
   ctx.els.push(shape(`p${ctx.idx}-k${ctx.els.length}`, x, o.y, w, h, o.fill ? col(o.fill) : P.card, o.stroke === false ? null : P.ink, 3, 3, Math.min(h / 2, RADIUS)));

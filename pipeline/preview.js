@@ -42,36 +42,37 @@ function renderText(el) {
     const pa = p.attrs || {};
     const size = pa.fontSize || 24;
     const lh = pa.lineHeightPx || Math.round(size * 1.5);
-    // 拼整段文字，同时记下每个字符的底色（荧光笔）
-    let full = '', color = '#2B2622', weight = 400;
-    const flags = [];
+    // 逐段记录样式：原来只存整段一个 color，导致「高亮段之后的所有字」都染成高亮色。
+    let full = '';
+    const segs = [];
     (p.content || []).forEach(seg => {
       const a = (seg.marks && seg.marks[0] && seg.marks[0].attrs) || {};
       const s = seg.text || '';
+      segs.push({ start: full.length, len: s.length, col: a.color || '#2B2622',
+                  wt: parseInt(a.fontWeight) || 400, bg: a.backgroundColor || null,
+                  size: parseInt(a.fontSize) || size });
       full += s;
-      for (let i = 0; i < s.length; i++) flags.push(a.backgroundColor || null);
-      if (!color || color === '#2B2622') color = a.color || color;
-      weight = parseInt(a.fontWeight) || weight;
     });
     const cw = size * 1.02;
     const perLine = Math.max(1, Math.floor(t.width / cw));
     const starts = [];
     for (let i = 0; i < full.length; i += perLine) starts.push(i);
     starts.forEach((start, li) => {
-      const ln = full.slice(start, start + perLine);
       const useY = y + lh * (li + 1) - (lh - size) / 2 - 2;
-      // 荧光笔：先铺底色块，再压文字
-      let i = 0;
-      while (i < ln.length) {
-        const bgc = flags[start + i];
-        if (bgc) {
-          let j = i;
-          while (j < ln.length && flags[start + j] === bgc) j++;
-          out.push(`<rect x="${(t.x + i * cw - 2).toFixed(1)}" y="${(useY - size * 0.9).toFixed(1)}" width="${((j - i) * cw + 4).toFixed(1)}" height="${(size * 1.15).toFixed(1)}" fill="${bgc}" rx="2"/>`);
-          i = j;
-        } else i++;
+      const end = Math.min(full.length, start + perLine);
+      const runs = [];
+      for (const sg of segs) {
+        const a = Math.max(start, sg.start), b = Math.min(end, sg.start + sg.len);
+        if (b > a) runs.push({ s: a, e: b, col: sg.col, wt: sg.wt, bg: sg.bg, size: sg.size });
       }
-      out.push(`<text x="${t.x}" y="${useY.toFixed(1)}" font-size="${size}" fill="${color}" font-weight="${weight}" font-family="Microsoft YaHei,sans-serif">${esc(ln)}</text>`);
+      // 荧光笔底色
+      runs.filter(r => r.bg).forEach(r => {
+        out.push(`<rect x="${(t.x + (r.s - start) * cw - 2).toFixed(1)}" y="${(useY - r.size * 0.9).toFixed(1)}" width="${((r.e - r.s) * cw + 4).toFixed(1)}" height="${(r.size * 1.15).toFixed(1)}" fill="${r.bg}" rx="2"/>`);
+      });
+      // 文字按样式分段
+      runs.forEach(r => {
+        out.push(`<text x="${(t.x + (r.s - start) * cw).toFixed(1)}" y="${useY.toFixed(1)}" font-size="${r.size}" fill="${r.col}" font-weight="${r.wt}" font-family="Microsoft YaHei,sans-serif">${esc(full.slice(r.s, r.e))}</text>`);
+      });
     });
     y += lh * starts.length;
   });
