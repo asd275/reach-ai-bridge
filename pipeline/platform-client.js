@@ -414,7 +414,11 @@ async function trackTemplateFromCourse(courseId, { title } = {}) {
 }
 
 /** 把模板分发给一个班（按项目分组提交，每个班一条 recipient） */
-async function assignTrackPlan(templateId, projectRef, { startDate, endDate, days = 7, force = false } = {}) {
+async function assignTrackPlan(templateId, projectRef, {
+  startDate, endDate, days = 7, force = false, dry = false,
+  mainTrackSequential = true, selfStudySequential = false, coursewarePageSequential = true,
+  allowStudentChanges = true, defaultDueTime = '20:00:00', dateEndpointMode = 'start_only'
+} = {}) {
   const p = await resolveProject(projectRef);
   const ss = await projectStudents(p.id);
   const items = ss.items || [];
@@ -437,14 +441,19 @@ async function assignTrackPlan(templateId, projectRef, { startDate, endDate, day
 
   const start = startDate || ymd(new Date());
   const end = endDate || ymd(new Date(Date.now() + (days - 1) * 86400000));
+  const settings = { mainTrackSequential, selfStudySequential, coursewarePageSequential, allowStudentChanges, defaultDueTime, dateEndpointMode };
+
+  if (dry) return { dry: true, project: p.name, projectId: p.id, students: studentIds.length, startDate: start, endDate: end, settings };
+
   const r = await api(`/api/portal/teacher/default-tracks/${templateId}/assignment-plans`, {
-    method: 'POST', body: { startDate: start, endDate: end, recipients: [{ projectId: p.id, studentIds }] }
+    method: 'POST',
+    body: { startDate: start, endDate: end, recipients: [{ projectId: p.id, studentIds }], ...settings }
   });
   if (r.status !== 200 && r.status !== 201) throw new Error('分发失败：' + JSON.stringify(r.data).slice(0, 400));
   const planId = r.data?.data?.planId || r.data?.data?.id;
   const v = await api(`/api/portal/teacher/default-tracks/assignment-plans/${planId}`);
   const vd = v.data?.data || {};
-  return { planId, project: p.name, projectId: p.id, students: studentIds.length, activeRecipientCount: vd.activeRecipientCount, startDate: vd.startDate, endDate: vd.endDate };
+  return { planId, project: p.name, projectId: p.id, students: studentIds.length, activeRecipientCount: vd.activeRecipientCount, startDate: vd.startDate, endDate: vd.endDate, settings };
 }
 
 /** 撤掉分配计划：平台没有可用接口（DELETE/PATCH/PUT 全 405），只能去 UI 操作 */
@@ -782,10 +791,25 @@ if (require.main === module) {
         break;
       }
       case 'track-assign': {
-        // track-assign <templateId> <班级名|projectId> [天数，默认 7] [--force]
-        const r = await assignTrackPlan(a1, a2, { days: a3 && a3 !== '--force' ? Number(a3) : 7, force: [a3, a4].includes('--force') });
-        console.log(`已分发 → ${r.project} ${r.students} 人 · ${r.startDate}~${r.endDate}`);
-        console.log(`轨道 ${r.activeRecipientCount} 条 · planId=${r.planId}`);
+        // track-assign <templateId> <班级> [天数] [--free] [--no-changes] [--due=20:00] [--force] [--dry]
+        const argv = process.argv.slice(3);
+        const dayArg = [a3, a4].find(x => x && /^\d+$/.test(x));
+        const dueArg = (argv.find(x => x.startsWith('--due=')) || '--due=20:00').split('=')[1];
+        const free = argv.includes('--free');
+        const r = await assignTrackPlan(a1, a2, {
+          days: dayArg ? Number(dayArg) : 7,
+          force: argv.includes('--force'),
+          dry: argv.includes('--dry'),
+          mainTrackSequential: !free,
+          coursewarePageSequential: !free,
+          allowStudentChanges: !argv.includes('--no-changes'),
+          defaultDueTime: /:/.test(dueArg) ? (dueArg.split(':').length === 2 ? dueArg + ':00' : dueArg) : '20:00:00'
+        });
+        const s = r.settings;
+        console.log(`${r.dry ? '[预演，未提交] ' : ''}${r.project} ${r.students} 人 · ${r.startDate}~${r.endDate}`);
+        console.log(`主轨道顺序学=${s.mainTrackSequential} 自学顺序学=${s.selfStudySequential} 课件顺序学=${s.coursewarePageSequential}`);
+        console.log(`允许学生提变更=${s.allowStudentChanges} 每日截止=${s.defaultDueTime}`);
+        if (!r.dry) console.log(`轨道 ${r.activeRecipientCount} 条 · planId=${r.planId}`);
         break;
       }
       case 'track-unassign': {
