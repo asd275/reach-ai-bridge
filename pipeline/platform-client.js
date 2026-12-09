@@ -1062,6 +1062,127 @@ async function templateEdit(templateId, patch = {}, { dry = false, forceTopology
   return { ok: cf.status === 200, step: 'confirm', status: cf.status, preview: brief, title: cf.data?.data?.template?.title, version: cf.data?.data?.template?.version, error: cf.data?.message };
 }
 
+// ---------- 课程广场 / 复制 / 引用 / 收藏（第 6 批，2026-12-09 全部实测）----------
+// 广场列表：GET /api/portal/teacher/courses/cards/page?collection=marketplace
+//   字段 starCount/starred/forkCount/useCount/watchCount/watched，489 门课；pageSize 别超过 36。
+// 收藏与订阅是同一个「social」端点：PUT 加 / DELETE 取消，返回 {ok,result:{courseId,social:{...}}}
+// 复制/引用统一走批次端点，两步：POST /batches 建批次（status=ready）→ 反复 /advance 到 completed。
+//   直接打单条 /nodes/{nodeId}/copy 会因「插入边界已变化」409，批次端点才稳。
+const MARKET = '/teacher/marketplace';
+
+const marketPage = ({ collection = 'marketplace', page = 1, pageSize = 24, sort, q, stage, grade, subject, locale = 'zh-CN' } = {}) =>
+  api(`/api/portal/teacher/courses/cards/page?` + new URLSearchParams({
+    collection, page: String(page), pageSize: String(pageSize), locale,
+    ...(sort ? { sort } : {}), ...(q ? { q } : {}),
+    ...(stage ? { stage } : {}), ...(grade ? { grade } : {}), ...(subject ? { subject } : {})
+  }).toString()).then(unwrap1);
+
+/** 课程预览数据（8.2）：课程元信息 + 完整节点树（章/节/模块），不需要打开页面。
+ *  注意这个端点回的是 {ok,result}，不是 {code,data}，所以不能套 unwrap1 */
+const marketDetail = courseId =>
+  api(`${MARKET}/${encodeURIComponent(courseId)}/data`).then(r => r.data?.result ?? r.data?.data ?? r.data);
+
+/** 模块内容预览（8.2 深层）：读单个模块在广场预览下的内容 */
+const marketPreviewNode = (courseId, courseNodeId) =>
+  api(`${MARKET}/${encodeURIComponent(courseId)}/preview/${encodeURIComponent(courseNodeId)}`)
+    .then(r => r.data?.result ?? r.data?.data ?? r.data);
+
+/** 收藏 / 订阅（4.2）。kind='star' 收藏，kind='watch' 订阅（关注更新） */
+async function courseSocial(courseId, kind = 'star', on = true) {
+  const r = await api(`${MARKET}/${encodeURIComponent(courseId)}/${kind}`, { method: on ? 'PUT' : 'DELETE' });
+  if (!r.data?.ok) return { ok: false, status: r.status, error: r.data?.error };
+  return { ok: true, active: r.data.result?.active, social: r.data.result?.social };
+}
+
+/**
+ * 批量复制 / 引用（8.3 / 8.4 / 8.5 的底层）。
+ * action: 'copy' 生成独立副本（可编辑）| 'reuse' 引用当前发布版本（不可编辑，要先 convert）
+ * selections: [{kind:'chapter'|'section'|'module', id}]，勾章会连带其下全部已发布模块
+ * 返回批次终态；failedModules>0 时用 steps[].failureCode 定位是哪个模块挂了。
+ */
+async function marketBatch(srcCourseId, { action, targetCourseId, targetParentNodeId = null, selections }, { onProgress } = {}) {
+  const r = await api(`${MARKET}/${encodeURIComponent(srcCourseId)}/batches`, {
+    method: 'POST',
+    body: { action, targetCourseId, targetParentNodeId, selections },
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    timeout: 60000
+  });
+  if (r.status !== 200 || !r.data?.ok) return { ok: false, step: 'create', status: r.status, error: r.data?.error };
+  let b = r.data.result;
+  let guard = 0;
+  while (b && b.status !== 'completed' && b.nextStepId && guard++ < 40) {
+    const a = await api(`${MARKET}/${encodeURIComponent(srcCourseId)}/batches/${b.id}/advance`, {
+      method: 'POST', body: { expectedStepId: b.nextStepId }, timeout: 60000
+    });
+    if (a.status !== 200 || !a.data?.ok) return { ok: false, step: 'advance', status: a.status, error: a.data?.error, batch: b };
+    b = a.data.result;
+    if (onProgress) onProgress(b);
+  }
+  return {
+    ok: b?.status === 'completed',
+    batchId: b?.id, status: b?.status,
+    total: b?.totalModules, completed: b?.completedModules, failed: b?.failedModules,
+    steps: (b?.steps || []).map(s => ({ kind: s.kind, status: s.status, sourceNodeId: s.sourceNodeId, targetNodeId: s.targetNodeId, title: s.title, failureCode: s.failureCode }))
+  };
+}
+
+/** 引用一个模块（8.5 单条）。绑定的是源模块当前发布版本。
+ *  三个锚点全空会报「The first insertion boundary changed」，必须给锚：默认锚到目标课第一个顶层节点之前。 */
+async function nodeReuse(srcCourseId, courseNodeId, targetCourseId, placement = {}) {
+  let p = {
+    parentNodeId: placement.parentNodeId ?? null,
+    previousSiblingNodeId: placement.previousSiblingNodeId ?? null,
+    nextSiblingNodeId: placement.nextSiblingNodeId ?? null
+  };
+  if (!p.parentNodeId && !p.previousSiblingNodeId && !p.nextSiblingNodeId) {
+    const nav = await draftNavigation(targetCourseId);
+    const first = (nav.nodes || []).find(n => !n.parentNodeId);
+    if (first) p.nextSiblingNodeId = first.courseNodeId;
+  }
+  const r = await api(`/teacher/module-marketplace/courses/${encodeURIComponent(srcCourseId)}/nodes/${encodeURIComponent(courseNodeId)}/reuse`, {
+    method: 'POST',
+    body: { targetCourseId, ...p },
+    headers: { 'Idempotency-Key': crypto.randomUUID() }
+  });
+  if (!r.data?.ok) return { ok: false, status: r.status, error: r.data?.error };
+  return { ok: true, ...r.data.result };
+}
+
+/** 引用转本地副本（8.6）。只对 linkMode=reuse 的模块有效，本地模块报 422 */
+async function nodeConvert(courseId, courseNodeId) {
+  const r = await api(`/teacher/module-marketplace/courses/${encodeURIComponent(courseId)}/nodes/${encodeURIComponent(courseNodeId)}/convert`, {
+    method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }
+  });
+  if (!r.data?.ok) return { ok: false, status: r.status, error: r.data?.error };
+  return { ok: true, ...r.data.result };
+}
+
+/**
+ * 整门课程复制（8.3）：新建一门课 + 把源课顶层节点整批 copy 过去。
+ * chapterIds / nodeIds 可只复制部分；都不给＝整门复制。
+ * 未发布模块不会被复制（平台静默跳过，体现在 totalModules < 源模块数）。
+ */
+async function copyCourse(srcCourseId, { name, chapterIds, nodeIds, agentPresets } = {}) {
+  const d = await marketDetail(srcCourseId);
+  const nodes = d.nodes || [];
+  const top = nodes.filter(n => !n.parentNodeId);
+
+  let selections;
+  if (nodeIds?.length) selections = nodeIds.map(id => ({ kind: nodes.find(n => n.nodeId === id)?.nodeType || 'module', id }));
+  else if (chapterIds?.length) selections = chapterIds.map(id => ({ kind: nodes.find(n => n.nodeId === id)?.nodeType || 'chapter', id }));
+  else selections = top.map(n => ({ kind: n.nodeType, id: n.nodeId }));
+  if (!selections.length) throw new Error('源课程没有可复制的节点：' + srcCourseId);
+
+  const created = await createCourse({
+    name: name || `${d.name} 副本`,
+    gradeLevel: d.gradeLevel, subjectCode: d.subjectCode,
+    agentPresets: agentPresets === undefined ? [] : agentPresets
+  });
+  const newId = created.courseId || created.id;
+  const res = await marketBatch(srcCourseId, { action: 'copy', targetCourseId: newId, selections });
+  return { ok: res.ok, newCourseId: newId, newCourseCode: created.code, ...res };
+}
+
 // ---------- 视频模块上传 ----------
 // 协议来自视频编辑页组件 chunk（app/(roles)/teacher/courses/[courseId]/modules/[courseNodeId]/video/page-*.js）。
 // 两个关键约束，错一个就 400 video_upload_manifest_invalid：
@@ -1930,6 +2051,8 @@ module.exports = {
   planDetail, planEdit, trackStageAdd,
   trackSelfStudyAdd, trackSelfStudyClear,
   templateEdit, templateStagesFrom,
+  marketPage, marketDetail, marketPreviewNode, courseSocial, marketBatch,
+  nodeReuse, nodeConvert, copyCourse,
   assessments, assessmentFilters, quizReviewSubmissions, quizMissingRisks,
   groupReviews, groupApplications,
   voiceClones, voiceSlots, timetables, knowledgeBase, srlDefinitions
@@ -2784,6 +2907,79 @@ if (require.main === module) {
         if (r.blocked) { console.log('已拦截：' + r.hint); break; }
         if (!r.ok) { console.log('失败', r.step, r.status, r.error || ''); break; }
         console.log('已提交 →', r.title, 'v' + r.version);
+        break;
+      }
+      case 'market': {
+        // market [--collection=marketplace|created|managed|favorited|teacher-shared] [--q=] [--page=] [--size=] [--sort=]
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const r = await marketPage({
+          collection: opt('collection') || 'marketplace', q: opt('q'),
+          page: Number(opt('page') || 1), pageSize: Number(opt('size') || 24), sort: opt('sort')
+        });
+        console.log(`共 ${r.total} 门（第 ${r.page}/${r.totalPages} 页）`);
+        (r.items || []).forEach(c => console.log(
+          `  ${c.courseId}\t${c.code}\t${c.gradeLevel || '-'}\t${c.subjectCode || '-'}\t${c.moduleCount} 模块\t★${c.starCount}\t${c.name}`));
+        break;
+      }
+      case 'market-show': {
+        if (!a1) { console.log('用法: market-show <courseId>'); break; }
+        const d = await marketDetail(a1);
+        console.log(`${d.name}  ${d.code}  ${d.gradeLevel || '-'} / ${d.subjectCode || '-'}  可编辑=${d.editable}`);
+        console.log(`★${d.starCount} 副本数 ${d.forkCount} 使用 ${d.useCount} 订阅 ${d.watchCount}`);
+        (d.nodes || []).forEach(n => console.log(`  ${n.nodeId}  ${n.nodeType}  ${n.moduleType || '-'}  ${n.title}`));
+        break;
+      }
+      case 'star':
+      case 'watch': {
+        if (!a1) { console.log(`用法: ${process.argv[2]} <courseId> [--off]`); break; }
+        const off = process.argv.includes('--off');
+        const r = await courseSocial(a1, process.argv[2], !off);
+        console.log(off ? '已取消' : '已开启', '→', r.ok ? JSON.stringify(r.social) : r.error);
+        break;
+      }
+      case 'course-copy': {
+        // course-copy <srcCourseId> [--name=] [--chapter=<id,id>] [--nodes=<id,id>]
+        if (!a1) { console.log('用法: course-copy <srcCourseId> [--name=副本名] [--chapter=id,id] [--nodes=id,id]'); break; }
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const r = await copyCourse(a1, {
+          name: opt('name'),
+          chapterIds: opt('chapter') ? opt('chapter').split(',') : undefined,
+          nodeIds: opt('nodes') ? opt('nodes').split(',') : undefined
+        });
+        console.log(r.ok ? '复制完成' : '复制未完成', `新课程 ${r.newCourseId} ${r.newCourseCode || ''}`);
+        console.log(`模块 ${r.completed}/${r.total} 失败 ${r.failed}`);
+        (r.steps || []).forEach(s => console.log(`  ${s.kind} ${s.status} ${s.title || ''} ${s.failureCode || ''}`));
+        break;
+      }
+      case 'node-copy':
+      case 'node-reuse': {
+        // node-copy|node-reuse <srcCourseId> <nodeId> <targetCourseId> [--parent=<uuid>]
+        if (!a3) { console.log('用法: node-copy|node-reuse <srcCourseId> <nodeId> <targetCourseId> [--parent=uuid]'); break; }
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const isReuse = process.argv[2] === 'node-reuse';
+        const parent = opt('parent') || null;
+        if (isReuse) {
+          const r = await nodeReuse(a1, a2, a3, { parentNodeId: parent });
+          console.log(r.ok ? '已引用' : '引用失败', r.ok ? `linkMode=${r.moduleLinkMode} 版本=${r.publishedModuleVersionId}` : r.error);
+        } else {
+          const nav = await draftNavigation(a3);
+          const first = (nav.nodes || []).find(n => !n.parentNodeId);
+          const r = await marketBatch(a1, {
+            action: 'copy', targetCourseId: a3, targetParentNodeId: parent,
+            selections: [{ kind: 'module', id: a2 }]
+          });
+          console.log(r.ok ? '已复制' : '复制失败', `模块 ${r.completed}/${r.total} 失败 ${r.failed}`);
+          (r.steps || []).forEach(s => console.log(`  ${s.status} ${s.title} ${s.failureCode || ''} → ${s.targetNodeId}`));
+        }
+        break;
+      }
+      case 'node-convert': {
+        if (!a2) { console.log('用法: node-convert <courseId> <nodeId>'); break; }
+        const r = await nodeConvert(a1, a2);
+        console.log(r.ok ? '已转为本地副本' : '转换失败', r.ok ? `linkMode=${r.moduleLinkMode} 新模块=${r.moduleId}` : r.error);
         break;
       }
       case 'tracks': {
