@@ -319,6 +319,136 @@ const assignmentPlans = ({ page = 1, pageSize = 20 } = {}) =>
 const trackCatalog = ({ collection = 'created', page = 1, pageSize = 30, stage = 'all', grade = 'all', subject = 'all', source = 'all', sort = 'updated' } = {}) =>
   api(`/api/portal/teacher/courses/track-catalog/page?stage=${stage}&grade=${grade}&subject=${subject}&source=${source}&sort=${sort}&collection=${collection}&locale=zh-CN&page=${page}&pageSize=${pageSize}`).then(unwrap1);
 
+// ---------- 轨道模板 → 分发给班级（学生会立刻看到，属写操作）----------
+
+const ymd = d => (d instanceof Date ? d : new Date(d)).toLocaleDateString('sv-SE');
+
+/** 课程结构 → 模板阶段：按「第N课时」聚类，一课时一个阶段（一天） */
+function stagesFromNodes(nodes, courseId, orgId) {
+  const order = [];
+  const byKey = new Map();
+  nodes.forEach(n => {
+    const t = n.moduleTitle || n.title || '';
+    const m = /^第[一二三四五六七八九十百零\d]+课时/.exec(t);
+    const key = m ? m[0] : '其他内容';
+    if (!byKey.has(key)) { byKey.set(key, []); order.push(key); }
+    byKey.get(key).push(n);
+  });
+  return order.map((key, i) => {
+    const g = byKey.get(key);
+    const head = g[0].moduleTitle || g[0].title || key;
+    const short = head.split(/[：:]/)[0].trim();
+    return {
+      title: short || key,
+      stageOrder: i,
+      estimatedLearningDays: 1,
+      modules: g.map((n, j) => ({
+        courseId, courseOrganizationId: orgId, courseNodeId: n.courseNodeId,
+        courseKey: courseId, usageKey: n.courseNodeId,
+        moduleOrder: j, moduleType: n.moduleType,
+        titleSnapshot: n.moduleTitle || n.title,
+        estimatedMinutes: n.moduleType === 'quiz' ? 10 : 20,
+        stageDay: 1
+      }))
+    };
+  });
+}
+
+/**
+ * 从课程结构生成轨道模板。
+ * - 同名模板结构没变 → 不动（幂等，重复跑安全）
+ * - 结构变了但没分发过 → 直接覆盖
+ * - 结构变了且已分发 → 平台拒绝改结构（409 TEMPLATE_CONFIRMATION_REQUIRED），
+ *   自动另建「名称 vN」，旧模板和已分发的学生轨道不受影响
+ * moduleVersionId 留空＝永远跟课程最新发布版。
+ */
+async function trackTemplateFromCourse(courseId, { title } = {}) {
+  const nav = await api(`/teacher/courses/${courseId}/draft-navigation`);
+  const res = nav.data?.result || nav.data || {};
+  const nodes = res.nodes || [];
+  if (!nodes.length) throw new Error('课程结构为空：' + courseId);
+  const orgId = nodes[0].moduleOrganizationId;
+  const stages = stagesFromNodes(nodes, courseId, orgId);
+  const name = title || `课程 ${String(courseId).slice(0, 8)} 轨道`;
+  const targetSig = stages.map(s => s.modules.map(m => m.courseNodeId).join(',')).join('|');
+
+  const list = await defaultTracks({ pageSize: 50 });
+  const all = list.items || [];
+  const hit = all.find(t => t.title === name);
+
+  if (hit) {
+    const full = await defaultTrack(hit.id);
+    const curSig = (full.stages || []).map(s => s.modules.map(m => m.usageKey).join(',')).join('|');
+    if (curSig === targetSig) {
+      return { id: hit.id, title: hit.title, version: full.version, stageCount: stages.length, moduleCount: nodes.length, reused: true, unchanged: true };
+    }
+  }
+
+  let id = hit?.id, version = hit?.version || 0, finalTitle = name;
+  if (!id) {
+    const c = await api('/api/portal/teacher/default-tracks', { method: 'POST', body: { title: name } });
+    id = c.data?.data?.id; version = c.data?.data?.version || 0;
+  }
+
+  let r = await api(`/api/portal/teacher/default-tracks/${id}`, {
+    method: 'PUT',
+    body: { title: finalTitle, timeZone: 'Asia/Shanghai', version, srlInstances: [], stages }
+  });
+
+  if (r.status === 409 && r.data?.status === undefined && (r.data?.data?.reason === 'TEMPLATE_CONFIRMATION_REQUIRED')) {
+    let n = 2;
+    while (all.some(t => t.title === `${name} v${n}`)) n++;
+    finalTitle = `${name} v${n}`;
+    const c = await api('/api/portal/teacher/default-tracks', { method: 'POST', body: { title: finalTitle } });
+    id = c.data?.data?.id;
+    r = await api(`/api/portal/teacher/default-tracks/${id}`, {
+      method: 'PUT',
+      body: { title: finalTitle, timeZone: 'Asia/Shanghai', version: c.data?.data?.version || 0, srlInstances: [], stages }
+    });
+    if (r.status !== 200) throw new Error('另建新版本模板失败：' + JSON.stringify(r.data).slice(0, 300));
+    return { id, title: finalTitle, version: r.data?.data?.template?.version, stageCount: stages.length, moduleCount: nodes.length, reused: false, branched: true };
+  }
+
+  if (r.status !== 200) throw new Error('写模板失败：' + JSON.stringify(r.data).slice(0, 400));
+  return { id, title: finalTitle, version: r.data?.data?.template?.version, stageCount: stages.length, moduleCount: nodes.length, reused: !!hit };
+}
+
+/** 把模板分发给一个班（按项目分组提交，每个班一条 recipient） */
+async function assignTrackPlan(templateId, projectRef, { startDate, endDate, days = 7, force = false } = {}) {
+  const p = await resolveProject(projectRef);
+  const ss = await projectStudents(p.id);
+  const items = ss.items || [];
+  const studentIds = items.map(s => s.studentId).filter(Boolean);
+  if (!studentIds.length) throw new Error(`班级 ${p.name} 没有学生`);
+
+  // 防重复：同一模板已经发给过这个班就别再发，否则每人会多一条轨道
+  if (!force) {
+    const tpl = await defaultTrack(templateId);
+    const list = await assignmentPlans({ pageSize: 50 });
+    const same = (list.items || []).filter(x => x.templateName === tpl.title);
+    for (const x of same) {
+      const d = await api(`/api/portal/teacher/default-tracks/assignment-plans/${x.planId}`);
+      const rec = d.data?.data?.activeRecipients || [];
+      if (rec.some(r => r.projectId === p.id)) {
+        throw new Error(`「${tpl.title}」已经分发给 ${p.name}（planId=${x.planId}，${x.startDate}~${x.endDate}）。确实要再发一遍加 --force。`);
+      }
+    }
+  }
+
+  const start = startDate || ymd(new Date());
+  const end = endDate || ymd(new Date(Date.now() + (days - 1) * 86400000));
+  const r = await api(`/api/portal/teacher/default-tracks/${templateId}/assignment-plans`, {
+    method: 'POST', body: { startDate: start, endDate: end, recipients: [{ projectId: p.id, studentIds }] }
+  });
+  if (r.status !== 200 && r.status !== 201) throw new Error('分发失败：' + JSON.stringify(r.data).slice(0, 400));
+  const planId = r.data?.data?.planId || r.data?.data?.id;
+  const v = await api(`/api/portal/teacher/default-tracks/assignment-plans/${planId}`);
+  const vd = v.data?.data || {};
+  return { planId, project: p.name, projectId: p.id, students: studentIds.length, activeRecipientCount: vd.activeRecipientCount, startDate: vd.startDate, endDate: vd.endDate };
+}
+
+/** 撤掉分配计划：平台没有可用接口（DELETE/PATCH/PUT 全 405），只能去 UI 操作 */
+
 // 测验批阅 / 统计
 const assessments = ({ view = 'review', status = 'actionable' } = {}) =>
   api(`/api/teacher/assessment/instances?view=${view}&status=${status}`).then(unwrap1);
@@ -501,6 +631,7 @@ module.exports = {
   classroomOverview, classroomTracks, classroomStudyTime, classroomModuleVersions,
   trackPage, trackFilterOptions, trackGet, trackAssignment, changeRequests, pendingChanges,
   defaultTracks, defaultTrack, defaultTrackModules, assignmentPlans, trackCatalog,
+  trackTemplateFromCourse, stagesFromNodes, assignTrackPlan,
   assessments, assessmentFilters, quizReviewSubmissions, quizMissingRisks,
   groupReviews, groupApplications,
   voiceClones, voiceSlots, timetables, knowledgeBase, srlDefinitions
@@ -635,6 +766,33 @@ if (require.main === module) {
           const st = s.stage ? `阶段${s.stage.index ?? ''}` : '-';
           console.log(`  ${s.displayName}\t${on(s) ? '在线' : '离线'}\t${act.moduleTitle || '-'}\t${st}`);
         });
+        break;
+      }
+      case 'track-template': {
+        // track-template <courseId> [模板名]
+        const r = await trackTemplateFromCourse(a1, { title: a2 });
+        if (r.unchanged) {
+          console.log(`模板「${r.title}」结构已是最新（${r.stageCount} 阶段 / ${r.moduleCount} 模块），未改动`);
+        } else if (r.branched) {
+          console.log(`模板「${r.title}」v${r.version} · ${r.stageCount} 阶段 / ${r.moduleCount} 模块（旧模板已分发，不能改结构，另建此版本；需重新分发）`);
+        } else {
+          console.log(`模板「${r.title}」v${r.version} · ${r.stageCount} 阶段 / ${r.moduleCount} 模块 ${r.reused ? '（复用）' : '（新建）'}`);
+        }
+        console.log(`templateId=${r.id}`);
+        break;
+      }
+      case 'track-assign': {
+        // track-assign <templateId> <班级名|projectId> [天数，默认 7] [--force]
+        const r = await assignTrackPlan(a1, a2, { days: a3 && a3 !== '--force' ? Number(a3) : 7, force: [a3, a4].includes('--force') });
+        console.log(`已分发 → ${r.project} ${r.students} 人 · ${r.startDate}~${r.endDate}`);
+        console.log(`轨道 ${r.activeRecipientCount} 条 · planId=${r.planId}`);
+        break;
+      }
+      case 'track-unassign': {
+        // 平台路由层不接受任何删除轨道的写法，这里只做提示
+        console.log('撤销走不通：DELETE/PATCH/PUT 全被判 405「路由不受支持」。');
+        console.log('要撤回已分发的轨道，只能进平台「学习轨道 / 分配记录」手动取消。');
+        if (a1) console.log(`计划 ${a1} · 查详情：node platform-client.js plans`);
         break;
       }
       case 'tracks': {
