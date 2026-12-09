@@ -1,15 +1,39 @@
 #!/usr/bin/env node
 /**
- * 自由画布风格 · 平台 native slide 生成器
+ * 自由画布风格 · 平台 native slide 生成器（无骨架版）
  *
- * 把「内容 JSON」排成六种预置骨架之一，输出可直接写入 reach-deck 的
- * nativeSlides 片段（含动画时间轴）。
+ * 分工照抄原生 free-canvas-style：
+ *   render.py 只做「把内容拼进模板 + 结构校验」
+ *   gate.py   只做「量几何，抓越界/重叠/出框」
+ * 这里同理——本文件只做四件事：
+ *   1. 执行每页的元素指令（坐标由内容决定）
+ *   2. 提供零件：卡片 / 胶囊 / 文字 / 图元 / 线 / 色块 / 一句话条
+ *   3. 套令牌（颜色、字号、描边、圆角）
+ *   4. 量几何，有问题就报警
+ *
+ * 它不选骨架、不推断布局、不按块数决定版式。哪一页长什么样，写在内容 JSON 里。
  *
  * 用法：
- *   node deck-style.js <内容.json> <输出.json> [--no-round] [--gap=24]
+ *   node deck-style.js <内容.json> <输出.json> [--no-round]
  *
- * 设计规则见 styles/free-canvas/BRIEF-SLIDE.md，令牌见 tokens.json。
- * 核心约束：没有流式布局，卡片高度必须自己按字数算；圆角只能用 custom path 画。
+ * 内容格式：
+ * {
+ *   "course": "课名", "lesson": "第 6 课 · xxx",
+ *   "pages": [
+ *     { "t": "页标题", "sub": "副标题", "kicker": "可省略",
+ *       "head": true,               // 默认画页头，给 false 就自己用 els 画
+ *       "dots": true,               // 默认铺点阵纸底
+ *       "els": [
+ *         {"k":"card","x":100,"y":340,"w":560,"tag":"…","body":"…","fig":"ship","color":"blue","h":380},
+ *         {"k":"text","x":100,"y":760,"w":600,"text":"…","size":30,"weight":700},
+ *         {"k":"chip","x":120,"y":300,"tag":"标注"},
+ *         {"k":"fig","name":"globe","x":300,"y":400,"w":200},
+ *         {"k":"line","x":100,"y":420,"to":[1500,420],"w":3},
+ *         {"k":"rect","x":100,"y":340,"w":400,"h":200,"fill":"#F4A259"},
+ *         {"k":"bar","text":"…","tag":"一句话"}      // 自动贴底，并把可用底边让出来
+ *       ] }
+ *   ]
+ * }
  */
 const fs = require('fs');
 const path = require('path');
@@ -20,21 +44,19 @@ const P = T.palette, TINT = T.tints, TY = T.type, TW = T.typeWeight, LH = T.line
 const S = T.canvas.safe;
 const STROKE = T.stroke.card;
 const RADIUS = T.radius.card;
-const PAD = T.space.pad;
-const GAP = T.space.gap;
-// 每页可用的底边：有「一句话」条的页面要给它让出位置
-let BOT = S.bottom;
-const SUM_H = 56;
 
 const argv = process.argv.slice(2);
 const ROUND = !argv.includes('--no-round');
 const [inFile, outFile] = argv.filter(a => !a.startsWith('--'));
-if (!inFile) {
+if (!inFile || !outFile) {
   console.error('用法: node deck-style.js <内容.json> <输出.json> [--no-round]');
   process.exit(1);
 }
 
-/* ---------------- 基础构造 ---------------- */
+const warnings = [];
+const warn = (idx, msg) => warnings.push(`第 ${idx} 页：${msg}`);
+
+/* ================= 基础构造 ================= */
 function rgb(hex) {
   const h = hex.replace('#', '');
   const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
@@ -43,6 +65,18 @@ function rgb(hex) {
 const FONT = 'Source Han Sans VF';
 const solid = hex => ({ kind: 'solid', color: { kind: 'srgb', value: hex } });
 const sfill = hex => ({ kind: 'srgb', value: hex });
+const col = c => (c && (P[c] || c.startsWith('#'))) ? (P[c] || c) : P.ink;
+const tintOf = c => TINT[c] || TINT.blue;
+
+// 荧光笔：把 "文本**高亮**文本" 解析成 run 片段，高亮段带底色（平台原生支持 backgroundColor）
+function hl(text, opts = {}) {
+  const s = String(text);
+  if (s.indexOf('**') === -1) return [{ t: s }];
+  const bg = opts.hlBg ?? P.yellow;
+  const c = opts.hlColor ?? P.red;
+  return s.split('**').map((t, i) => (i % 2 === 1 ? { t, bg, c } : { t })).filter(x => x.t !== '');
+}
+const plain = s => String(s).replace(/\*\*/g, '');
 
 function docOf(lines, opts = {}) {
   const { size = TY.body, color = P.ink, weight = 400, lh = null, spacing = 0 } = opts;
@@ -52,19 +86,14 @@ function docOf(lines, opts = {}) {
     content: lines.map(line => ({
       type: 'paragraph',
       attrs: { fontSize: size, lineHeightPx: lineHeight },
-      content: (typeof line === 'string'
-        ? [{ t: line }]
-        : line).map(seg => ({
-          type: 'text',
-          text: seg.t,
-          marks: [{
-            type: 'textStyle',
-            attrs: {
-              color: rgb(seg.c || color), fontFamily: FONT, fontSize: size + 'px',
-              fontWeight: seg.w ?? weight, lineHeightPx: lineHeight, letterSpacing: spacing
-            }
-          }]
-        }))
+      content: (typeof line === 'string' ? [{ t: line }] : line).map(seg => {
+        const attrs = {
+          color: rgb(seg.c || color), fontFamily: FONT, fontSize: size + 'px',
+          fontWeight: seg.w ?? weight, lineHeightPx: lineHeight, letterSpacing: spacing
+        };
+        if (seg.bg) attrs.backgroundColor = seg.bg;
+        return { type: 'text', text: seg.t, marks: [{ type: 'textStyle', attrs }] };
+      })
     }))
   };
 }
@@ -91,15 +120,14 @@ function roundRectPath(w, h, r) {
   return `M ${r} 0 H ${w - r} Q ${w} 0 ${w} ${r} V ${h - r} Q ${w} ${h} ${w - r} ${h} H ${r} Q 0 ${h} 0 ${h - r} V ${r} Q 0 0 ${r} 0 Z`;
 }
 
-function shape(id, x, y, w, h, fill, stroke = null, sw = STROKE, z = 2) {
-  const style = { fill: fill ? solid(fill) : solid(P.card) };
-  // 注意：平台校验器不认识 stroke.dash，传了会整份文档 500，别加
+function shape(id, x, y, w, h, fill, stroke = null, sw = STROKE, z = 2, radius = RADIUS) {
+  const style = { fill: solid(fill || P.card) };
   if (stroke) style.stroke = { width: sw, fill: sfill(stroke) };
   if (ROUND) {
     return {
       id, type: 'shape',
       transform: { x, y, width: w, height: h }, zIndex: z,
-      geometry: { kind: 'custom', viewBox: { width: w, height: h }, path: roundRectPath(w, h, RADIUS) },
+      geometry: { kind: 'custom', viewBox: { width: w, height: h }, path: roundRectPath(w, h, radius) },
       style
     };
   }
@@ -111,342 +139,303 @@ function shape(id, x, y, w, h, fill, stroke = null, sw = STROKE, z = 2) {
   };
 }
 
-function line(id, x, y, w, h, sx, sy, ex, ey, color, sw, z = 3) {
+function lineEl(id, x, y, x2, y2, color, sw, z = 3) {
   return {
     id, type: 'line',
-    transform: { x, y, width: w, height: h }, zIndex: z,
-    start: { x: sx, y: sy }, end: { x: ex, y: ey },
+    transform: { x: Math.min(x, x2), y: Math.min(y, y2), width: Math.abs(x2 - x) || 1, height: Math.abs(y2 - y) || 1 },
+    zIndex: z,
+    start: { x: x - Math.min(x, x2), y: y - Math.min(y, y2) },
+    end: { x: x2 - Math.min(x, x2), y: y2 - Math.min(y, y2) },
     routing: 'straight', connector: false,
     stroke: { width: sw, fill: sfill(color) }
   };
 }
 
-/* ---------------- 文字高度估算 ---------------- */
 // 平台不会自动撑高，估低就是文字溢出。宁可估高。
-function estTextH(text, w, size, lhf, padV = 0) {
+function estTextH(text, w, size, lhf) {
   const perLine = Math.max(1, Math.floor(w / (size * 1.02)));
   const lines = Math.max(1, Math.ceil(String(text).length / perLine));
-  return Math.ceil(lines * size * (lhf ?? 1.5)) + padV * 2;
+  return Math.ceil(lines * size * (lhf ?? 1.45));
 }
 
-/* ---------------- 卡片 ---------------- */
-// 一张卡 = 圆角底 + （可选）图元 + 顶部色条 + 标签 chip + 正文
-function card(id, x, y, w, block, opts = {}) {
-  const color = block.color && (P[block.color] || P.blue) ? block.color : 'blue';
+/* ================= 零件 ================= */
+// 每页收集两个清单：卡片矩形（判重叠）、文字框（判出卡）
+function makeCtx(idx) {
+  return { els: [], cards: [], texts: [], idx };
+}
+
+// 卡片：给 h 就固定高度并把内容垂直居中；不给就按内容自撑
+function partCard(ctx, o) {
+  const id = `p${ctx.idx}-k${ctx.els.length}`;
+  const color = o.color || 'blue';
   const accent = P[color] || P.blue;
-  const tint = TINT[color] || TINT.blue;
+  const PD = o.pad ?? T.space.pad;
+  const innerW = o.w - PD * 2;
 
-  const innerW = w - PAD * 2;
-  // 图区：跟着卡片内容宽度走，太高的卡片不会被图占满
-  const figName = block.fig || opts.fig;
-  const figH = figName ? Math.min(Math.round(innerW * 0.44), 130) : 0;
+  const figName = o.fig;
+  const figH = figName ? Math.min(Math.round(innerW * 0.44), o.figMax ?? 130) : 0;
   const figW = figName ? Math.min(innerW, Math.round(figH * 1.5)) : 0;
-  const tagH = block.tag ? Math.ceil(TY.tag * 1.3) + 12 : 0;
-  const titleH = block.title ? estTextH(block.title, innerW, TY.cardTitle, LH.cardTitle) : 0;
-  const bodyH = block.body ? estTextH(block.body, innerW, TY.body, LH.body) : 0;
-  const chipW = block.tag ? Math.min(innerW, Math.ceil(block.tag.length * TY.tag * 1.05) + 34) : 0;
+  const tagH = o.tag ? Math.ceil((o.tagSize ?? TY.tag) * 1.3) + 12 : 0;
+  const titleH = o.title ? estTextH(o.title, innerW, o.titleSize ?? TY.cardTitle, LH.cardTitle) : 0;
+  const bodyH = o.body ? estTextH(o.body, innerW, o.bodySize ?? TY.body, LH.body) : 0;
+  const tagSize = o.tagSize ?? TY.tag;
+  const chipW = o.tag ? Math.min(innerW, Math.ceil(o.tag.length * tagSize * 1.05) + 34) : 0;
 
-  const h = PAD + (figH ? figH + T.space.tagGap : 0) + tagH
-    + (block.title ? titleH + 8 : 0)
-    + (block.tag ? T.space.tagGap : 0) + bodyH + PAD;
-  const h2 = Math.max(h, opts.minH ?? 0);
-  // 卡片被撑高时，内容整体垂直居中，否则全挤在上沿、下面一片空
-  const off = opts.centerV === false ? 0 : Math.max(0, Math.round((h2 - h) / 2));
+  const need = PD + (figH ? figH + T.space.tagGap : 0) + tagH
+    + (o.title ? titleH + 8 : 0) + (o.tag ? T.space.tagGap : 0) + bodyH + PD;
+  // 给了写死高度也不能小于内容所需：宁可撑高，也不能让文字溢到卡外
+  const h = Math.max(o.h ?? 0, need);
+  const off = o.valign === 'top' ? 0 : Math.max(0, Math.round((h - need) / 2));
 
-  const els = [];
-  els.push(shape(id, x, y, w, h2, P.card, P.ink, STROKE, 2));
-  // 顶部色条（圆角内缩，避免盖住描边）
-  if (opts.bar !== false) {
-    els.push(shape(id + '-bar', x + STROKE, y + STROKE, w - STROKE * 2, 10, accent, null, 0, 3));
+  ctx.els.push(shape(id, o.x, o.y, o.w, h, o.solid ? tintOf(color) : P.card, o.stroke ?? P.ink, o.strokeW ?? STROKE, 2, o.radius ?? RADIUS));
+  if (!o.solid && o.bar !== false) {
+    ctx.els.push(shape(id + 'b', o.x + STROKE, o.y + STROKE, o.w - STROKE * 2, 10, accent, null, 0, 3));
   }
-  let cy = y + PAD + off + (opts.bar === false ? 0 : 4);
+  ctx.cards.push({ id, x: o.x, y: o.y, w: o.w, h });
+
+  let cy = o.y + PD + off + (o.solid || o.bar === false ? 0 : 4);
   if (figName) {
-    const fx = x + PAD + Math.round((innerW - figW) / 2);
-    els.push(...figures(figName, fx, cy, figW, figH, id, 4));
+    ctx.els.push(...figures(figName, o.x + PD + Math.round((innerW - figW) / 2), cy, figW, figH, id, 4));
     cy += figH + T.space.tagGap;
   }
-  if (block.tag) {
-    els.push(shape(id + '-chip', x + PAD, cy, chipW, tagH, tint, null, 0, 3));
-    els.push(tf(id + '-tag', x + PAD + 14, cy + 6, chipW - 28, tagH - 12,
-      [block.tag], { size: TY.tag, weight: TW.tag, color: P.ink, lh: Math.ceil(TY.tag * 1.3), z: 6 }));
+  if (o.tag) {
+    ctx.els.push(shape(id + 'c', o.x + PD, cy, chipW, tagH, P.card, P.ink, 3, 3, Math.min(tagH / 2, RADIUS)));
+    const t = tf(id + 't', o.x + PD + 16, cy + 7, chipW - 32, tagH - 14, [o.tag],
+      { size: tagSize, weight: TW.tag, color: P.ink, lh: Math.ceil(tagSize * 1.3) });
+    ctx.els.push(t); ctx.texts.push(t.transform);
     cy += tagH + T.space.tagGap;
   }
-  if (block.title) {
-    els.push(tf(id + '-title', x + PAD, cy, innerW, titleH + 4, [block.title],
-      { size: TY.cardTitle, weight: TW.cardTitle, color: P.ink, lh: Math.round(TY.cardTitle * LH.cardTitle), z: 6 }));
+  if (o.title) {
+    const t = tf(id + 'h', o.x + PD, cy, innerW, titleH + 4, [o.title],
+      { size: TY.cardTitle, weight: TW.cardTitle, color: P.ink, lh: Math.round(TY.cardTitle * LH.cardTitle) });
+    ctx.els.push(t); ctx.texts.push(t.transform);
     cy += titleH + 8;
   }
-  if (block.body) {
-    els.push(tf(id + '-body', x + PAD, cy, innerW, bodyH + 6, [block.body],
-      { size: TY.body, weight: TW.body, color: P.muted, lh: Math.round(TY.body * LH.body), z: 6 }));
+  if (o.body) {
+    const t = tf(id + 'p', o.x + PD, cy, innerW, bodyH + 6, [o.body],
+      { size: TY.body, weight: TW.body, color: P.muted, lh: Math.round(TY.body * LH.body) });
+    ctx.els.push(t); ctx.texts.push(t.transform);
   }
-  return { els, h: h2, accent };
+  return { id, h };
 }
 
-/* ---------------- 跨页底部的「一句话」条 ---------------- */
-function summaryBar(page, idx) {
-  if (!page.summary) return [];
-  const s = typeof page.summary === 'string' ? { text: page.summary } : page.summary;
-  const tag = s.tag || '一句话';
+// 粗估文字宽度：中文按 1 个字宽，西文标点按 0.56
+function estTextW(text, size) {
+  let w = 0;
+  for (const ch of String(text)) {
+    if (/[\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef]/.test(ch)) w += size;
+    else if (ch === ' ') w += size * 0.30;
+    else w += size * 0.56;
+  }
+  return w;
+}
+
+function partText(ctx, o) {
+  let size = o.size ?? TY.body;
+  // 标题级文字不允许折行：宁可缩字号，也不能把"黄金"拆成两行
+  if (size >= 34) {
+    const t0 = plain(o.text);
+    while (size > 30 && estTextW(t0, size) > o.w) size -= 2;
+  }
+  const h = o.h ?? estTextH(plain(o.text), o.w, size, o.lhf ?? 1.45);
+  const x = Math.min(Math.max(o.x, S.left), Math.max(S.left, S.right - o.w));
+  const t = tf(`p${ctx.idx}-k${ctx.els.length}`, x, o.y, o.w, h, [hl(o.text, o)],
+    { size, weight: o.weight ?? 400, color: col(o.color), lh: o.lh, spacing: o.spacing ?? 0, valign: o.valign });
+  ctx.els.push(t); ctx.texts.push(t.transform);
+  return t;
+}
+
+function partChip(ctx, o) {
+  const size = o.size ?? T.tag ?? TY.tag;
+  const h = Math.ceil(size * 1.3) + 12;
+  const w = Math.ceil(o.tag.length * size * 1.05) + 34;
+  // 小标签越界时自动收进安全区，不必让模型为几像素重画整页
+  const x = Math.min(Math.max(o.x, S.left), Math.max(S.left, S.right - w));
+  ctx.els.push(shape(`p${ctx.idx}-k${ctx.els.length}`, x, o.y, w, h, o.fill ? col(o.fill) : P.card, o.stroke === false ? null : P.ink, 3, 3, Math.min(h / 2, RADIUS)));
+  const t = tf(`p${ctx.idx}-k${ctx.els.length}t`, x + 16, o.y + 7, w - 32, h - 14, [o.tag],
+    { size, weight: TW.tag, color: col(o.color) });
+  ctx.els.push(t); ctx.texts.push(t.transform);
+  return { w, h };
+}
+
+function partFig(ctx, o) {
+  const w = o.w ?? 200;
+  const h = o.h ?? Math.round(w / 1.5);
+  ctx.els.push(...figures(o.name, o.x, o.y, w, h, `p${ctx.idx}-k${ctx.els.length}`, 4));
+}
+
+function partLine(ctx, o) {
+  const [x2, y2] = o.to;
+  ctx.els.push(lineEl(`p${ctx.idx}-k${ctx.els.length}`, o.x, o.y, x2, y2, col(o.color ?? 'ink'), o.w ?? 3, 3));
+}
+
+function partRect(ctx, o) {
+  ctx.els.push(shape(`p${ctx.idx}-k${ctx.els.length}`, o.x, o.y, o.w, o.h,
+    o.fill ? col(o.fill) : P.card, o.stroke ? col(o.stroke) : null, o.strokeW ?? STROKE, 2, o.radius ?? RADIUS));
+  if (o.card !== false) ctx.cards.push({ id: `p${ctx.idx}-k${ctx.els.length}`, x: o.x, y: o.y, w: o.w, h: o.h });
+}
+
+// 圆 / 椭圆：自己拼 custom path，不依赖 preset
+function partRound(ctx, o) {
+  const id = `p${ctx.idx}-k${ctx.els.length}`;
+  const w = o.w, h = o.h ?? o.w;
+  const rx = w / 2, ry = h / 2;
+  const d = `M0,${ry} a${rx},${ry} 0 1,0 ${w},0 a${rx},${ry} 0 1,0 ${-w},0`;
+  const style = {};
+  if (o.fill !== false && o.fill != null) style.fill = solid(col(o.fill));
+  else if (o.fill == null) style.fill = solid(P.card);
+  if (o.stroke !== false) style.stroke = { width: o.sw ?? STROKE, fill: sfill(col(o.strokeColor ?? 'ink')) };
+  ctx.els.push({
+    id, type: 'shape', transform: { x: o.x, y: o.y, width: w, height: h }, zIndex: o.z ?? 2,
+    geometry: { kind: 'custom', viewBox: { width: w, height: h }, path: d }, style
+  });
+}
+
+// 手绘插画：一组自定义路径共用一个 viewBox，整体缩放到 w×h
+function partSvg(ctx, o) {
+  const vb = o.viewBox || [400, 400];
+  const w = o.w;
+  const h = o.h ?? Math.round(w * vb[1] / vb[0]);
+  const paths = o.paths || [];
+  paths.forEach((p, i) => {
+    if (!p || typeof p.d !== 'string' || !/^[Mm]/.test(p.d.trim())) {
+      warn(ctx.idx, `svg 第 ${i} 条路径不是合法 path（必须以 M/m 开头），已跳过`);
+      return;
+    }
+    const style = {};
+    if (p.fill != null && p.fill !== false) style.fill = solid(col(p.fill));
+    if (p.stroke != null && p.stroke !== false) style.stroke = { width: p.sw ?? 4, fill: sfill(col(p.stroke)) };
+    if (!style.fill && !style.stroke) style.stroke = { width: 4, fill: sfill(P.ink) };
+    ctx.els.push({
+      id: `p${ctx.idx}-k${ctx.els.length}s${i}`, type: 'shape',
+      transform: { x: o.x, y: o.y, width: w, height: h }, zIndex: o.z ?? 2,
+      geometry: { kind: 'custom', viewBox: { width: vb[0], height: vb[1] }, path: p.d }, style
+    });
+  });
+}
+
+// 一句话条：永远贴底，宽度撑满安全区，字号按长度自适应、允许两行
+const SUM_H = 68;
+function partBar(ctx, o, hasBar) {
   const y = S.bottom - SUM_H;
-  const els = [];
-  els.push(shape(`p${idx}-sum`, S.left, y, S.right - S.left, SUM_H, TINT.yellow, P.ink, STROKE, 4));
+  const totalW = S.right - S.left;
+  ctx.els.push(shape(`p${ctx.idx}-sum`, S.left, y, totalW, SUM_H, TINT.yellow, P.ink, STROKE, 4));
+  const tag = o.tag || '一句话';
   const tagW = Math.ceil(tag.length * TY.tag * 1.05) + 30;
-  // 一行放不下就缩字号，别让文字冲出条外
-  const availW = S.right - S.left - tagW - 64;
+  ctx.els.push(shape(`p${ctx.idx}-sumc`, S.left + 20, y + (SUM_H - 34) / 2, tagW, 34, P.card, null, 0, 5));
+  ctx.els.push(tf(`p${ctx.idx}-sumt`, S.left + 34, y + (SUM_H - 34) / 2 + 7, tagW - 28, 22,
+    [tag], { size: TY.tag, weight: TW.tag, color: P.ink }));
+  const availW = totalW - tagW - 64;
   let sz = TY.sub;
-  while (sz > 19 && s.text.length * sz * 1.02 > availW) sz--;
-  els.push(shape(`p${idx}-sum-chip`, S.left + 20, y + (SUM_H - 34) / 2, tagW, 34, P.card, null, 0, 5));
-  els.push(tf(`p${idx}-sum-tag`, S.left + 20 + 14, y + (SUM_H - 34) / 2 + 7, tagW - 28, 22,
-    [tag], { size: TY.tag, weight: TW.tag, color: P.ink, lh: 20, z: 6 }));
-  els.push(tf(`p${idx}-sum-t`, S.left + 20 + tagW + 20, y + Math.round((SUM_H - sz * 1.3) / 2), availW, Math.ceil(sz * 1.4),
-    [s.text], { size: sz, weight: TW.body, color: P.ink, lh: Math.round(sz * 1.3), z: 6 }));
-  return els;
+  while (sz > 23 && o.text.length * sz * 1.02 > availW * 2) sz--;
+  const lines = Math.min(2, Math.max(1, Math.ceil(o.text.length * sz * 1.02 / availW)));
+  const t = tf(`p${ctx.idx}-sumb`, S.left + 20 + tagW + 20, y + Math.round((SUM_H - sz * 1.35 * lines) / 2),
+    availW, Math.ceil(sz * 1.35 * lines) + 6, [o.text],
+    { size: sz, weight: TW.body, color: P.ink, lh: Math.round(sz * 1.35) });
+  ctx.els.push(t); ctx.texts.push(t.transform);
 }
 
-/* ---------------- 页头 ---------------- */
-function head(page, idx, opts = {}) {
-  const els = [];
+// 点阵纸底：平台背景只收纯色，几百个小方块合成一条 path，只占一个元素
+function dotGrid(idx) {
+  const step = 48, r = 2;
+  const d = [];
+  for (let y = step / 2; y < T.canvas.height; y += step) {
+    for (let x = step / 2; x < T.canvas.width; x += step) {
+      d.push(`M${x - r} ${y}h${r * 2}v${r * 2}h${-r * 2}z`);
+    }
+  }
+  return {
+    id: `p${idx}-dots`, type: 'shape',
+    transform: { x: 0, y: 0, width: T.canvas.width, height: T.canvas.height },
+    zIndex: 0,
+    geometry: { kind: 'custom', viewBox: { width: T.canvas.width, height: T.canvas.height }, path: d.join('') },
+    style: { fill: solid('#E8DFCC') }
+  };
+}
+
+// 页头：kicker / 标题 / 副题。给 head:false 就完全不画
+function head(ctx, page) {
+  if (page.head === false) return;
   const x = S.left;
-  const w = opts.w ?? (S.right - S.left);
   let y = S.top + 32;
-  const kicker = page.kicker ?? (opts.lesson ?? '');
+  const kicker = page.kicker ?? page.lesson ?? '';
   if (kicker) {
-    els.push(tf(`p${idx}-kicker`, x, y, w, 40, [kicker],
-      { size: TY.kicker, weight: TW.kicker, color: P.muted, lh: Math.ceil(TY.kicker * 1.3), spacing: 2 }));
+    const t = tf(`p${ctx.idx}-kick`, x, y, S.right - S.left, 40, [kicker],
+      { size: TY.kicker, weight: TW.kicker, color: P.muted, spacing: 2 });
+    ctx.els.push(t); ctx.texts.push(t.transform);
     y += 46;
   }
-  els.push(tf(`p${idx}-title`, x, y, w, 92, [page.t],
-    { size: TY.title, weight: TW.title, color: P.ink, lh: Math.round(TY.title * LH.title) }));
+  const t = tf(`p${ctx.idx}-title`, x, y, S.right - S.left, 92, [page.t],
+    { size: TY.title, weight: TW.title, color: P.ink, lh: Math.round(TY.title * LH.title) });
+  ctx.els.push(t); ctx.texts.push(t.transform);
   y += 84;
   if (page.sub) {
-    const hh = estTextH(page.sub, w, TY.sub, LH.sub);
-    els.push(tf(`p${idx}-sub`, x, y, w, hh + 6, [page.sub],
-      { size: TY.sub, weight: TW.sub, color: P.muted, lh: Math.round(TY.sub * LH.sub) }));
-    y += hh + 12;
+    const hh = estTextH(page.sub, S.right - S.left, TY.sub, LH.sub);
+    const s = tf(`p${ctx.idx}-sub`, x, y, S.right - S.left, hh + 6, [page.sub],
+      { size: TY.sub, weight: TW.sub, color: P.muted, lh: Math.round(TY.sub * LH.sub) });
+    ctx.els.push(s); ctx.texts.push(s.transform);
   }
-  return { els, bottom: y };
 }
 
-/* ---------------- 七种骨架 ---------------- */
-const LAYOUTS = ['hero', 'split', 'stack', 'grid', 'compare', 'center', 'timeline'];
+/* ================= 几何门 ================= */
+// 只报客观事实，不评价美丑。和 gate.py 一样：越界、重叠、出框、无主卡。
+const TOL = 4;
+function gate(ctx, hasBar) {
+  const idx = ctx.idx;
+  const bot = hasBar ? S.bottom - SUM_H - 12 : S.bottom;
 
-// 认知任务 → 骨架。选骨架的依据是「这一页让学生做什么」，不是顺序轮换。
-const INTENT_LAYOUT = {
-  scene: 'hero', cause: 'timeline', parallel: 'stack',
-  many: 'grid', compare: 'compare', focus: 'center', turn: 'hero', side: 'split'
-};
-
-// 没写 intent 时的保守推断：只认确定性高的信号，其余按块数给最稳的版式
-function guessLayout(page) {
-  const bs = page.blocks || [];
-  const n = bs.length;
-  const yearRe = /(1[0-9]{3}|20[0-9]{2})/;
-  const timed = bs.filter(b => yearRe.test(b.tag || '') || yearRe.test(b.body || '')).length;
-  if (timed >= 2) return 'timeline';
-  if (n <= 1) return 'hero';
-  if (n === 2) return 'split';
-  if (n === 3) return 'stack';
-  return 'grid';
-}
-
-function layoutHero(page, idx, base) {
-  const els = [...base.els];
-  let y = base.bottom + 30;
-  els.push(line(`p${idx}-rule`, S.left, y, 360, 6, 0, 0, 360, 0, P.ink, T.stroke.rule, 3));
-  y += 46;
-  const blocks = page.blocks || [];
-  const w = blocks.length > 1 ? Math.floor((S.right - S.left - GAP * (blocks.length - 1)) / blocks.length) : (S.right - S.left);
-  // 开篇页内容本来就少，卡片不硬撑到页底（撑了内部会空一片），改成整块垂直居中
-  let need = 0;
-  blocks.forEach(b => { need = Math.max(need, card('probe', 0, 0, w, b, {}).h); });
-  const avail = BOT - y;
-  const top = y + Math.max(0, Math.round((avail - need) / 2));
-  blocks.forEach((b, i) => {
-    const x = S.left + i * (w + GAP);
-    const c = card(`p${idx}-c${i + 1}`, x, top, w, b, { minH: need });
-    els.push(...c.els);
-  });
-  return els;
-}
-
-// 主 + 辅：左侧主卡撑满高度，右侧其余卡片竖排
-function layoutSplit(page, idx, base) {
-  const els = [...base.els];
-  const blocks = page.blocks || [];
-  if (!blocks.length) return els;
-  const y = Math.max(base.bottom + 24, 460);
-  const h = BOT - y;
-  const totalW = S.right - S.left;
-  const leftW = Math.floor(totalW * 0.42);
-  const rightW = totalW - leftW - GAP;
-  const c0 = card(`p${idx}-c1`, S.left, y, leftW, blocks[0], { minH: h });
-  els.push(...c0.els);
-  // 右侧按剩余高度均分，撑满对齐
-  const rest = blocks.slice(1);
-  const eachH = rest.length ? Math.floor((h - GAP * (rest.length - 1)) / rest.length) : 0;
-  let ry = y;
-  rest.forEach((b, i) => {
-    const probe = card(`p${idx}-c${i + 2}`, 0, 0, rightW, b, {});
-    if (probe.h > eachH) {
-      warnings.push(`第 ${idx} 页右侧卡片内容超出分配高度 ${probe.h - eachH}px，可能压边`);
+  // 1. 越出安全区
+  ctx.els.forEach(e => {
+    if (e.zIndex === 0 || /-sum/.test(e.id)) return;
+    const t = e.transform;
+    if (!t) return;
+    if (t.x < S.left - TOL || t.y < S.top - TOL || t.x + t.width > S.right + TOL || t.y + t.height > bot + TOL) {
+      warn(idx, `元素 ${e.id} 越出安全区（x${t.x} y${t.y} w${t.width} h${t.height}）`);
     }
-    const cc = card(`p${idx}-c${i + 2}`, S.left + leftW + GAP, ry, rightW, b, { minH: eachH });
-    els.push(...cc.els);
-    ry += eachH + GAP;
   });
-  return els;
-}
 
-function layoutStack(page, idx, base) {
-  const els = [...base.els];
-  const blocks = (page.blocks || []).slice(0, 4);
-  const y = Math.max(base.bottom + 26, 405);
-  const totalW = S.right - S.left;
-  const n = Math.max(1, blocks.length);
-  const w = Math.floor((totalW - GAP * (n - 1)) / n);
-  const hNeed = Math.min(BOT - y, 420);
-  blocks.forEach((b, i) => {
-    const x = S.left + i * (w + GAP);
-    const c = card(`p${idx}-c${i + 1}`, x, y, w, b, { minH: hNeed });
-    els.push(...c.els);
-  });
-  return els;
-}
-
-function layoutGrid(page, idx, base) {
-  const els = [...base.els];
-  const blocks = (page.blocks || []).slice(0, 4);
-  const cols = blocks.length <= 2 ? 2 : 2;
-  const rows = Math.ceil(blocks.length / cols);
-  const y0 = Math.max(base.bottom + 26, 440);
-  const totalW = S.right - S.left;
-  const totalH = BOT - y0;
-  const w = Math.floor((totalW - GAP * (cols - 1)) / cols);
-  const h = Math.floor((totalH - GAP * (rows - 1)) / rows);
-  blocks.forEach((b, i) => {
-    const r = Math.floor(i / cols), c2 = i % cols;
-    const x = S.left + c2 * (w + GAP);
-    const yy = y0 + r * (h + GAP);
-    const c = card(`p${idx}-c${i + 1}`, x, yy, w, b, { minH: h });
-    els.push(...c.els);
-  });
-  return els;
-}
-
-// 对称对比：左右等宽、等高，中间一条竖线。非对称的一律走 split。
-function layoutCompare(page, idx, base) {
-  const els = [...base.els];
-  const blocks = page.blocks || [];
-  if (blocks.length > 2) warnings.push(`第 ${idx} 页 compare 只比两样东西，多出的 ${blocks.length - 2} 块被忽略`);
-  const y = Math.max(base.bottom + 30, 470);
-  const avail = BOT - y;
-  const totalW = S.right - S.left;
-  const w = Math.floor((totalW - GAP * 2) / 2);
-  const two = blocks.slice(0, 2);
-  // 等高按内容较高的一方定，不足整屏就别硬拉满——留白比空卡片好看
-  let need = 0;
-  two.forEach(b => { need = Math.max(need, card('probe', 0, 0, w, b, {}).h); });
-  const hh = Math.min(need, avail);
-  if (need > avail) warnings.push(`第 ${idx} 页对比卡片需要 ${need}px，只有 ${Math.round(avail)}px，文字会被截`);
-  two.forEach((b, i) => {
-    const x = S.left + i * (w + GAP * 2);
-    const c = card(`p${idx}-c${i + 1}`, x, y, w, b, { minH: avail });
-    els.push(...c.els);
-  });
-  els.push(line(`p${idx}-mid`, S.left + w + GAP, y + 30, 2, Math.max(2, hh - 60),
-    0, 0, 2, Math.max(2, hh - 60), P.ink, 3, 3));
-  return els;
-}
-
-function layoutCenter(page, idx, base) {
-  const els = [...base.els];
-  const blocks = page.blocks || [];
-  const main = blocks[0] || { tag: '核心', body: '这里放这一页要讲清的那个点' };
-  const sides = blocks.slice(1, 5);
-  const cx = 500, cy = Math.max(base.bottom + 30, 400);
-  const cw = 600, chNeed = BOT - cy;
-  const c = card(`p${idx}-c1`, cx, cy, cw, main, { minH: chNeed });
-  els.push(...c.els);
-  // 左右两侧标签卡：按边均分剩余高度，确保上下对齐、不留半截空
-  const leftN = sides.filter((_, i) => i % 2 === 0).length;
-  const rightN = sides.length - leftN;
-  const slotL = leftN ? Math.floor((BOT - cy - 18 * (leftN - 1)) / leftN) : 0;
-  const slotR = rightN ? Math.floor((BOT - cy - 18 * (rightN - 1)) / rightN) : 0;
-  let leftY = cy, rightY = cy;
-  sides.forEach((b, i) => {
-    const isLeft = i % 2 === 0;
-    const w = 320;
-    const x = isLeft ? S.left : S.right - w;
-    const yy = isLeft ? leftY : rightY;
-    const cc = card(`p${idx}-c${i + 2}`, x, yy, w, b, { minH: isLeft ? slotL : slotR, bar: false });
-    if (yy + cc.h > BOT) return;
-    els.push(...cc.els);
-    if (isLeft) leftY = yy + slotL + 18; else rightY = yy + slotR + 18;
-    // 连线（不承载文字，可绝对定位）
-    const lx = isLeft ? x + w : cx + cw;
-    const ly = yy + Math.round((isLeft ? slotL : slotR) / 2);
-    const tx = isLeft ? cx : S.left + 320;
-    els.push(line(`p${idx}-ln${i + 1}`, Math.min(lx, tx), ly - 1, Math.abs(tx - lx) || 1, 3,
-      0, 0, Math.abs(tx - lx) || 1, 0, P.ink, 3, 3));
-  });
-  return els;
-}
-
-function layoutTimeline(page, idx, base) {
-  const els = [...base.els];
-  const blocks = (page.blocks || []).slice(0, 4);
-  // 轴放在顶部，卡片一律向下齐排：交错排布在固定画布上总会有一侧放不下
-  const axisY = Math.max(base.bottom + 34, 400);
-  els.push(line(`p${idx}-axis`, S.left, axisY, S.right - S.left, 6, 0, 0, S.right - S.left, 0, P.ink, T.stroke.rule, 3));
-  const n = Math.max(1, blocks.length);
-  const step = (S.right - S.left) / n;
-  const w = Math.min(320, Math.floor(step - 30));
-  const cardY = axisY + 40;
-  const room = BOT - cardY;
-  blocks.forEach((b, i) => {
-    const cx = S.left + step * i + step / 2;
-    const probe = card(`p${idx}-c${i + 1}`, 0, 0, w, b, { bar: false });
-    if (probe.h > room) {
-      warnings.push(`第 ${idx} 页时间轴放不下「${b.tag || i + 1}」这张卡（需 ${probe.h}px，只有 ${Math.round(room)}px），砍字或拆页`);
+  // 2. 卡片两两重叠
+  const cs = ctx.cards;
+  for (let i = 0; i < cs.length; i++) {
+    for (let j = i + 1; j < cs.length; j++) {
+      const a = cs[i], b = cs[j];
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (ox > TOL && oy > TOL) warn(idx, `卡片 ${a.id} 与 ${b.id} 重叠 ${ox}×${oy}px`);
     }
-    els.push(shape(`p${idx}-dot${i + 1}`, cx - 9, axisY - 6, 18, 18, P[colorOf(b)] || P.blue, P.ink, 3, 4));
-    const c = card(`p${idx}-c${i + 1}`, cx - w / 2, cardY, w, b, { minH: room, bar: false });
-    els.push(...c.els);
+  }
+
+  // 3. 文字跑出所属卡片（中心点落在哪张卡里，就按哪张卡判）
+  ctx.texts.forEach(t => {
+    const cx = t.x + t.width / 2, cy = t.y + t.height / 2;
+    const host = cs.find(c => cx >= c.x && cx <= c.x + c.w && cy >= c.y && cy <= c.y + c.h);
+    if (!host) return;
+    if (t.x < host.x - TOL || t.y < host.y - TOL ||
+      t.x + t.width > host.x + host.w + TOL || t.y + t.height > host.y + host.h + TOL) {
+      warn(idx, `文字框越出卡片 ${host.id}（文字 y${Math.round(t.y)} 高${Math.round(t.height)}，卡底 ${Math.round(host.y + host.h)}）`);
+    }
   });
-  return els;
+
+  // 4. 整页没有主卡，等于开局空白
+  if (!cs.length) warn(idx, '整页没有卡片，学生第一眼没有落点');
 }
 
-function colorOf(b) {
-  return b && P[b.color] ? b.color : 'blue';
-}
-
-const RENDER = {
-  hero: layoutHero, split: layoutSplit, stack: layoutStack,
-  grid: layoutGrid, compare: layoutCompare, center: layoutCenter, timeline: layoutTimeline
-};
-
-/* ---------------- 动画 ---------------- */
-function animsOf(page, idx, els) {
+/* ================= 动画 ================= */
+function animsOf(ctx) {
   const t = T.timing;
-  const targets = els.filter(e => /^p\d+-(c\d+|kicker|title|sub|tag|body|chip|bar)/.test(e.id));
-  const order = [];
-  // 标题类先出，然后按卡片顺序
-  ['kicker', 'title', 'sub'].forEach(k => {
-    const el = els.find(e => e.id === `p${idx}-${k}`);
-    if (el) order.push(el);
-  });
-  els.filter(e => /^p\d+-c\d+$/.test(e.id)).forEach(el => order.push(el));
   const out = [];
+  const cards = ctx.els.filter(e => ctx.cards.some(c => c.id === e.id));
+  const heads = ['kick', 'title', 'sub'].map(k => ctx.els.find(e => e.id === `p${ctx.idx}-${k}`)).filter(Boolean);
+  const order = [...heads, ...cards];
   order.forEach((el, i) => {
     out.push({
       id: `narration-entrance:${el.id}`,
       targetId: el.id,
       trigger: 'on-enter',
       effect: 'fade',
-      start: +(t.firstBlockStart + i * t.blockInterval).toFixed(3),
+      start: Math.round((t.firstBlockStart + i * t.blockInterval) * 10) / 10,
       duration: t.duration,
-      easing: t.easing,
+      easing: 'ease-out',
       from: { opacity: 0, translateY: t.translateY },
       to: { opacity: 1, translateY: 0 }
     });
@@ -454,94 +443,69 @@ function animsOf(page, idx, els) {
   return out;
 }
 
-/* ---------------- 主流程 ---------------- */
-const src = JSON.parse(fs.readFileSync(inFile, 'utf8'));
-const pagesIn = src.pages || [];
-if (!pagesIn.length) {
-  console.error('内容 JSON 里没有 pages');
-  process.exit(1);
-}
-
-let prevLayout = null;
-const out = { pages: [], nativeSlides: [] };
-const warnings = [];
+/* ================= 主流程 ================= */
+const input = JSON.parse(fs.readFileSync(inFile, 'utf8'));
+const pagesIn = input.pages || [];
+const outSlides = [];
 
 pagesIn.forEach((page, i) => {
   const idx = i + 1;
-  // 选骨架的顺序：手写 layout > intent > 按内容推断。没有轮换。
-  let layout = page.layout;
-  if (!layout && page.intent) {
-    layout = INTENT_LAYOUT[page.intent];
-    if (!layout) warnings.push(`第 ${idx} 页 intent "${page.intent}" 不认识，退回到按内容推断`);
-  }
-  if (!layout) layout = guessLayout(page);
-  if (!RENDER[layout]) {
-    warnings.push(`第 ${idx} 页骨架 "${layout}" 不存在，退回 stack`);
-    layout = 'stack';
-  }
-  // 相邻同骨架只提示不强制改：内容真需要连续两页同结构时，硬换反而破坏逻辑
-  if (prevLayout === layout) {
-    warnings.push(`第 ${idx} 页和上一页同为 ${layout}；若想有变化可以换 intent，若内容本就该同构请忽略`);
-  }
-  prevLayout = layout;
+  const ctx = makeCtx(idx);
+  const els = page.els || [];
+  const hasBar = els.some(e => e.k === 'bar');
 
-  // 学生视角自检里能被机器判定的部分
-  const bs = page.blocks || [];
-  // center 是「一主卡 + 周边注解」，注解本来就该多，不算塞太多
-  const cap = layout === 'center' ? 6 : 4;
-  if (bs.length > cap) warnings.push(`第 ${idx} 页 ${bs.length} 块内容，一页塞太多，学生记不住，考虑拆页`);
-  if ((page.t || '').length > 26) warnings.push(`第 ${idx} 页标题 ${page.t.length} 字，一眼读不完，砍到 15 字以内`);
-  bs.forEach((b, j) => {
-    if ((b.body || '').length > 56) warnings.push(`第 ${idx} 页第 ${j + 1} 块正文 ${b.body.length} 字，学生得回读，拆短或者只留半句`);
-    if (!b.tag) warnings.push(`第 ${idx} 页第 ${j + 1} 块没有 tag，学生抓不到这块的抓手`);
-  });
+  head(ctx, { ...page, lesson: page.lesson ?? input.lesson });
 
-  // 有「一句话」条的页面，正文区要给条让出位置，否则卡片会压在条上
-  BOT = page.summary ? S.bottom - SUM_H - 18 : S.bottom;
-  const base = head(page, idx, { lesson: src.lesson });
-  const els = RENDER[layout](page, idx, base);
-  els.push(...summaryBar(page, idx));
-
-  // 越界检查
-  els.forEach(el => {
-    const tr = el.transform || {};
-    if (tr.x < 0 || (tr.x + tr.width) > T.canvas.width + 1 ||
-        tr.y < 0 || (tr.y + tr.height) > T.canvas.height + 1) {
-      warnings.push(`第 ${idx} 页元素 ${el.id} 越界: x=${tr.x} y=${tr.y} w=${tr.width} h=${tr.height}`);
+  els.forEach(o => {
+    switch (o.k) {
+      case 'card': partCard(ctx, o); break;
+      case 'text': partText(ctx, o); break;
+      case 'chip': partChip(ctx, o); break;
+      case 'fig': partFig(ctx, o); break;
+      case 'line': partLine(ctx, o); break;
+      case 'rect': partRect(ctx, o); break;
+      case 'round': partRound(ctx, o); break;
+      case 'svg': partSvg(ctx, o); break;
+      case 'bar': partBar(ctx, o, hasBar); break;
+      default: warn(idx, `不认识的零件 "${o.k}"，已跳过`);
     }
   });
 
-  const slide = {
-    schemaVersion: 'reach-deck-slide/v2',
-    textCompatibility: 'native',
-    id: `slide-p${idx}`,
-    title: page.t || `第 ${idx} 页`,
-    background: solid(P.paper),
-    elements: els,
-    animations: animsOf(page, idx, els),
-    duration: 30
-  };
+  if (page.dots !== false) ctx.els.unshift(dotGrid(idx));
+  gate(ctx, hasBar);
 
-  out.pages.push({
-    pageId: `pg-style-${String(idx).padStart(2, '0')}`,
-    title: page.t || `第 ${idx} 页`,
-    order: idx,
-    revision: 1,
-    sceneType: 'slide'
+  outSlides.push({
+    pageId: `page-${String(idx).padStart(2, '0')}`,
+    slide: {
+      schemaVersion: 'reach-deck-slide/v2',
+      textCompatibility: 'native',
+      id: `slide-${String(idx).padStart(2, '0')}`,
+      title: page.t || `第 ${idx} 页`,
+      background: { kind: 'solid', color: { kind: 'srgb', value: T.palette.paper || '#F7F3EA' } },
+      elements: ctx.els,
+      animations: animsOf(ctx),
+      duration: 0
+    }
   });
-  out.nativeSlides.push({ pageId: `pg-style-${String(idx).padStart(2, '0')}`, slide });
 });
 
-if (outFile) {
-  fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
-  fs.writeFileSync(outFile, JSON.stringify(out, null, 1), 'utf8');
-  console.log(`已生成 ${out.pages.length} 页 → ${outFile}`);
-  console.log(`每页元素数: ${out.nativeSlides.map(n => n.slide.elements.length).join(' / ')}`);
-  console.log(`动画条数: ${out.nativeSlides.map(n => n.slide.animations.length).join(' / ')}`);
-} else {
-  process.stdout.write(JSON.stringify(out, null, 1));
-}
+const out = {
+  title: input.course || '未命名',
+  nativeSlides: outSlides,
+  pages: outSlides.map((s, i) => ({
+    pageId: s.pageId, title: s.slide.title, order: i, revision: 0, sceneType: 'native-slide'
+  }))
+};
+
+fs.mkdirSync(path.dirname(outFile), { recursive: true });
+fs.writeFileSync(outFile, JSON.stringify(out, null, 2), 'utf8');
+
+console.log(`已生成 ${outSlides.length} 页 → ${outFile}`);
+console.log('每页元素数:', outSlides.map(s => s.slide.elements.length).join(' / '));
+console.log('动画条数:', outSlides.map(s => s.slide.animations.length).join(' / '));
 if (warnings.length) {
-  console.log('\n警告:');
+  console.log('\n几何门报警:');
   warnings.forEach(w => console.log('  - ' + w));
+} else {
+  console.log('\n几何门：无报警');
 }

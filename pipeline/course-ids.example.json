@@ -1,0 +1,12 @@
+{
+  "_说明": "把这份复制成 course-ids.json 再填。六个 id 都在教师端 reach-deck 页的网址和课程详情接口里。courseWorkspaceType 填 draft。",
+  "ids": {
+    "organizationId": "机构 id（32 位 uuid）",
+    "courseId": "课程 id —— /teacher/courses/<courseId>/modules/...",
+    "courseWorkspaceType": "draft",
+    "courseNodeId": "模块节点 id —— /modules/<courseNodeId>/reach-deck",
+    "moduleId": "模块 id（课程详情里 moduleId 字段）",
+    "moduleVersionId": "当前草稿版本 id（课程详情里 moduleVersionId，状态 draft）",
+    "moduleTitle": "模块标题，如：全球航路的开辟"
+  }
+}

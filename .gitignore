@@ -7,3 +7,6 @@ tmp/
 .DS_Store
 Thumbs.db
 .env
+
+# 课程坐标（跟着自己的课走，不入库）
+pipeline/course-ids.json

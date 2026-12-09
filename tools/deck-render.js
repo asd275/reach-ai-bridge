@@ -28,9 +28,12 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 function color(c, theme) {
   if (!c) return null;
+  // 平台实际下发的填充是 {kind:'srgb', value:'#..'}，或被包在 {kind:'solid', color:{...}} 里
+  if (c.kind === 'solid' && c.color) return color(c.color, theme);
   if (c.kind === 'theme') return theme[c.token] || '#000';
+  if (c.value && typeof c.value === 'string') return c.value;
   if (c.kind === 'hex' || c.hex) return c.hex || c.value || '#000';
-  return c.value || c.hex || null;
+  return null;
 }
 
 function paraHtml(p) {
@@ -41,6 +44,7 @@ function paraHtml(p) {
     const css = [
       st.fontSize ? `font-size:${st.fontSize}` : '',
       st.color ? `color:${st.color}` : '',
+      st.backgroundColor ? `background:${st.backgroundColor};box-decoration-break:clone;-webkit-box-decoration-break:clone;padding:0 2px;` : '',
       st.fontWeight ? `font-weight:${st.fontWeight}` : '',
       st.fontFamily ? `font-family:"${st.fontFamily}",sans-serif` : ''
     ].filter(Boolean).join(';');
@@ -53,10 +57,29 @@ function elHtml(el, theme) {
   const t = el.transform || { x: 0, y: 0, width: 100, height: 100 };
   const base = `position:absolute;left:${t.x}px;top:${t.y}px;width:${t.width}px;height:${t.height}px;z-index:${el.zIndex ?? 0};`;
   if (el.type === 'shape') {
+    const g = el.geometry || {};
+    // 自定义路径：手绘插画全靠这条，不能退化成色块
+    if (g.kind === 'custom' && typeof g.path === 'string') {
+      const vb = g.viewBox || { width: t.width, height: t.height };
+      const fill = color(el.style?.fill?.color, theme) || 'none';
+      const strokeCol = el.style?.stroke?.fill || el.style?.stroke?.color;
+      const stroke = strokeCol ? color(strokeCol, theme) : 'none';
+      const sw = el.style?.stroke?.width || 0;
+      return `<svg style="${base}" viewBox="0 0 ${vb.width} ${vb.height}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">`
+        + `<path d="${g.path}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+    }
     const fill = color(el.style?.fill?.color, theme);
-    const radius = el.geometry?.preset === 'roundRect' ? 20 : el.geometry?.preset === 'ellipse' ? '50%' : 0;
-    const stroke = el.style?.stroke?.color ? `border:${el.style.stroke.width || 1}px solid ${color(el.style.stroke.color, theme)};` : '';
+    const radius = g.preset === 'roundRect' ? 20 : g.preset === 'ellipse' ? '50%' : 0;
+    const sc = el.style?.stroke?.fill || el.style?.stroke?.color;
+    const stroke = sc ? `border:${el.style.stroke.width || 1}px solid ${color(sc, theme)};` : '';
     return `<div style="${base}background:${fill || 'transparent'};border-radius:${radius}px;${stroke}"></div>`;
+  }
+  if (el.type === 'line') {
+    const s = el.start || { x: 0, y: 0 }, e = el.end || { x: t.width, y: t.height };
+    const c = color(el.stroke?.fill?.color, theme) || '#2B2622';
+    const sw = el.stroke?.width || 2;
+    return `<svg style="${base}" viewBox="0 0 ${Math.max(1, t.width)} ${Math.max(1, t.height)}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">`
+      + `<line x1="${s.x}" y1="${s.y}" x2="${e.x}" y2="${e.y}" stroke="${c}" stroke-width="${sw}" stroke-linecap="round"/></svg>`;
   }
   if (el.type === 'textFrame') {
     const doc = el.text?.doc || el.text || {};
