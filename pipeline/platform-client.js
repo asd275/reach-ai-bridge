@@ -264,11 +264,67 @@ async function createCourse(o) {
 const deleteCourse = courseId =>
   api(`/api/portal/teacher/courses/${courseId}/archive`, { method: 'POST' }).then(unwrap1);
 
+// ---------- 预览会话 / 内容自检 ----------
+/**
+ * 创建教师预览会话（studio_trial = 预览当前草稿）
+ * 平台前端在 Deck 工作台点「试学」走的就是这条。返回 sessionId 与平台侧文档快照，
+ * 可用来验证「这份草稿在平台播放器里读得出来吗」，发布前自检用。
+ */
+async function previewSession(ids) {
+  const doc = await deckDoc(ids);
+  const sessionId = crypto.randomUUID();
+  const payload = {
+    entryKind: 'studio_trial',
+    courseId: ids.courseId,
+    courseNodeId: ids.courseNodeId,
+    expectedModuleId: ids.moduleId,
+    expectedModuleVersionId: ids.moduleVersionId,
+    expectedContentDigest: doc.materialization.contentDigest,
+    expectedDraftRevision: doc.materialization.draftRevision,
+    sessionId
+  };
+  // 响应里带整份 documentJson，体积大，走 download 落盘而不是直接 api 回传
+  const sink = path.join(process.env.TEMP || '/tmp', `preview-${Date.now()}.json`);
+  const w = await call('download', {
+    path: '/api/portal/teacher/reach-deck-preview-sessions',
+    method: 'POST',
+    body: JSON.stringify(payload),
+    sink, maxMs: 120000
+  }, 150000);
+  if (!w.ok) throw new Error('预览会话创建失败: ' + (w.error || JSON.stringify(w).slice(0, 200)));
+  if (w.status !== 200 && w.status !== 201) throw new Error('预览会话 HTTP ' + w.status);
+  const raw = JSON.parse(fs.readFileSync(sink, 'utf8'));
+  const d = unwrap1({ data: raw });
+  if (!d || !d.sessionId) throw new Error('预览会话无 sessionId: ' + JSON.stringify(d).slice(0, 240));
+  let pages = 0;
+  try { pages = JSON.parse(d.target.documentJson).nativeSlides.length; } catch (e) { }
+  return { sessionId: d.sessionId, pages, entryKind: d.entryKind, target: d.target };
+}
+
+/** 逐页内容自检：讲稿字数、音频、分段、动画、时长 */
+function inspectDeck(doc) {
+  const slides = doc.document.nativeSlides || [];
+  return slides.map((n, i) => {
+    const s = n.slide || {}, na = s.narration || {};
+    return {
+      page: i + 1,
+      pageId: n.pageId,
+      elements: (s.elements || []).length,
+      narrationChars: (na.markdown || '').length,
+      audio: !!na.audioResourceId,
+      segments: (na.segments || []).length,
+      animations: (s.animations || []).length,
+      duration: s.duration || 0
+    };
+  });
+}
+
 module.exports = {
   api, courseGet, courseList, courseStructurePut,
   deckQS, deckDoc, deckPublish, deckNarrationRegenerate, jobWait,
   quizDraft, quizPublish,
   createCourse, deleteCourse,
+  previewSession, inspectDeck,
   // 教学运营
   unwrap1, projects, resolveProject, projectTracks, projectStudents, projectProgress,
   classroomOverview, classroomTracks, classroomStudyTime, classroomModuleVersions,
@@ -482,6 +538,58 @@ if (require.main === module) {
       case 'srl': {
         const r = await srlDefinitions();
         (r.items || []).forEach(d => console.log(`${d.displayOrder}\t${d.key}\t${d.name}`));
+        break;
+      }
+      // ---------- 内容自检 / 讲稿 / 预览 / 风险 ----------
+      case 'pages': {
+        const ids = readIds(a1);
+        const doc = await deckDoc(ids);
+        const rows = inspectDeck(doc);
+        const noAudio = rows.filter(r => !r.audio);
+        const noNar = rows.filter(r => !r.narrationChars);
+        console.log(`共 ${rows.length} 页 | 缺音频 ${noAudio.length} | 缺讲稿 ${noNar.length} | digest ${doc.materialization.contentDigest.slice(0, 12)}…`);
+        rows.forEach(r => console.log(
+          `  P${String(r.page).padStart(2)}  元素${String(r.elements).padStart(3)}  讲稿${String(r.narrationChars).padStart(4)}字  音频${r.audio ? '✓' : '✗'}  分段${r.segments}  动画${r.animations}  ${r.duration}s`));
+        if (noAudio.length) console.log('缺音频: ' + noAudio.map(r => 'P' + r.page).join(','));
+        if (noNar.length) console.log('缺讲稿: ' + noNar.map(r => 'P' + r.page).join(','));
+        break;
+      }
+      case 'narration': {
+        const ids = readIds(a1);
+        const only = process.argv.slice(4).map(Number).filter(n => n > 0);
+        let doc = await deckDoc(ids);
+        const all = doc.document.nativeSlides.map(n => n.pageId);
+        const idxs = only.length ? only : all.map((_, i) => i + 1);
+        console.log(`待处理 ${idxs.length} 页${only.length ? '' : '（全量串行，慢；批量建议用 run-nar.ps1 并发）'}`);
+        let ok = 0, fail = 0;
+        for (const i of idxs) {
+          const pid = all[i - 1];
+          if (!pid) { console.log(`  P${i} 不存在`); continue; }
+          doc = await deckDoc(ids);                       // 每页重读，拿最新 revision
+          const r = await deckNarrationRegenerate(ids, pid);
+          const d = (r && r.data) || r;
+          const jobId = d && (d.jobId || d.id);
+          if (!jobId) { console.log(`  P${i} 未启动 ${JSON.stringify(d).slice(0, 200)}`); fail++; continue; }
+          const w = await jobWait(ids, jobId);
+          if (w.ok) { ok++; console.log(`  P${i} ✓`); }
+          else { fail++; console.log(`  P${i} ✗ ${JSON.stringify(w.job || {}).slice(0, 200)}`); }
+        }
+        console.log(`\n完成 成功 ${ok} / 失败 ${fail}  —— 用 pages 命令复核结果`);
+        break;
+      }
+      case 'preview': {
+        const ids = readIds(a1);
+        const r = await previewSession(ids);
+        console.log(`预览会话 ${r.sessionId}`);
+        console.log(`平台侧读到 ${r.pages} 页 · entryKind=${r.entryKind} · workspace=${r.target.workspaceType} · rev=${r.target.draftRevision}`);
+        break;
+      }
+      case 'risks': {
+        const p = await resolveProject(a1 || '文科222');
+        const r = await quizMissingRisks(`projectId=${p.id}`);
+        const items = (r && r.items) || [];
+        console.log(`${p.name} 缺交风险 ${items.length} 条（${(r && r.date) || ''}）`);
+        items.slice(0, 20).forEach(x => console.log('  ' + JSON.stringify(x).slice(0, 180)));
         break;
       }
       // ---------- 建课 / 删课 ----------
