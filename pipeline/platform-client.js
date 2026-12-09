@@ -338,6 +338,451 @@ async function srSetDays(courseId, nodeId, qRef, days) {
   return { questionId: target.id, days: want, contentDigest: saved.contentDigest };
 }
 
+// ---------- 测验：设置 / 分值 / 多份试卷 / 题目编辑（3.7 / 3.8）----------
+// 测验草稿就是 PUT /api/teacher/quiz/courses/{c}/nodes/{n}/draft 的 content 整体替换，
+// 所有「设置项」都是 content.settings 里的字段，没有独立的设置接口。
+// 字段语义来自测验编辑页组件（1493 chunk）与身份契约层（2058 chunk）：
+//   scoring_enabled                    计分
+//   mastery_enabled                    通过分数（开启后才谈得上主卷达标）
+//   mastery_passing_score              通过百分比 0-100
+//   mastery_multiple_papers_enabled    多份试卷
+//   mastery_unlock_delay_minutes       未通过时等待多少分钟才能进下一份卷（0-1440）
+//   mastery_variants[]                 另一份试卷，每份 {id,title,questions,extraContent,unlock_delay_minutes}
+//   review_required                    教师批阅
+//   feedforward_enabled                AI 批阅
+//   time_limit_enabled / _minutes      限时作答
+//   switch_detection_enabled / switch_limit / switch_force_submit_enabled   切屏检测
+//   feedback_requirements              题目反馈需求（富文本文档）
+const QUIZ_TYPES = ['single_choice', 'multiple_choice', 'fill_in_the_blank', 'cloze', 'fill_with_candidates', 'short_answer'];
+
+const quizDoc = text => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: String(text) }] }] });
+const quizEmptyDoc = () => ({ type: 'doc', content: [{ type: 'paragraph' }] });
+
+const QUIZ_SETTINGS_DEFAULT = {
+  scoring_enabled: true,
+  mastery_enabled: false,
+  mastery_passing_score: 60,
+  mastery_threshold_percent: 60,
+  mastery_unlock_delay_minutes: 1440,
+  mastery_variants: [],
+  review_required: false,
+  feedforward_enabled: true,
+  time_limit_enabled: false,
+  time_limit_minutes: 30,
+  switch_detection_enabled: false,
+  switch_limit: 3,
+  switch_force_submit_enabled: false,
+  feedback_requirements: { type: 'doc', content: [{ type: 'paragraph' }] },
+  feedback_requirement_attachments: [],
+  subject_code: '其他'
+};
+
+/** 造一道题。options 传 ['选项A文本','选项B文本']，answer 传 ['A'] 这种标号 */
+let quizQSeq = 0;
+function quizMakeQuestion({ type = 'single_choice', stem = '', options, answer, points = 5, analysis, subProblems } = {}) {
+  const id = `q1-${crypto.randomBytes(4).toString('hex')}`;
+  const labels = (options || []).length
+    ? options.map((t, i) => ({ label: quizDoc(t), value: String.fromCharCode(65 + i) }))
+    : type === 'single_choice' || type === 'multiple_choice'
+      ? ['A', 'B', 'C', 'D'].map(v => ({ label: quizDoc(''), value: v }))
+      : undefined;
+  const q = {
+    id,
+    question_type: type,
+    question_index: 0,
+    points: Number(points),
+    question: quizDoc(stem),
+    unscored: false,
+    has_answer: !!(answer && answer.length),
+    answer: answer || [],
+    analysis: analysis ? quizDoc(analysis) : quizEmptyDoc(),
+    analysis_attachments: [],
+    question_attachments: [],
+    answer_area_enabled: false,
+    cognitive_schema: quizEmptyDoc(),
+    sub_problems: subProblems || []
+  };
+  if (labels) q.options = labels;
+  return q;
+}
+
+/** 首次保存用：content 为空对象时不能带 expectedContentDigest */
+async function quizSaveContent(courseId, nodeId, content, digest) {
+  const d = await quizDraft(courseId, nodeId);
+  const mv = d.moduleVersionId;
+  const saved = await srSave(courseId, nodeId, content, mv, digest ?? d.contentDigest ?? null);
+  return saved;
+}
+
+/** 打开一份可写的 content：已有就原样取，空就造骨架 */
+async function quizOpenContent(courseId, nodeId, { subjectCode } = {}) {
+  const d = await quizDraft(courseId, nodeId);
+  const c = d.content && Object.keys(d.content).length ? d.content : null;
+  if (c) return { content: c, digest: d.contentDigest, moduleVersionId: d.moduleVersionId, isNew: false };
+  return {
+    content: {
+      schema_version: 1,
+      paper_id: crypto.randomUUID(),
+      // 全新试卷必须声明身份契约，否则服务端拒绝（new Quiz drafts require quiz-paper-identity/v1）。
+      // lineage 缺省取 moduleVersionId，和前端一致。
+      paper_identity_contract: 'quiz-paper-identity/v1',
+      paper_identity_lineage_id: d.moduleVersionId,
+      settings: { ...QUIZ_SETTINGS_DEFAULT, subject_code: subjectCode || QUIZ_SETTINGS_DEFAULT.subject_code },
+      questions: []
+    },
+    digest: null,
+    moduleVersionId: d.moduleVersionId,
+    isNew: true
+  };
+}
+
+/** 人类可读的设置概览 */
+function quizSettingsView(content) {
+  const s = (content && content.settings) || {};
+  return {
+    计分: !!s.scoring_enabled,
+    通过分数: s.mastery_enabled ? `${s.mastery_passing_score}%` : '未开启',
+    多份试卷: s.mastery_multiple_papers_enabled ? `开启（${(s.mastery_variants || []).length} 份附卷，未通过等待 ${s.mastery_unlock_delay_minutes} 分钟）` : '未开启',
+    教师批阅: !!s.review_required,
+    AI批阅: !!s.feedforward_enabled,
+    限时作答: s.time_limit_enabled ? `${s.time_limit_minutes} 分钟` : '未开启',
+    切屏检测: s.switch_detection_enabled ? `开启（上限 ${s.switch_limit} 次）` : '未开启',
+    题目数: (content.questions || []).length,
+    总分: (content.questions || []).reduce((a, q) => a + (Number(q.points) || 0) + (q.sub_problems || []).reduce((b, x) => b + (Number(x.points) || 0), 0), 0)
+  };
+}
+
+/** 改设置开关（浅合并到 settings） */
+async function quizPatchSettings(courseId, nodeId, patch) {
+  const o = await quizOpenContent(courseId, nodeId);
+  const content = { ...o.content, settings: { ...o.content.settings, ...patch } };
+  return quizSaveContent(courseId, nodeId, content, o.digest);
+}
+
+/**
+ * 分配分值。
+ * mode='all'    sel={points}                     全部题目
+ * mode='type'   sel={type, points}               某一题型
+ * mode='q'      sel={index|id, points}           单题
+ */
+async function quizSetPoints(courseId, nodeId, mode, sel) {
+  const o = await quizOpenContent(courseId, nodeId);
+  const qs = o.content.questions || [];
+  const pts = Number(sel.points);
+  if (!Number.isFinite(pts) || pts < 0) throw new Error('分值必须是非负数字');
+  let hit = 0;
+  const next = qs.map(q => {
+    const match = mode === 'all'
+      || (mode === 'type' && q.question_type === sel.type)
+      || (mode === 'q' && (/^\d+$/.test(String(sel.index)) ? qs[Number(sel.index) - 1] === q : q.id === sel.index));
+    if (!match) return q;
+    hit++;
+    return { ...q, points: pts, unscored: false, sub_problems: (q.sub_problems || []).map(x => ({ ...x, points: pts })) };
+  });
+  if (!hit) throw new Error('没有匹配到任何题目');
+  return quizSaveContent(courseId, nodeId, { ...o.content, questions: next }, o.digest);
+}
+
+/** 加另一份试卷（mastery_variants），同时自动打开多份试卷开关。
+ * 服务端要求每份附卷至少 1 道题（each mastery variant requires non-empty questions），
+ * 所以 specs 必填。 */
+async function quizAddVariant(courseId, nodeId, title, specs) {
+  if (!Array.isArray(specs) || !specs.length) {
+    throw new Error('附卷必须至少带一道题：把题目数组作为第 4 个参数传进来');
+  }
+  const o = await quizOpenContent(courseId, nodeId);
+  const variants = [...(o.content.settings.mastery_variants || [])];
+  const id = crypto.randomUUID();
+  variants.push({
+    id,
+    // 注意：新建试卷时不能带 title（服务端报 new Quiz papers must not persist authoring titles），
+    // 标题只在已存在的历史数据里可能出现，写回时保持原样。
+    questions: specs.map(s => quizMakeQuestion(s)),
+    extraContent: {},
+    unlock_delay_minutes: o.content.settings.mastery_unlock_delay_minutes || 1440
+  });
+  const content = {
+    ...o.content,
+    settings: {
+      ...o.content.settings,
+      mastery_enabled: true,
+      mastery_multiple_papers_enabled: true,
+      mastery_variants: variants
+    }
+  };
+  const saved = await quizSaveContent(courseId, nodeId, content, o.digest);
+  return { variantId: id, total: variants.length, questionCount: specs.length, contentDigest: saved.contentDigest };
+}
+
+/** 往主卷或某份附卷追加题目 */
+async function quizAddQuestions(courseId, nodeId, specs, { variant } = {}) {
+  const o = await quizOpenContent(courseId, nodeId);
+  const newQs = specs.map(s => quizMakeQuestion(s));
+  let content;
+  if (variant) {
+    const vs = (o.content.settings.mastery_variants || []).map(v =>
+      (v.id === variant || v.title === variant)
+        ? { ...v, questions: [...(v.questions || []), ...newQs] }
+        : v);
+    content = { ...o.content, settings: { ...o.content.settings, mastery_variants: vs } };
+  } else {
+    content = { ...o.content, questions: [...(o.content.questions || []), ...newQs] };
+  }
+  content.questions = (content.questions || []).map((q, i) => ({ ...q, question_index: i + 1 }));
+  const saved = await quizSaveContent(courseId, nodeId, content, o.digest);
+  return { added: newQs.map(q => q.id), contentDigest: saved.contentDigest };
+}
+
+/** 改一道题：ref 可以是 1 起序号或题目 id */
+async function quizUpdateQuestion(courseId, nodeId, ref, patch) {
+  const o = await quizOpenContent(courseId, nodeId);
+  const qs = o.content.questions || [];
+  const idx = /^\d+$/.test(String(ref)) ? Number(ref) - 1 : qs.findIndex(q => q.id === ref);
+  if (idx < 0 || idx >= qs.length) throw new Error(`找不到题目 ${ref}（共 ${qs.length} 题）`);
+  const q = { ...qs[idx] };
+  if (patch.stem !== undefined) q.question = quizDoc(patch.stem);
+  if (patch.analysis !== undefined) q.analysis = quizDoc(patch.analysis);
+  if (patch.points !== undefined) { q.points = Number(patch.points); q.unscored = false; }
+  if (patch.feedback !== undefined) q.feedback_requirements = quizDoc(patch.feedback);
+  if (patch.options !== undefined) {
+    q.options = patch.options.map((t, i) => ({ label: quizDoc(t), value: String.fromCharCode(65 + i) }));
+  }
+  if (patch.answer !== undefined) { q.answer = patch.answer; q.has_answer = patch.answer.length > 0; }
+  if (patch.type !== undefined) q.question_type = patch.type;
+  const next = qs.slice(); next[idx] = q;
+  const saved = await quizSaveContent(courseId, nodeId, { ...o.content, questions: next }, o.digest);
+  return { questionId: q.id, contentDigest: saved.contentDigest };
+}
+
+/** 删题 */
+async function quizRemoveQuestion(courseId, nodeId, ref) {
+  const o = await quizOpenContent(courseId, nodeId);
+  const qs = o.content.questions || [];
+  const idx = /^\d+$/.test(String(ref)) ? Number(ref) - 1 : qs.findIndex(q => q.id === ref);
+  if (idx < 0 || idx >= qs.length) throw new Error(`找不到题目 ${ref}`);
+  const next = qs.filter((_, i) => i !== idx).map((q, i) => ({ ...q, question_index: i + 1 }));
+  const saved = await quizSaveContent(courseId, nodeId, { ...o.content, questions: next }, o.digest);
+  return { removed: qs[idx].id, left: next.length, contentDigest: saved.contentDigest };
+}
+
+/** 调整题目顺序：order 是 1 起序号数组 */
+async function quizReorder(courseId, nodeId, order) {
+  const o = await quizOpenContent(courseId, nodeId);
+  const qs = o.content.questions || [];
+  const next = order.map(n => qs[Number(n) - 1]).filter(Boolean);
+  if (next.length !== qs.length) throw new Error(`顺序数组必须覆盖全部 ${qs.length} 题`);
+  const saved = await quizSaveContent(courseId, nodeId,
+    { ...o.content, questions: next.map((q, i) => ({ ...q, question_index: i + 1 })) }, o.digest);
+  return { contentDigest: saved.contentDigest };
+}
+
+// ---------- Word 导题（3.9 学科网快速导入 / 智能解析）----------
+// 三步链路，全部实测通过：
+//   1) 上传 docx   POST /api/teacher/word-import/upload?courseId&courseNodeId&filename
+//                  body 是裸 docx，content-type 用 docx 的 MIME，带 idempotency-key，≤25MB
+//   2) 建解析任务  POST /api/ai-runtime/word-import/runs
+//                  body 必须带 parserVersion="word-import/v1" 与 diagnosticVersion="word-import-diagnostics/v1"，
+//                  漏 diagnosticVersion 会 failed: word-import.diagnostic-version-reparse-required；
+//                  目标模块必须已有草稿（否则 409 word-import.target-unavailable），paperId 取草稿里的 paper_id。
+//                  mode: fast=学科网快速导入（本地解析，0 次模型调用）/ smart=智能解析（走 AI）
+//   3) 追加题目    POST /api/portal/teacher/courses/{c}/nodes/{n}/quiz/word-import/apply
+//                  需要 runId + previewId + previewSha256 + expectedContentDigest + 清洗过的 questions。
+//                  解析结果里的抽题辅助字段（sourceRanges/diagnostics/wordImportItemId…）必须去掉，
+//                  且每题 points 必须是有效数字，否则前端/服务端都不让追加。
+const WORD_IMPORT_PARSER = 'word-import/v1';
+const WORD_IMPORT_DIAG = 'word-import-diagnostics/v1';
+const WORD_IMPORT_STRIP = new Set(['wordImportItemId', 'sourceAnswer', 'diagnostics', 'fieldDiagnostics',
+  'sourceRanges', 'sourceExcerpts', 'unresolvedItems', 'diagnosticVersion', 'diagnosticsTruncated',
+  'parse_error', 'parse_error_desc']);
+
+function wordImportClean(o) {
+  if (Array.isArray(o)) return o.map(wordImportClean);
+  if (!o || typeof o !== 'object') return o;
+  return Object.fromEntries(Object.entries(o)
+    .filter(([k]) => !WORD_IMPORT_STRIP.has(k))
+    .map(([k, v]) => [k, wordImportClean(v)]));
+}
+
+/** 上传 docx，返回 {assetId, sha256, moduleId, moduleVersionId, ...} */
+async function wordImportUpload(courseId, nodeId, fileBuf, filename) {
+  if (!/\.docx$/i.test(filename)) throw new Error('只支持 .docx');
+  if (fileBuf.length > 26214400) throw new Error('docx 不能超过 25MB');
+  const qs = new URLSearchParams({ courseId, courseNodeId: nodeId, filename });
+  const r = await call('upload', {
+    path: `/api/teacher/word-import/upload?${qs.toString()}`,
+    method: 'POST',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    headers: { 'idempotency-key': crypto.randomUUID() },
+    bodyBase64: fileBuf.toString('base64')
+  }, 300000);
+  const body = (r && r.data) || {};
+  if (!body.data) throw new Error(`上传失败 HTTP ${r.status}: ${JSON.stringify(body).slice(0, 200)}`);
+  return body.data;
+}
+
+/** 建解析任务，返回 runId */
+async function wordImportCreateRun(courseId, nodeId, { asset, mode = 'fast', paperId, contract, previousRunId } = {}) {
+  const draft = await quizDraft(courseId, nodeId);
+  const c = draft.content;
+  if (!c || !c.paper_id) throw new Error('这个测验模块还没有草稿，先 qz-add 至少一道题');
+  const body = {
+    kind: 'word-import',
+    message: '',
+    parserVersion: WORD_IMPORT_PARSER,
+    diagnosticVersion: WORD_IMPORT_DIAG,
+    mode,
+    sourceAssetId: asset.assetId,
+    sourceSha256: asset.sha256,
+    courseId,
+    courseNodeId: nodeId,
+    moduleId: asset.moduleId,
+    moduleVersionId: asset.moduleVersionId,
+    paperId: paperId || c.paper_id,
+    paperIdentityContract: contract || c.paper_identity_contract || undefined
+  };
+  if (previousRunId) body.previousRunId = previousRunId;
+  const r = await api('/api/ai-runtime/word-import/runs', { method: 'POST', body, timeout: 180000 });
+  const d = r.data || {};
+  if (r.status !== 201 && r.status !== 200) {
+    throw new Error(`建解析任务失败 HTTP ${r.status}: ${JSON.stringify(d).slice(0, 200)}`);
+  }
+  const run = d.run || d;
+  return { runId: run.runId, run };
+}
+
+/** 轮询解析任务，直到拿到 preview 或失败 */
+async function wordImportWait(runId, { interval = 3000, tries = 40 } = {}) {
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    const r = await api(`/api/ai-runtime/word-import/runs/${runId}`, { timeout: 60000 });
+    const d = r.data || {};
+    last = d;
+    if (d.preview) return { ...d, ready: true };
+    const run = d.run || d;
+    if (run.status === 'failed') return { ...d, ready: false, reason: run.errorCode || 'failed' };
+    await sleep(interval);
+  }
+  return { ...(last || {}), ready: false, reason: 'timeout' };
+}
+
+/** 追加题目。questionIds 不传就全加；points 给缺分值的题补一个默认分 */
+async function wordImportApply(courseId, nodeId, { runId, sourceAssetId, previewId, previewSha256, questions, points = 5 }) {
+  const draft = await quizDraft(courseId, nodeId);
+  const c = draft.content;
+  const pick = (questions || []).map(q => {
+    const x = wordImportClean(q);
+    if (typeof x.points !== 'number' || !Number.isFinite(x.points)) x.points = Number(points);
+    return x;
+  });
+  if (!pick.length) throw new Error('没有要追加的题目');
+  const r = await api(`/api/portal/teacher/courses/${courseId}/nodes/${nodeId}/quiz/word-import/apply`, {
+    method: 'POST',
+    body: {
+      runId, sourceAssetId, previewId, previewSha256,
+      paperId: c.paper_id,
+      paperIdentityContract: c.paper_identity_contract || undefined,
+      expectedContentDigest: draft.contentDigest,
+      questions: pick
+    },
+    headers: { 'idempotency-key': crypto.randomUUID() },
+    timeout: 180000
+  });
+  const d = r.data || {};
+  if (r.status !== 200 || d.code !== 0) throw new Error(`追加失败 HTTP ${r.status}: ${JSON.stringify(d).slice(0, 300)}`);
+  return { applied: pick.length, contentDigest: d.data && d.data.appliedContentDigest };
+}
+
+/**
+ * 一键导题：上传 → 解析 → 追加。
+ * pick 是 1 起的题号数组，不传就全加。
+ */
+async function wordImportFile(courseId, nodeId, filePath, { mode = 'fast', pick, points = 5, log = () => {} } = {}) {
+  const buf = fs.readFileSync(filePath);
+  const filename = path.basename(filePath);
+  log(`上传 ${filename}（${(buf.length / 1024).toFixed(0)}KB）`);
+  const asset = await wordImportUpload(courseId, nodeId, buf, filename);
+  log(`上传完成 asset=${asset.assetId}`);
+  const { runId } = await wordImportCreateRun(courseId, nodeId, { asset, mode });
+  log(`解析任务 ${runId}（mode=${mode}）`);
+  const res = await wordImportWait(runId);
+  if (!res.ready) throw new Error(`解析未完成：${res.reason}`);
+  const p = res.preview;
+  log(`解析出 ${p.questions.length} 题，诊断 ${p.diagnostics.length} 条`);
+  const chosen = pick && pick.length ? pick.map(n => p.questions[Number(n) - 1]).filter(Boolean) : p.questions;
+  const out = await wordImportApply(courseId, nodeId, {
+    runId, sourceAssetId: res.run.sourceAssetId,
+    previewId: res.previewId, previewSha256: res.previewSha256,
+    questions: chosen, points
+  });
+  return { runId, parsed: p.questions.length, applied: out.applied, diagnostics: p.diagnostics, contentDigest: out.contentDigest };
+}
+
+/** 给题目增设小题（3.8.7）。小题是完整 question 结构，question_index 从 1 重排 */
+async function quizAddSubProblem(courseId, nodeId, ref, spec) {
+  const draft = await quizDraft(courseId, nodeId);
+  const c = draft.content;
+  const idx = (c.questions || []).findIndex((x, i) => String(i + 1) === String(ref) || x.id === ref);
+  if (idx < 0) throw new Error(`找不到题 ${ref}`);
+  const parent = c.questions[idx];
+  const sub = quizMakeQuestion({ ...spec, subProblems: [] });
+  sub.sub_problems = [];
+  const list = [...(parent.sub_problems || []), sub].map((s, i) => ({ ...s, question_index: i + 1 }));
+  const qs = c.questions.map((q, i) => i === idx
+    ? { ...q, answer_area_enabled: true === q.answer_area_enabled ? true : (q.answer_area_enabled ?? true), sub_problems: list }
+    : q);
+  const saved = await quizSaveContent(courseId, nodeId, { ...c, questions: qs }, draft.contentDigest);
+  return { parentId: parent.id, subId: sub.id, count: list.length, contentDigest: saved.contentDigest };
+}
+
+// ---------- 题目/解析附件上传（3.8.5 图片与附件）----------
+// 走 multipart，字段 file + binding(JSON)，端点 /api/teacher/media/upload。
+// binding = {questionId, surface:'question'|'analysis'|'feedback_requirements', courseId, courseNodeId}
+// 返回 {assetId, contentType, name, objectKey, sizeBytes, downloadUrl}，objectKey 此时在 tmp/ 下；
+// 把附件写进 content 并 PUT draft 后，后端会自动转存到 uploads/.../quiz/authoring/... 并改写 objectKey。
+// 附件对象必须带 kind（'attachment' 或 'image'），否则保存时会被静默丢弃。
+async function mediaUpload(courseId, nodeId, filePath, { questionId, surface = 'question', kind = 'attachment' } = {}) {
+  const buf = fs.readFileSync(filePath);
+  if (!buf.length) throw new Error('空文件不能上传');
+  if (buf.length > 104857600) throw new Error('附件不得超过 100MB');
+  const name = path.basename(filePath);
+  const ext = path.extname(name).toLowerCase();
+  const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+    '.webp': 'image/webp', '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.txt': 'text/plain', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' }[ext] || 'application/octet-stream';
+  const boundary = '----reach' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+  const head = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: ${mime}\r\n\r\n`, 'utf8');
+  const binding = JSON.stringify({ questionId, surface, courseId, courseNodeId: nodeId });
+  const tail = Buffer.from(`\r\n--${boundary}\r\nContent-Disposition: form-data; name="binding"\r\n\r\n${binding}\r\n--${boundary}--\r\n`, 'utf8');
+  const body = Buffer.concat([head, buf, tail]);
+  const r = await call('upload', {
+    path: '/api/teacher/media/upload',
+    method: 'POST',
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    headers: { 'idempotency-key': crypto.randomUUID() },
+    bodyBase64: body.toString('base64')
+  }, 300000);
+  const d = r.data || {};
+  if (r.status !== 200 || d.code !== 0) throw new Error(`附件上传失败 HTTP ${r.status}: ${JSON.stringify(d).slice(0, 200)}`);
+  return { ...d.data, kind, mime };
+}
+
+/** 给某道题（题干或解析）加附件：上传 + 写入 + 保存。ref 是 qz 列表里的编号 */
+async function quizAttach(courseId, nodeId, ref, filePath, { surface = 'question' } = {}) {
+  const draft = await quizDraft(courseId, nodeId);
+  const c = draft.content;
+  const q = (c.questions || []).find((x, i) => String(i + 1) === String(ref) || x.id === ref)
+    || (c.questions || []).find(x => x.question_index === Number(ref));
+  if (!q) throw new Error(`找不到题 ${ref}`);
+  const up = await mediaUpload(courseId, nodeId, filePath, { questionId: q.id, surface, kind: 'attachment' });
+  const att = { assetId: up.assetId, contentType: up.contentType, kind: 'attachment', name: up.name, objectKey: up.objectKey, sizeBytes: up.sizeBytes };
+  const field = surface === 'analysis' ? 'analysis_attachments' : 'question_attachments';
+  const list = Array.isArray(q[field]) ? q[field] : [];
+  const next = { ...att, order: list.length };
+  const qs = c.questions.map(x => x.id === q.id ? { ...x, [field]: [...list, next] } : x);
+  const saved = await quizSaveContent(courseId, nodeId, { ...c, questions: qs }, draft.contentDigest);
+  return { questionId: q.id, surface, assetId: up.assetId, contentDigest: saved.contentDigest };
+}
+
 // ---------- 视频模块上传 ----------
 // 协议来自视频编辑页组件 chunk（app/(roles)/teacher/courses/[courseId]/modules/[courseNodeId]/video/page-*.js）。
 // 两个关键约束，错一个就 400 video_upload_manifest_invalid：
@@ -1169,7 +1614,7 @@ async function previewNode(courseId, courseNodeId) {
 }
 
 module.exports = {
-  api, courseGet, courseList, courseStructurePut,
+  api, call, courseGet, courseList, courseStructurePut,
   courseConfig, courseUpdateSettings, scopeSetOrganization, scopeSetPlatform,
   scopeSetProjects, scopePreviewProjects,
   courseCoverUpload, courseCoverGenerate, courseCoverStatus, courseCoverWait, courseCoverGenerateAndApply,
@@ -1179,6 +1624,11 @@ module.exports = {
   videoManifest, videoDraft, videoSessionCurrent, videoSessionStatus, videoSessionCreate,
   videoPartPush, videoComplete, videoAbort, videoUpload, VIDEO_PART,
   videoSubtitles, videoPreview, videoSaveSubtitles, videoDecideSubtitles, videoRetry, videoTranscode,
+  QUIZ_TYPES, QUIZ_SETTINGS_DEFAULT, quizMakeQuestion, quizOpenContent, quizSaveContent,
+  quizSettingsView, quizPatchSettings, quizSetPoints, quizAddVariant, quizAddQuestions,
+  quizUpdateQuestion, quizRemoveQuestion, quizReorder,
+  wordImportUpload, wordImportCreateRun, wordImportWait, wordImportApply, wordImportFile, wordImportClean,
+  mediaUpload, quizAttach, quizAddSubProblem,
   gcDraft, gcSave, gcPublish, gcPublishAuto, gcReviews, gcReviewDetail, gcApplications, gcDecide, gcDoc, gcText,
   createCourse, deleteCourse,
   draftNavigation, createChapter, createSection, createModuleNode,
@@ -1227,6 +1677,139 @@ if (require.main === module) {
         const r = await quizPublish(a1, a2);
         console.log(`status=${r.status} digest=${r.digest}`);
         console.log(JSON.stringify(r.data, null, 1).slice(0, 600));
+        break;
+      }
+      case 'qz': {
+        // qz <courseId> <nodeId>   看测验设置概览与题目清单
+        const d = await quizDraft(a1, a2);
+        const c = d.content || {};
+        if (!c.questions) { console.log('空草稿（还没建题）'); break; }
+        const s = quizSettingsView(c);
+        Object.entries(s).forEach(([k, v]) => console.log(` ${k}: ${v}`));
+        console.log('--- 题目 ---');
+        (c.questions || []).forEach((q, i) => {
+          console.log(` ${i + 1}. [${q.question_type}] ${q.points}分 ${firstText(q) || '（空题干）'}`);
+        });
+        (c.settings.mastery_variants || []).forEach((v, i) => {
+          console.log(` 附卷${i + 1}「${v.title}」${(v.questions || []).length} 题`);
+        });
+        break;
+      }
+      case 'qz-set': {
+        // qz-set <courseId> <nodeId> --scoring=on --pass=60 --multi=on --lock=10
+        //        --review=on --ai=off --time=30 --switch=on --switch-limit=3
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const onoff = v => v === undefined ? undefined : /^(on|1|true|yes)$/i.test(v);
+        const patch = {};
+        if (opt('scoring') !== undefined) patch.scoring_enabled = onoff(opt('scoring'));
+        if (opt('pass') !== undefined) { patch.mastery_enabled = true; patch.mastery_passing_score = Number(opt('pass')); patch.mastery_threshold_percent = Number(opt('pass')); }
+        if (opt('nopass') !== undefined) patch.mastery_enabled = false;
+        if (opt('multi') !== undefined) patch.mastery_multiple_papers_enabled = onoff(opt('multi'));
+        if (opt('lock') !== undefined) patch.mastery_unlock_delay_minutes = Number(opt('lock'));
+        if (opt('review') !== undefined) patch.review_required = onoff(opt('review'));
+        if (opt('ai') !== undefined) patch.feedforward_enabled = onoff(opt('ai'));
+        if (opt('time') !== undefined) {
+          if (/^(off|0)$/i.test(opt('time'))) patch.time_limit_enabled = false;
+          else { patch.time_limit_enabled = true; patch.time_limit_minutes = Number(opt('time')); }
+        }
+        if (opt('switch') !== undefined) patch.switch_detection_enabled = onoff(opt('switch'));
+        if (opt('switch-limit') !== undefined) patch.switch_limit = Number(opt('switch-limit'));
+        if (!Object.keys(patch).length) { console.log('没有要改的项'); break; }
+        const r = await quizPatchSettings(a1, a2, patch);
+        const d2 = await quizDraft(a1, a2);
+        console.log('已保存', (r.contentDigest || '').slice(0, 12), JSON.stringify(quizSettingsView(d2.content)));
+        break;
+      }
+      case 'qz-points': {
+        // qz-points <courseId> <nodeId> --all=5 | --type=single_choice:3 | --q=2:10
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        let mode, sel;
+        if (opt('all') !== undefined) { mode = 'all'; sel = { points: opt('all') }; }
+        else if (opt('type') !== undefined) { const [t, p] = opt('type').split(':'); mode = 'type'; sel = { type: t, points: p }; }
+        else if (opt('q') !== undefined) { const [i, p] = opt('q').split(':'); mode = 'q'; sel = { index: i, points: p }; }
+        else { console.log('用法: --all=5 | --type=题型:分值 | --q=题号:分值'); break; }
+        const r = await quizSetPoints(a1, a2, mode, sel);
+        const d2 = await quizDraft(a1, a2);
+        console.log('已分配分值', (r.contentDigest || '').slice(0, 12), JSON.stringify(quizSettingsView(d2.content)));
+        break;
+      }
+      case 'qz-variant': {
+        // qz-variant <courseId> <nodeId> <标题> <specs.json>
+        if (!a3 || !a4) { console.log('用法: qz-variant <courseId> <nodeId> <标题> <specs.json>（附卷至少 1 题）'); break; }
+        const specs = JSON.parse(fs.readFileSync(a4, 'utf8'));
+        const r = await quizAddVariant(a1, a2, a3, specs);
+        console.log('已加附卷', r.variantId, '共', r.total, '份，本卷', r.questionCount, '题');
+        break;
+      }
+      case 'qz-add': {
+        // qz-add <courseId> <nodeId> <specs.json>
+        // specs.json: [{type,stem,options,answer,points,analysis}]
+        const specs = JSON.parse(fs.readFileSync(a3, 'utf8'));
+        const r = await quizAddQuestions(a1, a2, specs);
+        console.log('已加', r.added.length, '题', r.added.join(' '));
+        break;
+      }
+      case 'qz-edit': {
+        // qz-edit <courseId> <nodeId> <ref> --stem=".." --analysis=".." --points=5 --answer=A,B --options="a|b|c"
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const patch = {};
+        if (opt('stem') !== undefined) patch.stem = opt('stem');
+        if (opt('analysis') !== undefined) patch.analysis = opt('analysis');
+        if (opt('points') !== undefined) patch.points = opt('points');
+        if (opt('answer') !== undefined) patch.answer = opt('answer').split(',').map(x => x.trim()).filter(Boolean);
+        if (opt('options') !== undefined) patch.options = opt('options').split('|');
+        if (opt('type') !== undefined) patch.type = opt('type');
+        const r = await quizUpdateQuestion(a1, a2, a3, patch);
+        console.log('已改', r.questionId, (r.contentDigest || '').slice(0, 12));
+        break;
+      }
+      case 'qz-rm': {
+        const r = await quizRemoveQuestion(a1, a2, a3);
+        console.log('已删', r.removed, '剩', r.left, '题');
+        break;
+      }
+      case 'qz-order': {
+        // qz-order <courseId> <nodeId> 3,1,2
+        const r = await quizReorder(a1, a2, a3.split(',').map(x => x.trim()));
+        console.log('已重排', (r.contentDigest || '').slice(0, 12));
+        break;
+      }
+      case 'qz-sub': {
+        // qz-sub <courseId> <nodeId> <ref> <spec.json>
+        if (!a3 || !a4) { console.log('用法: qz-sub <courseId> <nodeId> <题号|id> <spec.json>'); break; }
+        const spec = JSON.parse(fs.readFileSync(a4, 'utf8'));
+        const r = await quizAddSubProblem(a1, a2, a3, Array.isArray(spec) ? spec[0] : spec);
+        console.log(`已给题 ${r.parentId} 增设小题 ${r.subId}，现有 ${r.count} 个小题`);
+        break;
+      }
+      case 'qz-attach': {
+        // qz-attach <courseId> <nodeId> <题号|questionId> <file> [--analysis]
+        if (!a3) { console.log('用法: qz-attach <courseId> <nodeId> <题号|id> <file> [--analysis]'); break; }
+        const surface = process.argv.includes('--analysis') ? 'analysis' : 'question';
+        const r = await quizAttach(a1, a2, a3, a4, { surface });
+        console.log(`已附加到题 ${r.questionId}（${surface}），asset ${r.assetId}`);
+        break;
+      }
+      case 'import-word': {
+        // import-word <courseId> <nodeId> <file.docx> [--mode=fast|smart] [--pick=1,2] [--points=5]
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        if (!a3) { console.log('用法: import-word <courseId> <nodeId> <file.docx> [--mode=fast|smart] [--pick=1,2] [--points=5]'); break; }
+        const pick = opt('pick') ? opt('pick').split(',').map(x => x.trim()) : undefined;
+        const r = await wordImportFile(a1, a2, a3, {
+          mode: opt('mode') || 'fast', pick,
+          points: Number(opt('points') || 5),
+          log: s => console.log('[import]', s)
+        });
+        console.log(`追加 ${r.applied}/${r.parsed} 题，digest ${(r.contentDigest || '').slice(0, 12)}`);
+        if (r.diagnostics.length) {
+          const agg = {};
+          r.diagnostics.forEach(d => { agg[d.code] = (agg[d.code] || 0) + 1; });
+          console.log('解析提示:', JSON.stringify(agg));
+        }
         break;
       }
       case 'video': {
