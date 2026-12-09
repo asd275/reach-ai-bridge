@@ -1864,6 +1864,108 @@ const groupApplications = ({ page = 1, pageSize = 20 } = {}) =>
 // 音色 / 课表 / 知识库 / SRL
 const voiceClones = () => api('/api/teacher/voice-clones').then(unwrap1);
 const voiceSlots = () => api('/api/teacher/voice-clones/slots').then(unwrap1);
+
+// ---------- 音色槽与克隆音色（3.4，第 8 批实抓自 /teacher/voices 页 chunk） ----------
+// 全族在 /api/teacher/voice-clones，{code,message,data} 一层包装。
+// 训练是四步：create（拿 id）→ upload（raw audio/wav）→ finalize（换 assetId）→ train（起训练）。
+// 没有可用槽位时 create 拿不到 slotId，后面全走不动——这是硬前置，不是接口问题。
+const VOICE = '/api/teacher/voice-clones';
+const voiceCloneList = () => api(VOICE).then(unwrap1);
+const voiceSlotState = () => api(`${VOICE}/slots`).then(unwrap1);
+const voiceRequestSlot = requestNote =>
+  api(`${VOICE}/slots/requests`, { method: 'POST', body: { requestNote } }).then(unwrap1);
+const voiceCreate = ({ displayName, languageCode = 'zh-CN', slotId }) =>
+  api(VOICE, {
+    method: 'POST',
+    body: {
+      consentVersion: 'teacher-voice-clone-v1',
+      consentedAt: new Date().toISOString(),
+      displayName, languageCode, slotId
+    }
+  }).then(unwrap1);
+const voiceFinalizeUpload = (id, assetId, objectKey) =>
+  api(`${VOICE}/${id}/uploads/${assetId}/finalize`, { method: 'POST', body: { objectKey } }).then(unwrap1);
+const voiceTrain = (id, { assetId, demoText, denoise = false, languageCode }) =>
+  api(`${VOICE}/${id}/training-attempts`, {
+    method: 'POST',
+    body: {
+      assetId,
+      enableAudioDenoise: !!denoise,
+      ...(demoText ? { demoText } : {}),
+      ...(languageCode ? { languageCode } : {})
+    }
+  }).then(unwrap1);
+const voiceStatus = id => api(`${VOICE}/${id}/status`, { method: 'POST', body: {} }).then(unwrap1);
+const voiceDeleteRequest = id =>
+  api(`${VOICE}/${id}/deletion-request`, { method: 'POST', body: {} }).then(unwrap1);
+const voiceWithdrawConsent = id =>
+  api(`${VOICE}/${id}/withdraw-consent`, { method: 'POST', body: {} }).then(unwrap1);
+
+// ---------- 课程智能体（4.8 / 4.9，第 8 批实测） ----------
+// 读：GET /teacher/courses/{cid}/configuration（不带 /api，/teacher 路由组），回 {ok,result}。
+// 写：全部 POST 同一路径，靠 body.action 区分，body 里必须带 configurationId + expectedLockVersion。
+// action 全集：create-agent / update-agent / delete-agent / copy-template / select-voice-clone / clear-voice-clone。
+// 「重置」不是独立接口，就是拿 sourceTemplateId 再 copy-template 一次。
+const AGENT_ROLES = ['teacher', 'teaching_assistant', 'classmate'];
+const AGENT_UPDATE_FIELDS = ['displayName', 'enabled', 'languageCode', 'ttsVoiceId', 'clearVoiceClone'];
+
+const courseConfiguration = courseId =>
+  api(`/teacher/courses/${encodeURIComponent(courseId)}/configuration`).then(r => {
+    const d = r.data;
+    if (!d || d.ok !== true) throw new Error(`读课程配置失败: HTTP ${r.status} ${JSON.stringify(d).slice(0, 200)}`);
+    return d.result;
+  });
+
+const courseAgents = courseId =>
+  courseConfiguration(courseId).then(cfg => ({
+    workspaceLockVersion: cfg.settings && cfg.settings.workspaceLockVersion,
+    agents: (cfg.settings && cfg.settings.agents) || [],
+    templates: cfg.templates || [],
+    voices: cfg.voices || []
+  }));
+
+async function agentOp(courseId, body) {
+  const r = await api(`/teacher/courses/${encodeURIComponent(courseId)}/configuration`, { method: 'POST', body });
+  const d = r.data;
+  if (!d || d.ok !== true) {
+    const err = new Error(`智能体操作失败 ${body.action}: HTTP ${r.status} ${JSON.stringify(d).slice(0, 200)}`);
+    err.status = r.status;
+    err.payload = d;
+    throw err;
+  }
+  return d.result;
+}
+
+const agentUpdate = (courseId, agent, patch) => {
+  const body = {
+    action: 'update-agent',
+    agentRole: agent.agentRole,
+    configurationId: agent.id,
+    expectedLockVersion: agent.lockVersion
+  };
+  for (const k of AGENT_UPDATE_FIELDS) if (k in patch) body[k] = patch[k];
+  return agentOp(courseId, body);
+};
+const agentDelete = (courseId, agent) =>
+  agentOp(courseId, { action: 'delete-agent', configurationId: agent.id, expectedLockVersion: agent.lockVersion });
+const agentCopyTemplate = (courseId, agent, templateId) =>
+  agentOp(courseId, {
+    action: 'copy-template', agentRole: agent.agentRole,
+    configurationId: agent.id, expectedLockVersion: agent.lockVersion, templateId
+  });
+const agentReset = (courseId, agent) => agentCopyTemplate(courseId, agent, agent.sourceTemplateId);
+const agentSelectVoiceClone = (courseId, agent, { cloneId, languageCode, ttsVoiceId }) =>
+  agentOp(courseId, {
+    action: 'select-voice-clone', agentRole: agent.agentRole,
+    configurationId: agent.id, expectedLockVersion: agent.lockVersion,
+    cloneId, languageCode, ttsVoiceId
+  });
+const agentClearVoiceClone = (courseId, agent) =>
+  agentOp(courseId, {
+    action: 'clear-voice-clone', agentRole: agent.agentRole,
+    configurationId: agent.id, expectedLockVersion: agent.lockVersion
+  });
+const agentCreate = (courseId, templateId) => agentOp(courseId, { action: 'create-agent', templateId });
 const timetables = () => api('/api/portal/teacher/me/timetables').then(unwrap1);
 
 // ---------- 我的课表写操作（第 7 批实测） ----------
@@ -2105,6 +2207,10 @@ module.exports = {
   assessments, assessmentFilters, quizReviewSubmissions, quizMissingRisks,
   groupReviews, groupApplications,
   voiceClones, voiceSlots, timetables, knowledgeBase, srlDefinitions,
+  voiceCloneList, voiceSlotState, voiceRequestSlot, voiceCreate, voiceFinalizeUpload,
+  voiceTrain, voiceStatus, voiceDeleteRequest, voiceWithdrawConsent,
+  AGENT_ROLES, courseConfiguration, courseAgents, agentUpdate, agentDelete,
+  agentCopyTemplate, agentReset, agentSelectVoiceClone, agentClearVoiceClone, agentCreate,
   timetableCreate, timetablePatch, timetableDelete, timetableSlotAdd, timetableSlotDelete,
   reviewSubmission, reviewDraftGet, reviewDraftSave, reviewPublications, reviewPublish, reviewStart,
 };
@@ -2113,6 +2219,31 @@ module.exports = {
 if (require.main === module) {
   const [cmd, a1, a2, a3, a4] = process.argv.slice(2);
   const readIds = f => JSON.parse(fs.readFileSync(f, 'utf8')).ids;
+  // 第 8 批起统一用这两个小工具读 --key=value 与 --flag
+  const argvAll = process.argv.slice(3);
+  const arg = n => { const h = argvAll.find(x => x.startsWith(n + '=')); return h ? h.slice(n.length + 1) : undefined; };
+  const has = f => argvAll.includes(f);
+  // 智能体可以用角色名（teacher/assistant/classmate）或直接给 agentId
+  const pickAgent = (list, who) => {
+    const w = String(who || '').toLowerCase();
+    const alias = {
+      teacher: 'teacher', ta: 'teaching_assistant', assistant: 'teaching_assistant',
+      'teaching-assistant': 'teaching_assistant', classmate: 'classmate', student: 'classmate', mate: 'classmate'
+    };
+    const role = alias[w] || w;
+    const byId = list.find(a => a.id === who);
+    if (byId) return byId;
+    const hits = list.filter(a => a.agentRole === role);
+    if (!hits.length) {
+      throw new Error(`没有匹配的智能体: ${who}（现有 ${list.map(a => a.agentRole + ':' + a.displayName).join('、')}）`);
+    }
+    if (hits.length > 1) {
+      const byName = hits.find(a => a.displayName === who);
+      if (byName) return byName;
+      throw new Error(`「${who}」匹配到 ${hits.length} 个（${hits.map(a => a.displayName + '/' + a.id).join('、')}），请直接给 id`);
+    }
+    return hits[0];
+  };
   (async () => {
     switch (cmd) {
       case 'course': {
@@ -3085,10 +3216,99 @@ if (require.main === module) {
         break;
       }
       case 'voices': {
-        const c = await voiceClones();
-        const s = await voiceSlots();
-        console.log('已克隆音色: ' + (Array.isArray(c) ? c.length : 0));
-        console.log('音色槽: ' + JSON.stringify(s).slice(0, 200));
+        const c = await voiceCloneList();
+        const s = await voiceSlotState();
+        console.log(`已克隆音色 ${Array.isArray(c) ? c.length : 0} 个`);
+        console.log(`音色槽 可用 ${s.availableSlots}/${s.totalSlots}`);
+        (c || []).forEach(v =>
+          console.log(`  ${v.id}  ${v.displayName}  ${v.languageCode}  ${v.status}  训练余 ${v.availableTrainingTimes}  计费 ${v.billingMode}`));
+        (s.requests || []).forEach(r =>
+          console.log(`  申请 ${r.id} ${r.status} 备注「${r.requestNote || ''}」 ${r.requestedAt || ''}`));
+        (s.slots || []).forEach(x =>
+          console.log(`  槽 ${x.id} 绑定 ${x.voiceCloneId || '空'} 已用 ${x.consumedAt || '-'} 退役 ${x.retiredAt || '-'}`));
+        break;
+      }
+      case 'voice-slot-req': {
+        const note = arg('--note') || a1;
+        if (!note) throw new Error('需要 --note=申请理由（最多 500 字）');
+        const s = await voiceRequestSlot(note);
+        console.log(`已提交申请，当前槽位 可用 ${s.availableSlots}/${s.totalSlots}`);
+        (s.requests || []).forEach(r => console.log(`  ${r.id} ${r.status} ${r.requestNote || ''}`));
+        break;
+      }
+      case 'voice-new': {
+        const name = arg('--name');
+        const lang = arg('--lang') || 'zh-CN';
+        const slotId = arg('--slot');
+        if (!name) throw new Error('需要 --name=音色名称');
+        if (!slotId) {
+          const s = await voiceSlotState();
+          throw new Error(`没有可用槽位（可用 ${s.availableSlots}/${s.totalSlots}），先 voice-slot-req 申请并由管理员审批`);
+        }
+        const v = await voiceCreate({ displayName: name, languageCode: lang, slotId });
+        console.log(`已建音色 ${v.id} ${v.displayName} ${v.languageCode} 状态 ${v.status}`);
+        break;
+      }
+      case 'voice-train': {
+        const id = a1;
+        const asset = arg('--asset');
+        if (!id || !asset) throw new Error('用法: voice-train <voiceId> --asset=<uploadAssetId> [--demo=试听文案] [--denoise] [--lang=zh-CN]');
+        const v = await voiceTrain(id, {
+          assetId: asset,
+          demoText: arg('--demo'),
+          denoise: has('--denoise'),
+          languageCode: arg('--lang')
+        });
+        console.log(`训练已提交 ${v.id} 状态 ${v.status} 余 ${v.availableTrainingTimes} 次`);
+        break;
+      }
+      case 'voice-stat': {
+        const v = await voiceStatus(a1);
+        console.log(`${v.id} ${v.displayName} 状态 ${v.status} 同意 ${v.consentStatus} 成功时间 ${v.activatedAt || '-'} 失败码 ${v.failureCode || '-'}`);
+        break;
+      }
+      case 'agents': {
+        const cid = a1;
+        if (!cid) throw new Error('用法: agents <courseId>');
+        const r = await courseAgents(cid);
+        console.log(`智能体 ${r.agents.length} 个  workspaceLockVersion=${r.workspaceLockVersion}`);
+        r.agents.forEach(a => console.log(
+          `  ${a.agentRole.padEnd(17)} ${a.displayName}  ${a.id}  lang=${a.languageCode}  voice=${a.ttsVoiceId || '-'}  clone=${a.voiceClone ? (a.voiceClone.name || a.voiceClone.id || '有') : '无'}  lock=${a.lockVersion}  ${a.enabled ? '启用' : '停用'}  ${a.avatarUri ? '有头像' : ''}`));
+        if (r.templates.length) {
+          console.log('可用模板:');
+          r.templates.forEach(t => console.log(`  ${t.id}  ${t.name || t.presetKey || ''}  ${t.agentRole || t.role || ''}`));
+        }
+        break;
+      }
+      case 'agent-set': {
+        const [cid, who] = [a1, a2];
+        if (!cid || !who) throw new Error('用法: agent-set <courseId> <teacher|assistant|classmate|agentId> [--name=] [--lang=] [--voice=] [--off|--on]');
+        const r = await courseAgents(cid);
+        const agent = pickAgent(r.agents, who);
+        const patch = {};
+        if (arg('--name')) patch.displayName = arg('--name');
+        if (arg('--lang')) patch.languageCode = arg('--lang');
+        if (arg('--voice')) patch.ttsVoiceId = arg('--voice');
+        if (has('--off')) patch.enabled = false;
+        if (has('--on')) patch.enabled = true;
+        if (!Object.keys(patch).length) throw new Error('没给要改的字段');
+        const out = await agentUpdate(cid, agent, patch);
+        console.log(`已保存 ${out.displayName} lang=${out.languageCode} voice=${out.ttsVoiceId} lock=${out.lockVersion}`);
+        break;
+      }
+      case 'agent-reset': {
+        const r = await courseAgents(a1);
+        const agent = pickAgent(r.agents, a2);
+        const out = await agentReset(a1, agent);
+        console.log(`已重置 ${out.displayName} 回模板 ${out.sourceTemplateId} lock=${out.lockVersion}`);
+        break;
+      }
+      case 'agent-del': {
+        if (!has('--yes')) throw new Error('删除智能体会影响本课程对话，确认请加 --yes');
+        const r = await courseAgents(a1);
+        const agent = pickAgent(r.agents, a2);
+        await agentDelete(a1, agent);
+        console.log(`已删除 ${agent.displayName}`);
         break;
       }
       case 'kb': {
