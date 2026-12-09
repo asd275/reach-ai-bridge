@@ -26,7 +26,7 @@ if (-not $studio) {
     if (Test-Path (Join-Path $c 'course-site\run_native.py')) { $studio = (Resolve-Path $c).Path; break }
   }
 }
-Check 'course-studio 仓库' ([bool]$studio) '克隆 https://github.com/asd275/course-studio 到本仓库同级目录'
+Check 'course-studio 仓库' ([bool]$studio) '私有仓库，先登录 GitHub 再克隆：gh auth login 或配置 PAT，然后 git clone 到本仓库同级目录'
 if ($studio) {
   Check 'venv 已建' (Test-Path (Join-Path $studio '.venv\Scripts\python.exe')) "cd `"$studio`"; python -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt"
   Check 'API 密钥 config.json' (Test-Path (Join-Path $studio 'course-site\config.json')) '复制 course-site\config.example.json 为 config.json，填 deepseek 的 api_key / base_url / model'
@@ -36,9 +36,20 @@ if ($studio) {
 Write-Host "3. 平台通道"
 try {
   $h = Invoke-RestMethod 'http://127.0.0.1:8787/health' -TimeoutSec 4
-  Check '本机桥 :8787' ($h.ok -eq $true -and $h.connected -eq $true) '双击 bridge\start.cmd 启动；再在 Chrome 里装好扩展'
+  if ($h.ok -eq $true -and $h.connected -eq $true) {
+    Check '本机桥 :8787' $true ''
+    try {
+      $tb = Invoke-RestMethod 'http://127.0.0.1:8787/tool/tabs' -Method Post -Body '{}' -ContentType 'application/json' -TimeoutSec 8
+      $n = @($tb.result).Count
+      Check '教师端标签页' ($n -gt 0) '扩展已连但找不到教师端页：打开 https://teacher.reachacademy.cn 并登录（未登录会被重定向到登录页，标签页就消失了）'
+    } catch { }
+  } else {
+    Write-Host "  [OK]   本机桥 :8787 已在运行" -ForegroundColor Green
+    $script:ok++
+    Check '浏览器扩展已连接' $false '桥已经在跑了，缺的是扩展：Chrome → 扩展程序 → 开发者模式 → 加载 extension 目录 → 打开教师端并登录'
+  }
 } catch {
-  Check '本机桥 :8787' $false '双击 bridge\start.cmd（需要 Node.js）'
+  Check '本机桥 :8787' $false '桥没起：node bridge/server.js（Windows 也可双击 bridge\start.cmd）'
 }
 Check '课程 ids 已填' (Test-Path (Join-Path $here 'course-ids.json')) '复制 course-ids.example.json 为 course-ids.json，填目标课程那 6 个 id'
 Check 'Chrome 扩展文件' (Test-Path (Join-Path $repo 'extension\manifest.json')) '仓库不完整，重新克隆'
