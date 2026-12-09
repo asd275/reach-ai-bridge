@@ -61,14 +61,23 @@ if (-not (Test-Path $Ids)) {
   Write-Host "跳过推送：找不到 $Ids（照 course-ids.example.json 填一份即可）"
 } elseif (-not $SkipPush) {
   node (Join-Path $here 'push-native.js') $json $Ids
-  if (-not $SkipTts) { node (Join-Path $here 'gen-narration-platform.js') $Ids }
+  if ($LASTEXITCODE -ne 0) { throw "推送失败（node 退出码 $LASTEXITCODE），课件文件仍在：$json" }
+  if (-not $SkipTts) {
+    node (Join-Path $here 'gen-narration-platform.js') $Ids
+    if ($LASTEXITCODE -ne 0) { throw "平台配音失败（node 退出码 $LASTEXITCODE）。课件已入草稿，讲稿未生成。" }
+  }
 }
 
 # ---------- 5. 预览图 ----------
 if (-not $NoPreview) {
   $env:IN = $json
+  $prev = Join-Path $repo 'cache\preview.html'
   node (Join-Path $here 'preview.js')
-  Write-Host "预览 HTML：$(Join-Path $repo 'cache\preview.html')（浏览器打开即可，也可用 Chrome --headless --screenshot 出图）"
+  if ($LASTEXITCODE -eq 0) {
+    Write-Host "预览 HTML：$prev（浏览器打开即可，也可用 Chrome --headless --screenshot 出图）"
+  } else {
+    Write-Warning "预览生成失败（node 退出码 $LASTEXITCODE），课件本身没问题，可单独重跑 preview.js。"
+  }
 }
 
 Write-Host ''

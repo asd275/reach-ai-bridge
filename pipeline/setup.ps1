@@ -28,7 +28,7 @@ if (-not $studio) {
 }
 Check 'course-studio 仓库' ([bool]$studio) '克隆 https://github.com/asd275/course-studio 到本仓库同级目录'
 if ($studio) {
-  Check 'venv 已建' (Test-Path (Join-Path $studio '.venv\Scripts\python.exe')) "cd `"$studio`"; python -m venv .venv; .\.venv\Scripts\pip install -r course-site\requirements.txt"
+  Check 'venv 已建' (Test-Path (Join-Path $studio '.venv\Scripts\python.exe')) "cd `"$studio`"; python -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt"
   Check 'API 密钥 config.json' (Test-Path (Join-Path $studio 'course-site\config.json')) '复制 course-site\config.example.json 为 config.json，填 deepseek 的 api_key / base_url / model'
   Check '平台渲染器' (Test-Path (Join-Path $repo 'tools\deck-style.js')) '仓库不完整，重新克隆本仓库'
 }

@@ -118,5 +118,6 @@ const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;backgro
   slides.map((n, i) => renderSlide(n.slide, PAGE || i + 1)).join('')
 }</body>`;
 const OUT = process.env.OUT || path.join(__dirname, '..', 'cache', 'preview.html');
+fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, html, 'utf8');
 console.log(OUT + ' 已生成，页数', slides.length);

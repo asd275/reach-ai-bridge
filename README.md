@@ -4,6 +4,17 @@
 
 不是爬虫，也不是模拟点击。原理是把浏览器的登录态借出来，变成一套可以脚本化的接口。
 
+## 只想出课？直接看 pipeline
+
+如果你要的是"一句话题目 → 平台草稿里能播的一节课"（native slide + 平台讲稿 + 平台 TTS），不用读完下面这些底层细节，直接跳到 **[`pipeline/README.md`](pipeline/README.md)**：
+
+```powershell
+pwsh .\pipeline\setup.ps1                                    # 先自检，缺什么它会说
+pwsh .\pipeline\make-course.ps1 -Topic "全球航路的开辟" -Pages 6
+```
+
+配套的生成器仓库是 **asd275/course-studio**，克隆到本仓库的同级目录即可（`pipeline` 会自动找）。下面讲的是桥本身怎么工作。
+
 ## 为什么需要它
 
 教师端的接口没公开，登录态在 cookie 里，脚本直接请求一律 401。三条路通常会走歪：
