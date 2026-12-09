@@ -1001,6 +1001,67 @@ async function trackSelfStudyClear(trackId) {
   return { status: r.status, message: r.data?.message };
 }
 
+/** 把读回的模板 stages 还原成可提交形态（读回只有 courseKey/usageKey，写要 courseId/courseNodeId/org） */
+function templateStagesFrom(t, org = process.env.REACH_ORG || '01a08e4f-d650-783d-93c9-cec8cf651c7c') {
+  return (t.stages || []).map(s => ({
+    title: s.title,
+    stageOrder: s.stageOrder,
+    estimatedLearningDays: s.estimatedLearningDays ?? 1,
+    modules: (s.modules || []).map((m, j) => ({
+      courseId: m.courseId || m.courseKey,
+      courseOrganizationId: m.courseOrganizationId || org,
+      courseNodeId: m.courseNodeId || m.usageKey,
+      courseKey: m.courseKey || m.courseId,
+      usageKey: m.usageKey || m.courseNodeId,
+      moduleOrder: j, moduleType: m.moduleType, titleSnapshot: m.titleSnapshot,
+      estimatedMinutes: m.estimatedMinutes ?? 20, stageDay: m.stageDay ?? 1,
+      moduleVersionId: m.moduleVersionId ?? null,
+      executionMode: m.executionMode ?? null, learningGoal: m.learningGoal ?? null,
+      submissionRequirement: m.submissionRequirement ?? null,
+      defaultStartOffset: m.defaultStartOffset ?? null,
+      defaultDueOffset: m.defaultDueOffset ?? null,
+      metadataSnapshot: m.metadataSnapshot || {}
+    }))
+  }));
+}
+
+/**
+ * 原地改已分发模板（5.12 正解，2026-12-09 实测通过）。
+ * 直接 PUT 会被 409 TEMPLATE_CONFIRMATION_REQUIRED 拦住；正确姿势是
+ * POST /update-preview 拿 proposalDigest → POST /update-confirm 带 {proposal: <preview 那份 body>, proposalDigest}。
+ * confirm 时 proposal 不能省，只给 digest 报 `proposal: 不能为null`。
+ *
+ * 安全阀：preview 会给出 affectedActivePlanCount / affectedActiveTrackCount / topologyAffectingChange。
+ * 只要 topologyAffectingChange 为真，说明平台会重算这些学生轨道，默认拒绝提交，必须显式 forceTopology。
+ */
+async function templateEdit(templateId, patch = {}, { dry = false, forceTopology = false } = {}) {
+  const full = await defaultTrack(templateId);
+  const body = {
+    title: patch.title ?? full.title,
+    timeZone: patch.timeZone ?? full.timeZone ?? 'Asia/Shanghai',
+    version: full.version,
+    srlInstances: full.srlInstances || [],
+    stages: patch.stages ?? templateStagesFrom(full)
+  };
+  const pv = await api(`/api/portal/teacher/default-tracks/${templateId}/update-preview`, { method: 'POST', body, timeout: 180000 });
+  if (pv.status !== 200) return { ok: false, step: 'preview', status: pv.status, error: pv.data?.message };
+  const d = pv.data?.data || {};
+  const brief = {
+    affectedActivePlanCount: d.affectedActivePlanCount,
+    affectedActiveTrackCount: d.affectedActiveTrackCount,
+    topologyAffectingChange: d.topologyAffectingChange,
+    proposalDigest: d.proposalDigest
+  };
+  if (dry) return { ok: true, dry: true, preview: brief, body };
+  if (d.topologyAffectingChange && !forceTopology) {
+    return { ok: false, blocked: 'topology', preview: brief, hint: '会重算上述学生轨道；确认影响可接受后加 --force-topology' };
+  }
+  const cf = await api(`/api/portal/teacher/default-tracks/${templateId}/update-confirm`, {
+    method: 'POST', body: { ...body, proposal: body, proposalDigest: d.proposalDigest }, timeout: 180000
+  });
+  return { ok: cf.status === 200, step: 'confirm', status: cf.status, preview: brief, title: cf.data?.data?.template?.title, version: cf.data?.data?.template?.version, error: cf.data?.message };
+}
+
 // ---------- 视频模块上传 ----------
 // 协议来自视频编辑页组件 chunk（app/(roles)/teacher/courses/[courseId]/modules/[courseNodeId]/video/page-*.js）。
 // 两个关键约束，错一个就 400 video_upload_manifest_invalid：
@@ -1868,6 +1929,7 @@ module.exports = {
   trackArrangement, trackArrangementSave, trackPolicy, trackArchive,
   planDetail, planEdit, trackStageAdd,
   trackSelfStudyAdd, trackSelfStudyClear,
+  templateEdit, templateStagesFrom,
   assessments, assessmentFilters, quizReviewSubmissions, quizMissingRisks,
   groupReviews, groupApplications,
   voiceClones, voiceSlots, timetables, knowledgeBase, srlDefinitions
@@ -2705,6 +2767,23 @@ if (require.main === module) {
         if (!a1) { console.log('用法: track-self-clear <trackId>'); break; }
         const r = await trackSelfStudyClear(a1);
         console.log('清空自学轨道 →', r.status, r.message || 'ok');
+        break;
+      }
+      case 'template-edit': {
+        // template-edit <templateId> [--title=新名] [--dry] [--force-topology]
+        // 已分发模板原地改（走 update-preview -> update-confirm）
+        if (!a1) { console.log('用法: template-edit <templateId> [--title=] [--dry] [--force-topology]'); break; }
+        const args = process.argv.slice(2);
+        const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
+        const r = await templateEdit(a1, { title: opt('title') }, {
+          dry: args.includes('--dry'), forceTopology: args.includes('--force-topology')
+        });
+        if (r.preview) console.log('影响：计划', r.preview.affectedActivePlanCount, '/ 轨道', r.preview.affectedActiveTrackCount,
+          '/ 拓扑变化', r.preview.topologyAffectingChange);
+        if (r.dry) { console.log('仅预览，未提交'); break; }
+        if (r.blocked) { console.log('已拦截：' + r.hint); break; }
+        if (!r.ok) { console.log('失败', r.step, r.status, r.error || ''); break; }
+        console.log('已提交 →', r.title, 'v' + r.version);
         break;
       }
       case 'tracks': {
