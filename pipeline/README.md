@@ -70,6 +70,38 @@ pwsh .\pipeline\make-course.ps1 -Topic "为什么会有四季" -Pages 7 -Mode sc
 
 ---
 
+## 一次备多门课
+
+```powershell
+pwsh .\pipeline\make-batch.ps1 -Plan courses.json -MaxParallel 3
+```
+
+清单 `courses.json`（照 `courses.example.json` 抄）：
+
+```json
+[
+  { "topic": "全球航路的开辟", "pages": 6, "ids": "ids/geo.json" },
+  { "topic": "为什么会有四季", "pages": 7, "mode": "science", "ids": "ids/seasons.json" },
+  { "topic": "汉字的来历", "pages": 5 }
+]
+```
+
+`ids` 是这门课自己的课程坐标，相对清单文件解析；不写就只出文件不推送。
+
+**只有生成阶段真并行，推送和配音是排队的**，这不是没做，是平台不给：
+
+- 推文档前必须先 `GET workspace` 激活"当前这门课"的会话，这个会话是单例。两门课同时推会互相踢掉，报 `resource scope does not match`。
+- `push-native.js` 的中间文件（`nn-base/nn-body/nn-after`）是固定名，两个进程同时写会串味。
+- 写文档带 `expectedDraftRevision` 乐观锁，同课并发必冲突。
+
+所以时间账是：生成砍到 1/N，推送仍按门数累加。实测两门 2 页课，并发 2 用 111 秒，串行要 171 秒。
+
+并发度建议 3 到 4。更高不是不行，但模型接口会开始返 429；脚本里已有退避重试（429/5xx/超时最多 3 次），再往上加只会让重试变多、总时长反而拉长。
+
+每门课的完整日志落在 `cache/logs/<课题>-<时间>.log`，重试、几何门修了几轮、模型自愈都记在里面，出问题先看它。
+
+---
+
 ## 一条命令里发生了什么
 
 1. **大纲**：生成器按 `--mode auto` 先判定教学 / 科普，再出页级大纲。
@@ -111,7 +143,9 @@ Reach Deck resource scope does not match the authorized course
 
 | 文件 | 作用 |
 |---|---|
-| `make-course.ps1` | 一键出课 |
+| `make-course.ps1` | 一键出课（单门） |
+| `make-batch.ps1` | 批量出课（生成并行、推送串行） |
+| `courses.example.json` | 批量清单模板 |
 | `setup.ps1` | 环境自检 |
 | `push-native.js` | 课件入平台草稿（含讲稿底稿） |
 | `gen-narration-platform.js` | 平台写讲稿 + TTS + 时间轴 |

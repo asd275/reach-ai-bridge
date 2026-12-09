@@ -1,0 +1,5 @@
+[
+  { "topic": "全球航路的开辟", "pages": 6, "ids": "ids/geo.json" },
+  { "topic": "为什么会有四季", "pages": 7, "mode": "science", "ids": "ids/seasons.json" },
+  { "topic": "汉字的来历", "pages": 5 }
+]
