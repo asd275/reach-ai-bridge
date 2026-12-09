@@ -319,6 +319,185 @@ const assignmentPlans = ({ page = 1, pageSize = 20 } = {}) =>
 const trackCatalog = ({ collection = 'created', page = 1, pageSize = 30, stage = 'all', grade = 'all', subject = 'all', source = 'all', sort = 'updated' } = {}) =>
   api(`/api/portal/teacher/courses/track-catalog/page?stage=${stage}&grade=${grade}&subject=${subject}&source=${source}&sort=${sort}&collection=${collection}&locale=zh-CN&page=${page}&pageSize=${pageSize}`).then(unwrap1);
 
+// ---------- 课程设置（configuration）----------
+// 路径是 /teacher 前缀，不带 /api。
+// 写操作必须带 action:"update-settings" + expectedWorkspaceLockVersion（乐观锁），
+// 少任何一个都只回 400 {"error":"validation"}，且不告诉缺哪个字段。
+const courseConfig = courseId =>
+  api(`/teacher/courses/${courseId}/configuration`).then(r => (r.data && r.data.result) || r.data);
+
+/** 按阶段/学科改写 summary 里的对应段，其余段（英文名、难度等）保持不动 */
+function patchSummary(orig, { stage, subject }) {
+  let s = String(orig || '');
+  const put = (k, v) => {
+    const re = new RegExp(`\\[${k}:[^\\]]*\\]`);
+    if (re.test(s)) s = s.replace(re, `[${k}:${v}]`);
+    else s = s ? s + `[${k}:${v}]` : `[${k}:${v}]`;
+  };
+  if (stage) put('学段', stage);
+  if (subject) put('学科', subject);
+  return s;
+}
+
+/**
+ * 改课程信息。只传要改的字段，其余沿用服务端现值。
+ * patch: { name, tagline, summary, stage, grade, subject }
+ */
+async function courseUpdateSettings(courseId, patch = {}) {
+  const conf = await courseConfig(courseId);
+  const s = conf.settings;
+  const cls = { ...s.classification };
+  let summary = patch.summary !== undefined ? patch.summary : s.summary;
+
+  if (patch.stage) { cls.stage = patch.stage; cls.stageMode = cls.stageMode || 'preset'; }
+  if (patch.grade) cls.gradeLevel = patch.grade;
+  if (patch.subject) { cls.subjectCode = patch.subject; cls.subjectMode = cls.subjectMode || 'preset'; }
+  if (patch.stage || patch.subject) summary = patchSummary(s.summary, { stage: patch.stage, subject: patch.subject });
+
+  const body = {
+    action: 'update-settings',
+    expectedWorkspaceLockVersion: s.workspaceLockVersion,
+    name: patch.name !== undefined ? patch.name : s.name,
+    summary,
+    tagline: patch.tagline !== undefined ? patch.tagline : s.tagline,
+    classification: cls
+  };
+  return api(`/teacher/courses/${courseId}/configuration`, { method: 'POST', body });
+}
+
+// ---------- 课程范围：开放给机构 / 开放到平台 / 开放给班级学生自选 ----------
+// 来源：static/chunks/9304-*.js 里的 courseScope 面板。
+// 读接口不存在（GET /scope 及 ?view=detail、/scope/{kind} 等全部 404 或 405，
+// 初始范围由服务端 RSC 直接注入组件，页面 HTML 里也搜不到），
+// 但每个写响应都返回完整 scope 对象（organization.active / platform.active / projects[].selected），
+// 所以现状只能靠"写一次再看回包"获得——对 owner 课程写自身当前值是幂等的。
+// 班级自选是全量覆盖（PUT projectIds），不是增量，改动前先走 preview。
+const scopeOp = async (courseId, tail, body, method) => {
+  const r = await api(`/teacher/courses/${encodeURIComponent(courseId)}/scope/${tail}`, {
+    method, body, headers: { 'Idempotency-Key': crypto.randomUUID() }
+  });
+  const d = r.data;
+  if (!d || d.ok !== true) {
+    const err = new Error(`scope/${tail} 失败: ${(d && (d.error || d.errorKind)) || ('HTTP ' + r.status)}`);
+    err.status = r.status;
+    err.payload = d;
+    throw err;
+  }
+  return d.result;
+};
+
+const scopeSetOrganization = (courseId, active) => scopeOp(courseId, 'organization', { active: !!active }, 'PATCH');
+const scopeSetPlatform = (courseId, active) => scopeOp(courseId, 'platform', { active: !!active }, 'PATCH');
+const scopeSetProjects = (courseId, projectIds) => scopeOp(courseId, 'projects', { projectIds }, 'PUT');
+
+const scopePreviewProjects = async (courseId, projectIds) => {
+  const r = await api(`/teacher/courses/${encodeURIComponent(courseId)}/scope/projects/preview`, {
+    method: 'POST', body: { projectIds }, headers: { 'Idempotency-Key': crypto.randomUUID() }
+  });
+  const d = r.data;
+  if (!d || d.ok !== true) {
+    const err = new Error(`scope 预览失败: ${(d && (d.error || d.errorKind)) || ('HTTP ' + r.status)}`);
+    err.status = r.status;
+    err.payload = d;
+    throw err;
+  }
+  return d.result;
+};
+
+// ---------- 课程封面 ----------
+// 来源：9304 chunk。上传是裸二进制 body（不是 multipart），文件名和乐观锁走自定义 header；
+// 服务端限制 5MB。api() 只能发字符串，所以必须走 bridge 的 upload 工具。
+async function courseCoverUpload(courseId, fileBuf, filename, mime) {
+  const conf = await courseConfig(courseId);
+  const lv = conf.settings.workspaceLockVersion;
+  return call('upload', {
+    path: `/teacher/courses/${encodeURIComponent(courseId)}/cover/upload`,
+    method: 'POST',
+    contentType: mime || 'image/png',
+    headers: {
+      'X-ReachAny-Filename': encodeURIComponent(filename),
+      'X-ReachAny-Workspace-Lock-Version': String(lv)
+    },
+    bodyBase64: fileBuf.toString('base64')
+  }, 240000);
+}
+
+/** 智能生成封面：POST JSON，返回 async job（queued + taskId），需轮询 /cover/status */
+function courseCoverGenerate(courseId, { name, tagline, description, stage, subject } = {}) {
+  return api(`/teacher/courses/${encodeURIComponent(courseId)}/cover/generate`, {
+    method: 'POST',
+    body: { description: description || '', name, stage: stage || '', subject: subject || '', tagline },
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    timeout: 120000
+  });
+}
+
+const courseCoverStatus = (courseId, taskId) =>
+  api(`/teacher/courses/${encodeURIComponent(courseId)}/cover/status?taskId=${encodeURIComponent(taskId)}`)
+    .then(r => (r.data && r.data.result) || r.data);
+
+/** 轮询生图任务直到 success / failed，返回最终结果 */
+async function courseCoverWait(courseId, taskId, { interval = 2000, tries = 90 } = {}) {
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    await sleep(interval);
+    last = await courseCoverStatus(courseId, taskId);
+    const st = String((last && last.status) || (last && last.result && last.result.status) || '');
+    if (st === 'succeeded' || st === 'success' || st === 'failed' || st === 'expired') break;
+  }
+  return last;
+}
+
+/**
+ * 生成 → 落库一步到位：平台把生成结果放临时对象存储，不会自动写成课程封面，
+ * 所以这里下载生成图再走一次 /cover/upload，效果等同界面上的"使用这张"。
+ */
+async function courseCoverGenerateAndApply(courseId, opts = {}) {
+  const r = await courseCoverGenerate(courseId, opts);
+  const tid = r.data && r.data.result && r.data.result.taskId;
+  if (!tid) throw new Error('生成失败：' + JSON.stringify(r.data).slice(0, 300));
+  const fin = await courseCoverWait(courseId, tid);
+  if (!fin || fin.status !== 'succeeded') throw new Error('生成未成功：' + JSON.stringify(fin).slice(0, 300));
+  const url = fin.result && fin.result.downloadUrl;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`下载生成图失败 HTTP ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const up = await courseCoverUpload(courseId, buf, 'generated-cover.jpg', 'image/jpeg');
+  return { taskId: tid, bytes: buf.length, upload: up };
+}
+
+// ---------- 课程授权：授予教师管理权 / 使用权 ----------
+// 来源：9304 chunk 的 e3() 授权面板。
+// 两个权限位：admin（管理权，仅课程 owner 可授，且不能给别人授 admin 给 owner 本人）/ reuse_copy（使用权=可复制引用）。
+// GET 返回的是「可授权的教师候选」（每项带 teacherId/teacherNo/organizations），不是已授权名单；
+// 已授权名单由服务端渲染注入，接口没暴露独立列表。
+// 授予后立即生效，撤销走 transition（status: active / revoked），可来回切。
+const coursePermCandidates = (courseId, { permissionType = 'admin', query = '', limit = 20, cursor } = {}) =>
+  api(`/teacher/courses/${encodeURIComponent(courseId)}/permissions?limit=${limit}`
+    + `&permissionType=${encodeURIComponent(permissionType)}`
+    + `&query=${encodeURIComponent(query)}`
+    + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''))
+    .then(r => (r.data && r.data.result) || r.data);
+
+const coursePermissionOp = async (courseId, body) => {
+  const r = await api(`/teacher/courses/${encodeURIComponent(courseId)}/permissions`, {
+    method: 'POST', body, headers: { 'Idempotency-Key': crypto.randomUUID() }
+  });
+  const d = r.data;
+  if (!d || d.ok !== true) {
+    const err = new Error(`permissions 失败: ${JSON.stringify((d && (d.error || d.errorKind)) || r.status)}`);
+    err.status = r.status;
+    err.payload = d;
+    throw err;
+  }
+  return d.result;
+};
+
+const courseGrant = (courseId, permissionType, targetId, reason) =>
+  coursePermissionOp(courseId, { action: 'grant', permissionType, targetId, reason: reason || undefined });
+const courseGrantTransition = (courseId, grantId, status) =>
+  coursePermissionOp(courseId, { action: 'transition', grantId, status });
+
 // ---------- 班级管理 ----------
 const createProject = name => api('/api/portal/teacher/me/projects', { method: 'POST', body: { name } });
 const updateProject = (pid, patch) => api(`/api/portal/teacher/me/projects/${pid}`, { method: 'PATCH', body: patch });
@@ -680,6 +859,10 @@ async function previewNode(courseId, courseNodeId) {
 
 module.exports = {
   api, courseGet, courseList, courseStructurePut,
+  courseConfig, courseUpdateSettings, scopeSetOrganization, scopeSetPlatform,
+  scopeSetProjects, scopePreviewProjects,
+  courseCoverUpload, courseCoverGenerate, courseCoverStatus, courseCoverWait, courseCoverGenerateAndApply,
+  coursePermCandidates, courseGrant, courseGrantTransition,
   deckQS, deckDoc, deckPublish, deckNarrationRegenerate, jobWait,
   quizDraft, quizPublish,
   createCourse, deleteCourse,
@@ -693,6 +876,7 @@ module.exports = {
   defaultTracks, defaultTrack, defaultTrackModules, assignmentPlans, trackCatalog,
   createProject, updateProject, addProjectStudent, onboardStudent, removeProjectStudent,
   studentCandidates, deleteProject, importPreview, importConfirm, postMultipart,
+  courseConfig, courseUpdateSettings, patchSummary,
   trackTemplateFromCourse, stagesFromNodes, assignTrackPlan,
   assessments, assessmentFilters, quizReviewSubmissions, quizMissingRisks,
   groupReviews, groupApplications,
@@ -828,6 +1012,156 @@ if (require.main === module) {
           const st = s.stage ? `阶段${s.stage.index ?? ''}` : '-';
           console.log(`  ${s.displayName}\t${on(s) ? '在线' : '离线'}\t${act.moduleTitle || '-'}\t${st}`);
         });
+        break;
+      }
+      case 'course-perm': {
+        // course-perm <courseId> --list[=admin|reuse_copy] --query=关键字
+        // course-perm <courseId> --grant=reuse_copy --teacher=<teacherId> --reason=…
+        // course-perm <courseId> --revoke=<grantId> | --restore=<grantId>
+        const o = { list: null, query: '', grant: null, teacher: null, reason: null, revoke: null, restore: null };
+        for (const arg of process.argv.slice(2)) {
+          if (arg === '--list') { o.list = 'admin'; continue; }
+          const mm = /^--(list|query|grant|teacher|reason|revoke|restore)=([\s\S]*)$/.exec(arg);
+          if (mm) o[mm[1]] = mm[2];
+        }
+        if (o.revoke) { console.log(JSON.stringify(await courseGrantTransition(a1, o.revoke, 'revoked')).slice(0, 400)); break; }
+        if (o.restore) { console.log(JSON.stringify(await courseGrantTransition(a1, o.restore, 'active')).slice(0, 400)); break; }
+        if (o.grant) {
+          if (!o.teacher) { console.log('缺 --teacher=<teacherId>。先用 --list 查候选。'); break; }
+          const g = await courseGrant(a1, o.grant, o.teacher, o.reason);
+          console.log('已授予 →', JSON.stringify(g).slice(0, 400));
+          break;
+        }
+        const res = await coursePermCandidates(a1, { permissionType: o.list || 'admin', query: o.query });
+        const items = (res && res.items) || [];
+        console.log(`权限位 ${o.list || 'admin'}，候选 ${items.length} 位${res && res.hasMore ? '（还有更多，加 --query 缩窄）' : ''}`);
+        for (const it of items) {
+          const orgs = (it.organizations || []).map(x => x.name).slice(0, 2).join('/');
+          console.log(`  ${it.displayName}  ${it.username || ''}  ${it.teacherId}  ${orgs}`);
+        }
+        break;
+      }
+      case 'course-cover': {
+        // course-cover <courseId> --file=本地图片路径  |  --generate --name=… --tagline=…
+        let file = null, gen = false, name = null, tagline = null, desc = null;
+        for (const arg of process.argv.slice(2)) {
+          const mm = /^--(file|name|tagline|desc)=([\s\S]*)$/.exec(arg);
+          if (arg === '--generate') { gen = true; continue; }
+          if (!mm) continue;
+          if (mm[1] === 'file') file = mm[2];
+          if (mm[1] === 'name') name = mm[2];
+          if (mm[1] === 'tagline') tagline = mm[2];
+          if (mm[1] === 'desc') desc = mm[2];
+        }
+        if (gen) {
+          const conf = await courseConfig(a1);
+          const s = conf.settings;
+          const cl = s.classification || {};
+          const r = await courseCoverGenerate(a1, {
+            name: name || s.name, tagline: tagline || s.tagline,
+            description: desc || s.summary, stage: cl.stage, subject: cl.subjectCode
+          });
+          console.log('生成 →', r.status, JSON.stringify(r.data).slice(0, 300));
+          const tid = r.data && r.data.result && r.data.result.taskId;
+          if (tid) {
+            console.log(`任务 ${tid}，等待出图…`);
+            const fin = await courseCoverWait(a1, tid);
+            console.log('结果 →', fin && fin.status);
+            if (fin && fin.status === 'succeeded') {
+              const url = fin.result.downloadUrl;
+              const buf = Buffer.from(await (await fetch(url)).arrayBuffer());
+              const up = await courseCoverUpload(a1, buf, 'generated-cover.jpg', 'image/jpeg');
+              console.log('已写入 →', up.status, `${(buf.length / 1024).toFixed(0)}KB`);
+            }
+          }
+          break;
+        }
+        if (!file) { console.log('用法：course-cover <courseId> --file=D:\\path\\cover.png  或  --generate --name=… --tagline=…'); break; }
+        const buf = require('fs').readFileSync(file);
+        if (buf.length > 5 * 1024 * 1024) { console.log(`图片 ${(buf.length / 1048576).toFixed(1)}MB 超过 5MB 上限`); break; }
+        const ext = (file.split('.').pop() || 'png').toLowerCase();
+        const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+        const up = await courseCoverUpload(a1, buf, file.split(/[\\/]/).pop(), mime);
+        console.log('上传 →', up.status, JSON.stringify(up.data).slice(0, 700));
+        break;
+      }
+      case 'course-access': {
+        // course-access <courseId> [--org=on|off] [--platform=on|off]
+        //               [--class=班级名|ID,...]  (全量覆盖，空值=清空)  [--dry]
+        const opt = { org: null, platform: null, class: null, dry: false };
+        for (const arg of process.argv.slice(2)) {
+          if (arg === '--dry') { opt.dry = true; continue; }
+          const mm = /^--(org|platform|class)=([\s\S]*)$/.exec(arg);
+          if (!mm) continue;
+          if (mm[1] === 'class') opt.class = mm[2];
+          else opt[mm[1]] = /^(on|open|true|1)$/i.test(mm[2]);
+        }
+        let res = null;
+        if (opt.org === null && opt.platform === null && opt.class === null) {
+          console.log('没有要改的范围。用法：course-access <courseId> --org=on --platform=off --class=理科221,文科222');
+          console.log('注意：读不到现状，命令只在写成功后才回显（回包带完整范围）。');
+          break;
+        }
+        if (opt.class !== null) {
+          const names = opt.class.split(',').map(x => x.trim()).filter(Boolean);
+          const ids = [];
+          for (const n of names) {
+            const p = await resolveProject(n);
+            ids.push(p.id);
+            console.log(`班级 ${p.name} → ${p.id}`);
+          }
+          const pv = await scopePreviewProjects(a1, ids);
+          console.log(`预览：影响学生 ${pv.affectedStudentCount} 人、轨道 ${pv.affectedTrackCount} 条、模板块 ${pv.affectedTemplateCount} 个；将移除 ${pv.removedProjectCount} 个班关系`);
+          if (opt.dry) { console.log('（--dry 只预览，未写入）'); break; }
+          res = await scopeSetProjects(a1, ids);
+        }
+        if (opt.org !== null) res = await scopeSetOrganization(a1, opt.org);
+        if (opt.platform !== null) res = await scopeSetPlatform(a1, opt.platform);
+        if (res) {
+          console.log(`机构开放   ${res.organization.active ? '已开启' : '已关闭'}  (${res.organization.organizationName || '-'})`);
+          console.log(`平台开放   ${res.platform.active ? '已开启' : '已关闭'}`);
+          const sel = (res.projects || []).filter(x => x.selected);
+          console.log(`班级自选   ${sel.length ? sel.map(x => x.name).join('、') : '无'}`);
+        }
+        break;
+      }
+      case 'course-config': {
+        // course-config <courseId>
+        const conf = await courseConfig(a1);
+        const s = conf.settings;
+        const c = s.classification || {};
+        console.log(s.name);
+        console.log(`  简介   ${s.tagline || '—'}`);
+        console.log(`  摘要   ${s.summary || '—'}`);
+        console.log(`  分类   ${c.stage || '-'} / ${c.gradeLevel || '-'} / ${c.subjectCode || '-'}  (${c.stageMode || '-'} / ${c.subjectMode || '-'})`);
+        console.log(`  封面   ${s.coverUri ? '已设置' : '未设置'}`);
+        console.log(`  锁版本 ${s.workspaceLockVersion}`);
+        console.log(`  智能体 ${(s.agents || []).map(x => `${x.displayName}(${x.agentRole})`).join('、')}`);
+        break;
+      }
+      case 'course-set': {
+        // course-set <courseId> --name=… --tagline=… --stage=… --grade=… --subject=… --summary=…
+        const patch = {};
+        for (const arg of process.argv.slice(2)) {
+          const mm = /^--(name|tagline|summary|stage|grade|subject)=([\s\S]+)$/.exec(arg);
+          if (mm) patch[mm[1]] = mm[2];
+        }
+        if (!Object.keys(patch).length) {
+          console.log('没有要改的字段。用法：course-set <courseId> --tagline=… --stage=…');
+          break;
+        }
+        const r = await courseUpdateSettings(a1, patch);
+        if (r.status === 200) {
+          const s2 = (await courseConfig(a1)).settings;
+          console.log('已保存');
+          console.log(`  名称   ${s2.name}`);
+          console.log(`  简介   ${s2.tagline || '—'}`);
+          console.log(`  摘要   ${s2.summary || '—'}`);
+          console.log(`  分类   ${s2.classification.stage} / ${s2.classification.gradeLevel} / ${s2.classification.subjectCode}`);
+          console.log(`  锁版本 ${s2.workspaceLockVersion}`);
+        } else {
+          console.log(`失败 status=${r.status}`, JSON.stringify(r.data).slice(0, 300));
+        }
         break;
       }
       case 'class-create': {
