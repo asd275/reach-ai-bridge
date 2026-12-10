@@ -13,3 +13,20 @@ pipeline/course-ids.json
 pipeline/course-ids-*.json
 !pipeline/course-ids.example.json
 pipeline/ids-manifest.json
+
+# ============ 本机配置与凭据（只提交模板） ============
+config/config.json
+config/config.local.*
+config/secrets/
+.env
+.env.*
+
+# ============ 一次性课程脚本（硬编码课程/组织坐标，只在本机用） ============
+# 通用能力在 platform-client.js 里（createCourse/createChapter/deckPublish 等），
+# 这些脚本只是把某门课的具体 ID 写死跑一遍，入库没有复用价值还会泄漏坐标。
+pipeline/_en_*.js
+pipeline/_nav_probe.js
+pipeline/en-*.js
+pipeline/mk-course-en.js
+pipeline/mk-module-en.js
+pipeline/nonwei_native*.json

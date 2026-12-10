@@ -20,7 +20,11 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const BRIDGE = process.env.REACH_BRIDGE || 'http://127.0.0.1:8787';
-const ORG = process.env.REACH_ORG || '01a08e4f-d650-783d-93c9-cec8cf651c7c';
+const ORG = (() => {
+  const v = process.env.REACH_ORG;
+  if (!v) { console.error('缺少环境变量 REACH_ORG（组织 ID）'); process.exit(1); }
+  return v;
+})();
 const [courseId, rawTabId, title, srcFile] = process.argv.slice(2);
 const tabId = Number(rawTabId);
 if (!courseId || !tabId || !title || !srcFile) {

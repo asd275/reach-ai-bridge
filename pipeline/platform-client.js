@@ -22,6 +22,24 @@ const crypto = require('crypto');
 
 const BRIDGE = process.env.REACH_BRIDGE || 'http://127.0.0.1:8787';
 
+/**
+ * 组织 ID 只能来自环境变量，代码里不留默认值。
+ * 之前这里写死了一个学校的组织 ID 作兜底，等于把它公开在代码里；
+ * 现在改成用到时才取、没有就明确报错，其他不涉及组织的命令不受影响。
+ */
+function orgId() {
+  const v = process.env.REACH_ORG;
+  if (!v) {
+    throw new Error(
+      '缺少环境变量 REACH_ORG（组织 ID）。\n' +
+      '  Windows: $env:REACH_ORG="<你的组织ID>"\n' +
+      '  Linux/macOS: export REACH_ORG=<你的组织ID>\n' +
+      '  组织 ID 可在平台页面 URL 或已有课程详情里找到。'
+    );
+  }
+  return v;
+}
+
 async function call(tool, payload, timeout = 90000) {
   const r = await fetch(`${BRIDGE}/tool/${tool}`, {
     method: 'POST',
@@ -864,7 +882,7 @@ async function planEdit(planId, patch = {}, { dry = false } = {}) {
  * 只收已发布模块：章/节节点与未发布模块会被平台以 4222 拒掉（reason=course_node_removed / module_unpublished）。
  */
 async function trackStageAdd(templateId, stageRef, node) {
-  const ORG = process.env.REACH_ORG || '01a08e4f-d650-783d-93c9-cec8cf651c7c';
+  const ORG = orgId();
   const full = await defaultTrack(templateId);
   const stages = (full.stages || []).map(s => ({
     title: s.title,
@@ -926,7 +944,7 @@ async function trackSelfStudyAdd(trackId, { courseId, courseNodeId, moduleId, mo
   const proto = sameNode || (main?.modules || [])[0];
   if (!proto) throw new Error('主轨道没有可用模块作为模板，无法推断 templateStageId / schedule');
   const st = a.selfStudyTrack;
-  const org = proto.moduleOrganizationId || '01a08e4f-d650-783d-93c9-cec8cf651c7c';
+  const org = proto.moduleOrganizationId || orgId();
   const tplStage = proto.templateStageId;
   const selId = crypto.randomUUID();
 
@@ -1002,7 +1020,7 @@ async function trackSelfStudyClear(trackId) {
 }
 
 /** 把读回的模板 stages 还原成可提交形态（读回只有 courseKey/usageKey，写要 courseId/courseNodeId/org） */
-function templateStagesFrom(t, org = process.env.REACH_ORG || '01a08e4f-d650-783d-93c9-cec8cf651c7c') {
+function templateStagesFrom(t, org = orgId()) {
   return (t.stages || []).map(s => ({
     title: s.title,
     stageOrder: s.stageOrder,
@@ -1733,7 +1751,7 @@ function stagesFromNodes(nodes, courseId, orgId) {
       stageOrder: i,
       estimatedLearningDays: 1,
       modules: g.map((n, j) => ({
-        courseId, courseOrganizationId: n.moduleOrganizationId || n.courseOrganizationId || orgId || '01a08e4f-d650-783d-93c9-cec8cf651c7c', courseNodeId: n.courseNodeId,
+        courseId, courseOrganizationId: n.moduleOrganizationId || n.courseOrganizationId || orgId, courseNodeId: n.courseNodeId,
         courseKey: courseId, usageKey: n.courseNodeId,
         moduleOrder: j, moduleType: n.moduleType,
         titleSnapshot: n.moduleTitle || n.title,
