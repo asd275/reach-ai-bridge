@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>非谓语动词 · 句子解剖课</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%236D4AE0'/%3E%3Cpath d='M9 7.5v9l8-4.5z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#F4F5F9; --paper:#F7F7F4; --stage:#FFFFFF; --ink:#191919; --muted:#8E8E93;
+    --line:#E7E8EC;
+    --violet:#6D4AE0; --violet-soft:#EFEAFD;
+    --orange:#D98100; --orange-soft:#FCF0DD;
+    --green:#2E7D45; --green-soft:#E7F2EA;
+    --blue:#2F6FE0; --blue-soft:#E6EEFC;
+    --red:#C93B2C; --red-soft:#FBE9E7;
+    --shadow:0 18px 44px rgba(28,32,48,.10);
+    --grad-violet:linear-gradient(135deg,#7B5CF0,#5B36D6);
+    --grad-blue:linear-gradient(135deg,#3E7DF0,#1F56C8);
+    --grad-warm:linear-gradient(135deg,#F0A03A,#D97A12);
+    --grad-dark:linear-gradient(150deg,#33363F,#22224C);
+    --sh-sm:0 4px 12px rgba(30,34,52,.07);
+    --sh-md:0 12px 28px rgba(30,34,52,.10);
+    --sh-lg:0 22px 48px rgba(30,34,52,.16);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);
+    font-family:"SimSun","宋体","Songti SC","Noto Serif CJK SC","STSong","Times New Roman",serif;
+    color:var(--ink);display:flex;align-items:center;justify-content:center}
+  .player{position:relative;display:flex;flex-direction:column;gap:10px;width:min(97vw,1480px);height:min(92vh,900px)}
+  /* 上半：纯课件区（rail+stage），flex:1 占满；字幕与按钮移到下方独立 .subbar，物理上不遮挡课件 */
+  .stagewrap{flex:1;min-height:0;display:flex;gap:10px;position:relative}
+
+  .rail{display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0 2px}
+  .rail i{display:block;width:8px;height:24px;border-radius:4px;background:#E2E0F2;
+    cursor:pointer;transition:background .3s,height .3s}
+  .rail i.on{background:var(--violet);height:32px}
+  .rail i:hover{background:var(--violet);opacity:.7}
+
+  .stage{position:relative;flex:1;background:var(--paper);border-radius:18px;
+    box-shadow:var(--shadow);overflow:hidden}
+  .sheet{position:absolute;left:0;top:0;width:1280px;height:720px;padding:31.68px 58.88px 40.32px;display:flex;flex-direction:column;transform-origin:0 0}
+
+  .kicker{font-size:14.08px;letter-spacing:.2em;color:#A6A8B0;font-weight:600;text-transform:uppercase}
+  .thesis{font-size:30.21px;font-weight:800;line-height:1.24;letter-spacing:.01em;margin-top:5.04px}
+  .under{width:40.96px;height:3px;background:var(--violet);margin:12.16px 0 13.44px;border-radius:2px}
+  .sub{font-size:16.38px;color:#5F626B;line-height:1.65}
+  .pagebar{position:absolute;top:23.04px;right:30.72px;font-size:13.44px;color:#B4B6BE;
+    letter-spacing:.12em;font-variant-numeric:tabular-nums}
+
+  .body{flex:1;min-height:0;margin-top:11.52px;position:relative;overflow-y:auto;
+    display:flex;flex-direction:column}
+  /* 子项 margin:auto：内容少时垂直居中；内容溢出时 auto 归零，从顶部排列且可完整滚动，不裁切顶部 */
+  .body>*{margin-top:auto;margin-bottom:auto}
+  /* 元素级进入：统一机制，不同元素用不同起点，告别千篇一律的上移 */
+  [data-s]{opacity:0;transition:opacity .5s cubic-bezier(.22,.7,.3,1),
+    transform .55s cubic-bezier(.22,.7,.3,1)}
+  [data-s].mv-up{transform:translateY(14px)}
+  [data-s].mv-left{transform:translateX(-20px)}
+  [data-s].mv-right{transform:translateX(20px)}
+  [data-s].mv-pop{transform:scale(.88)}
+  [data-s].mv-flip{transform:perspective(620px) rotateX(-26deg)}
+  [data-s].show{opacity:1;transform:none}
+  /* 重点圈画：只在读到重点时稀疏出现，同一时刻只显示当前重点，推进即取消 */
+  .mk-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
+    overflow:visible;z-index:6}
+  .mk-layer path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+  .mk-draw{stroke-dasharray:var(--len);stroke-dashoffset:var(--len);
+    animation:mkPen .3s ease-out forwards}
+  @keyframes mkPen{to{stroke-dashoffset:0}}
+  /* 荧光笔高亮：暖色底，快速一次性淡入，不脉冲；动画短于词朗读，避免标记追声音 */
+  .mk-hl{background:#FCE7C2!important;border-radius:6px;
+    animation:mkHl .2s cubic-bezier(.22,.7,.3,1)}
+  .mk-hl.mk-violet{background:#E7E0FB!important}
+  .mk-hl.mk-green{background:#DCEFE2!important}
+  @keyframes mkHl{from{background:rgba(252,231,194,0)}to{background:#FCE7C2}}
+
+  /* 标题区：四种元素各有进入方式，切页时分层浮现，构成页面转场 */
+  .enter{opacity:0;transition:opacity .55s cubic-bezier(.22,.7,.3,1),
+    transform .6s cubic-bezier(.22,.7,.3,1),letter-spacing .6s ease}
+  .enter.in{opacity:1;transform:none;letter-spacing:var(--ls,normal)}
+  .enter.kicker{--ls:.2em;letter-spacing:.42em}
+  .enter.thesis{transform:scale(.965)}
+  .enter.thesis.in{transform:scale(1)}
+  .enter.under{transform:scaleX(0);transform-origin:left center}
+  .enter.under.in{transform:scaleX(1)}
+  .enter.sub{transform:translateY(10px)}
+
+  /* ===== 布局系统：模型可按内容选择，缺省 split；旧数据完全兼容 ===== */
+  .split{display:grid;grid-template-columns:minmax(0,1.24fr) minmax(0,1fr);
+    gap:24.32px;height:auto;align-items:center}
+  .split>.dia,.split>div:first-child,.dia-slot{min-height:0}
+  .split.wide{grid-template-columns:minmax(0,1fr)}
+  /* 无 dia 时：空槽隐藏、split 收为单列，避免左空右实大片留白 */
+  .split.no-dia{grid-template-columns:minmax(0,1fr)}
+  .dia-slot.empty-slot{display:none}
+
+  /* 上下：句图在上、判断链在下（自然流，行高按内容，不再用 fr 比例拉伸产生空白） */
+  .stack{display:grid;grid-template-rows:none;gap:10.8px;height:auto}
+  .stack .dia-slot{min-height:0}
+  .stack .side{flex-direction:row;flex-wrap:wrap;align-content:center;overflow:visible;max-height:none}
+  .stack .side .nrow{flex:1 1 260px;min-width:0}
+
+  /* 聚焦：句图为主，判断链收为底部一排（自然流，行高按内容） */
+  .focus{display:grid;grid-template-rows:none;gap:7.92px;height:auto}
+  .focus .dia-slot{min-height:0}
+  .focus .side{flex-direction:row;flex-wrap:wrap;gap:10.24px;overflow:visible;max-height:none}
+  .focus .side .nrow{flex:1 1 210px;padding:5.76px 12.8px}
+
+  /* 卡片网格：无句图，规则/对比/总结（auto-fit 自动定列，窄屏不挤） */
+  .gridlay{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));
+    gap:16.64px;align-content:start;align-items:start}
+  .gridlay>.card{min-width:0}
+  /* 独占整页（.body 唯一子元素）时撑满并垂直居中；与其他组件组合时用自然高度 */
+  .body>.gridlay:only-child{height:100%;align-content:center}
+
+  .side{display:flex;flex-direction:column;justify-content:center;gap:6.12px;min-width:0;
+    max-height:100%;overflow-y:auto;scrollbar-width:none}
+  .side::-webkit-scrollbar{display:none}
+
+  /* ===== 句图 ===== */
+  .dia{position:relative;width:100%;height:auto;border-radius:16px;padding:23.04px 0 14.4px;
+    background:radial-gradient(rgba(109,74,224,.055) 1px, transparent 1px) 0 0/18px 18px, #FCFCFA;
+    border:1px solid #EDEDE8;contain:layout}
+  .dia .cap{position:static;width:calc(100% - 38.4px);margin:0 19.2px 10.08px;line-height:1.5;
+    font-size:11.78px;color:#B9BAB4;letter-spacing:.1em}
+  .ground{position:absolute;left:3%;right:3%;height:1px;background:#DBDBD6}
+  .ground::after{content:"";position:absolute;right:0;top:-3px;width:7px;height:7px;
+    border-top:1px solid #DBDBD6;border-right:1px solid #DBDBD6;transform:rotate(45deg)}
+
+  .drow{position:relative;display:flex;align-items:flex-end;justify-content:center;
+    gap:14.72px;flex-wrap:nowrap;padding:24.48px 3% 20.16px}
+  .drow:first-child{padding-top:0}
+  .drow:last-child{padding-bottom:5.76px}
+  .drow .dtop{flex:0 0 auto;align-self:center;margin-right:15.36px;
+    font-family:"SimSun","宋体",serif;font-size:11.78px;color:#9A9CA4;letter-spacing:.08em;
+    white-space:nowrap;background:#FCFCFA;padding:2.16px 7.68px;border:1px solid #ECECE7;border-radius:7px}
+
+  .tok{position:relative;padding:.5em 1.02em;border-radius:.55em;border:1px solid transparent;
+    background:#fff;font-family:"Times New Roman",Times,"SimSun",serif;
+    font-size:23.81px;line-height:1.25;white-space:nowrap;flex:0 0 auto;
+    box-shadow:0 4px 14px rgba(30,34,52,.06);
+    transition:transform .6s cubic-bezier(.22,.7,.3,1),background .4s,color .4s,border-color .4s,box-shadow .4s}
+  .tok .lab{position:absolute;left:50%;bottom:calc(100% + .62em);transform:translateX(-50%) translateY(-3px);max-width:217.6px;
+    font-family:"SimSun","宋体","Songti SC",serif;font-size:12.03px;color:#6E7079;letter-spacing:.04em;
+    white-space:nowrap;padding:3.02px 8.96px;background:#fff;border:1px solid #EFEFEA;border-radius:7px;
+    box-shadow:0 4px 12px rgba(30,34,52,.07);opacity:0;transition:opacity .35s,transform .35s;pointer-events:none;z-index:3}
+  .tok.hl .lab{opacity:1;transform:translateX(-50%) translateY(-5px)}
+  .tok .lab.lab-r{left:0;transform:translateY(-3px)}
+  .tok.hl .lab.lab-r{transform:translateY(-5px)}
+  .tok .lab.lab-l{left:auto;right:0;transform:translateY(-3px)}
+  .tok.hl .lab.lab-l{transform:translateY(-5px)}
+  .drow>.tok:first-child .lab{left:0;transform:translateY(-3px)}
+  .drow>.tok:first-child.hl .lab{transform:translateY(-5px)}
+  .drow>.tok:last-child .lab{left:auto;right:0;transform:translateY(-3px)}
+  .drow>.tok:last-child.hl .lab{transform:translateY(-5px)}
+
+  .subj{--rc:#2F6FE0;background:var(--blue-soft);color:#1848A8;border-color:#CADAF7}
+  .pred{--rc:#6D4AE0;background:var(--violet-soft);color:var(--violet);border-color:#D5CCF7;font-weight:600}
+  .obj{--rc:#54565E;background:#F1F1EF;color:#54565E;border-color:#E5E5E1}
+  .plain{--rc:#54565E;background:#FAFAF8;color:#54565E;border-color:#EEEEEA}
+  .bad{--rc:#C93B2C;background:var(--red-soft);color:var(--red);border-color:#F2C7BF}
+  .good{--rc:#2E7D45;background:var(--green-soft);color:var(--green);border-color:#C7E1CE}
+  .conn{--rc:#D98100;background:var(--orange-soft);color:var(--orange);border-color:#F2DDBD}
+  .ghost{--rc:#9A9CA4;background:#fff;color:#B6B7BE;border-color:#E9E9E5;border-style:dashed}
+
+  .tok.ping{animation:ping .9s ease-out}
+  @keyframes ping{
+    0%{box-shadow:0 0 0 0 rgba(109,74,224,.5)} 68%{box-shadow:0 0 0 15px rgba(109,74,224,0)}
+    100%{box-shadow:0 0 0 0 rgba(109,74,224,0)}
+  }
+  .tok.down{transform:translate(-46.08px,-82.08px) rotate(-3deg);
+    background:var(--green-soft)!important;color:var(--green)!important;
+    border-color:#C7E1CE!important;border-style:dashed!important}
+  .tok.off{transform:translate(0,10px);opacity:0}
+  .tok .alt{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;
+    opacity:0;transition:opacity .45s .1s;pointer-events:none}
+  .tok.swapped .alt{opacity:1;background:#DCEFE3;border-radius:9px;color:var(--green);font-weight:600}
+  .tok.swapped{background:#DCEFE3!important;color:var(--green)!important;border:1px solid #B9DCC4!important;border-style:solid!important}
+  .tok.strike{text-decoration:line-through;text-decoration-thickness:2px;text-decoration-color:#C93B2C}
+
+  .farrow{position:absolute;opacity:0;transition:opacity .45s .3s}
+  .farrow.on{opacity:1}
+
+  .callout{position:absolute;background:#fff;border:1px solid #EFEFEA;border-radius:10px;
+    padding:5.04px 11.52px;box-shadow:0 10px 24px rgba(30,34,52,.11);
+    font-size:12.8px;color:#33353D;line-height:1.6;max-width:256px;
+    opacity:0;transform:translateY(6px);transition:all .42s ease}
+  .callout.on{opacity:1;transform:none}
+  .callout b{font-weight:700}
+
+  /* 句子框（一个句子 = 一个框） */
+  .frame{position:absolute;border:1.5px dashed #CFD0DA;border-radius:12px}
+  .frame .flab{position:absolute;left:0;top:-18.72px;font-size:11.52px;color:#A9AAB4;letter-spacing:.1em}
+
+  /* ===== 判断链 ===== */
+  .nrow{display:flex;gap:9.6px;align-items:flex-start;padding:6.84px 13.44px;
+    background:#fff;border-radius:11px;border:1px solid #F0F0EC;
+    box-shadow:0 8px 20px rgba(30,34,52,.06)}
+  /* 判断链默认左滑入，区别于句图 token 的汇聚动效 */
+  .side .nrow[data-s]{transform:translateX(-18px)}
+  .side .nrow[data-s].show{transform:none}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none;margin-top:4.46px}
+  .dot.v{background:var(--violet)} .dot.b{background:var(--blue)} .dot.g{background:var(--green)}
+  .dot.r{background:var(--red)} .dot.o{background:var(--orange)} .dot.k{background:#8E8E93}
+  .nrow .txt{font-size:13.44px;line-height:1.64;color:#33353D}
+  .nrow .txt em{font-style:normal;font-family:"Times New Roman",Times,serif;color:var(--violet);font-weight:600}
+  .nrow b{font-weight:700}
+
+  /* 卡片（无图页复用） */
+  .card{display:flex;flex-direction:column;justify-content:center;
+    background:var(--stage);border-radius:14px;padding:15.84px 20.48px;
+    box-shadow:0 10px 26px rgba(30,34,52,.07);border:1px solid #F0F0EE}
+  .card.flat{box-shadow:none;background:#FCFCFB}
+  .pill{display:inline-block;padding:1.73px 9.22px;border-radius:999px;font-size:13.06px;
+    font-weight:700;line-height:1.6;white-space:nowrap}
+  .pill.v{background:var(--violet-soft);color:var(--violet)}
+  .pill.o{background:var(--orange-soft);color:var(--orange)}
+  .pill.g{background:var(--green-soft);color:var(--green)}
+  .pill.b{background:var(--blue-soft);color:var(--blue)}
+  .pill.r{background:var(--red-soft);color:var(--red)}
+  .en{font-family:"Times New Roman",Times,"SimSun",serif;font-size:21.76px;line-height:1.75}
+  .cn{font-size:16.64px;color:#63666E;line-height:1.85}
+  .cols{display:grid;gap:14.08px;align-items:start}
+  .cols.two{grid-template-columns:1fr 1fr}
+  .cols.three{grid-template-columns:1fr 1fr 1fr}
+  .cols.four{grid-template-columns:repeat(4,1fr)}
+  .cols.three>.card,.cols.four>.card{padding:25.92px 19.2px;display:flex;flex-direction:column;justify-content:center}
+  .cols.three>.card>.pill,.cols.four>.card>.pill{align-self:flex-start;width:fit-content}
+  .rowline{display:flex;align-items:center;gap:11.52px;padding:15.12px 0;border-bottom:1px dashed #EDEDEA}
+  .rowline:last-child{border-bottom:none}
+  .num{width:23.04px;height:23.04px;border-radius:50%;background:var(--violet-soft);color:var(--violet);
+    display:flex;align-items:center;justify-content:center;font-size:12.8px;font-weight:800;flex:none}
+
+  .tools{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px}
+  .tbtn{width:40px;height:40px;border-radius:11px;background:#fff;border:1px solid #E7E8EC;
+    display:flex;align-items:center;justify-content:center;cursor:pointer;
+    box-shadow:0 4px 12px rgba(30,34,52,.06);transition:all .22s}
+  .tbtn:hover{background:#FAFAFF;border-color:#D6D3F0;transform:translateY(-1px)}
+  .tbtn svg{width:18px;height:18px;stroke:#4A4D57;stroke-width:1.9;fill:none}
+
+  /* 底部字幕栏：stage 下方独立一行，字幕在左自适应、按钮在右，物理上不遮挡任何课件 */
+  .subbar{display:flex;align-items:stretch;gap:10px;flex:0 0 auto}
+  .bar{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+  .caption{flex:1;min-width:0;max-height:88px;overflow-y:auto;
+    text-align:center;font-size:14px;line-height:1.5;color:#2E3038;
+    background:#fff;border:1px solid #ECECEA;border-radius:10px;
+    padding:9px 14px;box-shadow:0 6px 18px rgba(30,34,52,.08);
+    display:flex;align-items:center;justify-content:center;transition:opacity .3s}
+  .caption.swap{opacity:0}
+  .caption:empty{display:none}
+  .caption{flex-wrap:wrap}
+  /* 字幕卡拉OK追随高亮：未读默认色 → 当前词紫色加粗 → 已读浅紫 */
+  .cap-w{transition:color .12s ease}
+  .cap-w.cur{color:#6D4AE0;font-weight:700}
+  .cap-w.done{color:#9A86D8}
+  .btn{border:1px solid #E4E5EA;background:#fff;border-radius:9px;padding:7px 14px;
+    font-size:12.5px;color:#3A3D46;cursor:pointer;transition:all .2s;font-family:inherit}
+  .btn:hover{background:#FAFAFE;border-color:#CFCBE8}
+  .btn.main{background:var(--violet);border-color:var(--violet);color:#fff;font-weight:600}
+  .btn[disabled]{opacity:.38;cursor:not-allowed}
+
+  .drawer{position:absolute;top:0;right:0;bottom:0;width:min(360px,42%);background:#fff;
+    z-index:20;box-shadow:-16px 0 40px rgba(24,28,42,.12);transform:translateX(100%);
+    transition:transform .38s cubic-bezier(.22,.7,.3,1);display:flex;flex-direction:column}
+  .drawer.open{transform:none}
+  .dhead{padding:18px 22px 13px;border-bottom:1px solid #F0F0EE;font-size:13px;
+    color:var(--muted);letter-spacing:.14em;font-weight:600}
+  .dlist{overflow:auto;padding:8px 0;flex:1}
+  .ditem{display:flex;gap:12px;align-items:flex-start;padding:10px 22px;cursor:pointer;
+    font-size:13px;color:#3A3D46;line-height:1.5;transition:background .2s}
+  .ditem:hover{background:#FAFAFF}
+  .ditem.on{background:var(--violet-soft);color:var(--violet);font-weight:600}
+  .ditem b{color:var(--muted);font-weight:600;flex:none;width:18px}
+  .scrim{position:absolute;inset:0;background:rgba(24,28,42,.18);opacity:0;pointer-events:none;
+    transition:opacity .3s;z-index:19}
+  .scrim.on{opacity:1;pointer-events:auto}
+  .toast{position:absolute;left:50%;bottom:79.2px;transform:translate(-50%,20px);
+    background:#2A2D36;color:#fff;font-size:12.5px;padding:8px 15px;border-radius:8px;
+    opacity:0;pointer-events:none;transition:all .3s;z-index:30}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+  .dots{display:flex;gap:5px;align-items:center}
+  .btn.auto{display:flex;align-items:center;gap:.45em}
+  .btn.auto svg{width:1em;height:1em;flex:none}
+  .btn.auto.on{background:var(--violet);color:#fff;border-color:var(--violet);box-shadow:0 6px 16px rgba(109,74,224,.28)}
+  .dots s{width:6px;height:6px;border-radius:50%;background:#D8D9E0;transition:all .3s}
+  .dots s.on{background:var(--violet);transform:scale(1.5)}
+
+  /* 固定画布不降级：移除原 @media(max-width:900px) 的 split 单列堆叠。
+     sheet 永远 1280 宽、split 永远两列，视口变小只通过 fitCanvas 整体 scale，
+     不再让内部布局随视口宽度变化（否则 dia 宽度跳变、fitDia 字号随之翻倍）。 */
+
+  @media (max-aspect-ratio: 1/1){
+    .player{width:100vw;height:100vh;gap:0}
+    .rail,.tools{display:none}
+    .stage{border-radius:0}
+    /* 固定画布不降级：.sheet/.body/.split/.stack/.grid/.drow 保持固定坐标系，由 fitCanvas 整体等比缩放 */
+    /* 字号不放大：固定坐标系下文字随整体 scale 缩放，保持设计比例 */
+    /* 窄屏：字幕栏纵向，字幕在上、按钮在下，均在 stage 之外不遮挡课件 */
+    .subbar{flex-direction:column;gap:8px;padding:8px 10px}
+    .bar{width:100%;justify-content:space-between;gap:6px}
+    .bar .btn{flex:1;padding:8px 6px;font-size:13px}
+    .caption{width:100%;font-size:13.5px;line-height:1.45;max-height:74px;padding:8px 12px}
+  }
+  @media (prefers-reduced-motion: reduce){
+    .enter,[data-s],.tok,.callout,.farrow{transition:none!important;animation:none!important}
+    .enter,[data-s]{opacity:1;transform:none}
+    .mk-draw,.mk-hl{animation:none!important}
+    .mk-draw{stroke-dashoffset:0!important}
+  }
+  /* ===== 扩充组件库（受控工具箱，单位跟随 cqh/cqw 自适应） ===== */
+  /* 卡片视觉变体 */
+  .card h3{margin:0 0 5.04px;font-size:15.36px;font-weight:800}
+  .card p{margin:0;font-size:13.06px;color:#5F626B}
+  .card.dark{background:var(--grad-dark);color:#fff;border:none}
+  .card.dark p{color:#C7C9D2}
+  .card.grad{background:var(--grad-violet);color:#fff;border:none}
+  .card.grad p{color:#E7E2FC}
+  .card.topbar{border-top:3px solid var(--violet)}
+  .card.leftbar{border-left:3px solid var(--violet)}
+  .card.hoverlift{transition:transform .25s,box-shadow .25s}
+  .card.hoverlift:hover{transform:translateY(-4px);box-shadow:var(--sh-lg)}
+  .metric{display:flex;flex-direction:column;justify-content:center}
+  .metric .big{font-family:var(--en);font-size:43.52px;font-weight:800;line-height:1;
+    background:var(--grad-violet);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .metric .lab-m{font-size:12.8px;color:var(--muted);margin-top:4.32px}
+
+  /* 进度条 / 步骤指示器 */
+  .progress{height:6.48px;border-radius:999px;background:#ECECF1;overflow:hidden}
+  .progress .fill{height:100%;border-radius:999px;background:var(--grad-violet)}
+  .progress .fill.blue{background:var(--grad-blue)}
+  .progress .fill.warm{background:var(--grad-warm)}
+  .stepper{display:flex;align-items:center}
+  .stepper .st{display:flex;align-items:center;gap:7.68px;font-size:12.8px;color:var(--muted)}
+  .stepper .st .sd{width:28.16px;height:28.16px;border-radius:50%;background:#ECECF1;color:#9A9CA4;
+    display:flex;align-items:center;justify-content:center;font-weight:800;font-family:var(--en)}
+  .stepper .st.done .sd{background:var(--violet);color:#fff}
+  .stepper .st.cur .sd{background:#fff;border:2px solid var(--violet);color:var(--violet)}
+  .stepper .ln{flex:1;height:2px;background:#E2E3E9;margin:0 10.24px;min-width:19.2px}
+  .stepper .ln.done{background:var(--violet)}
+
+  /* 标签页 / 折叠面板 */
+  .tabs{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .tabs .tab-head{display:flex;background:#F7F7F4;border-bottom:1px solid var(--line)}
+  .tabs .tabbt{padding:7.92px 17.92px;font-size:13.44px;font-weight:700;color:#7A7D85;cursor:pointer;border:none;
+    background:transparent;font-family:var(--serif);border-bottom:2px solid transparent}
+  .tabs .tabbt.on{color:var(--violet);border-bottom-color:var(--violet);background:#fff}
+  .tabs .tab-body{padding:11.52px 17.92px;font-size:13.44px;color:#4A4D55}
+  .accordion{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .accordion .acc{border-bottom:1px solid var(--line)}
+  .accordion .acc:last-child{border-bottom:none}
+  .accordion .acc-head{display:flex;justify-content:space-between;align-items:center;padding:9.36px 17.92px;
+    font-size:13.82px;font-weight:700;cursor:pointer;background:#fff}
+  .accordion .acc-head .ar{font-family:var(--en);color:var(--violet);transition:transform .25s}
+  .accordion .acc.open .ar{transform:rotate(45deg)}
+  .accordion .acc-body{padding:0 17.92px;max-height:0;overflow:hidden;transition:all .3s;font-size:13.06px;color:#5F626B}
+  .accordion .acc.open .acc-body{max-height:172.8px;padding:0 17.92px 10.8px}
+
+  /* 气泡 / 排版元素 */
+  .bubble{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;
+    padding:10.08px 16.64px;font-size:13.44px;box-shadow:var(--sh-sm);max-width:332.8px}
+  .bubble::after{content:"";position:absolute;left:30.72px;top:-5.04px;width:12px;height:12px;background:#fff;
+    border-left:1px solid var(--line);border-top:1px solid var(--line);transform:rotate(45deg)}
+  .bubble.v{background:var(--violet-soft);border-color:#D5CCF7}
+  .blockquote{border-left:3px solid var(--violet);background:#F7F7F4;padding:10.08px 19.2px;
+    border-radius:0 12px 12px 0;font-size:14.08px;font-style:italic;color:#3A3D46}
+  .hlmark{background:linear-gradient(transparent 60%,#FBE0A8 60%);padding:0 3px;font-weight:700}
+  .keycap{display:inline-block;padding:1.44px 7.68px;border:1px solid #D2D4DB;border-bottom-width:3px;
+    border-radius:7px;background:#fff;font-family:var(--en);font-size:12.8px;font-weight:700}
+  .badge-num{position:relative;display:inline-flex}
+  .badge-num .bn{position:absolute;top:-4.32px;right:-10.24px;min-width:17.92px;height:17.92px;padding:0 4.48px;
+    border-radius:999px;background:var(--red);color:#fff;font-family:var(--en);font-size:10.88px;
+    font-weight:800;display:flex;align-items:center;justify-content:center}
+  .statusdot{display:inline-flex;align-items:center;gap:6.4px;font-size:12.8px}
+  .statusdot .sdot{width:10.24px;height:10.24px;border-radius:50%}
+  .tagclose{display:inline-flex;align-items:center;gap:6.4px;padding:2.52px 6.4px 2.52px 11.52px;border-radius:999px;
+    background:var(--violet-soft);color:var(--violet);font-size:12.42px;font-weight:700}
+  .tagclose .x{width:15.36px;height:15.36px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    background:rgba(109,74,224,.2);font-family:var(--en);font-size:11.52px;line-height:1;cursor:pointer}
+  /* dia 兜底容器：有 dia 但模型未显式放 .dia-slot 时自动插入，保证不静默丢失 */
+  .dia-auto{height:auto;margin-bottom:11.52px}
+  /* 对比表 / 双栏对比 */
+  .ctable{width:100%;border-collapse:collapse;font-size:13.06px;border:1px solid var(--line);border-radius:12px;
+    overflow:hidden;table-layout:fixed}
+  .ctable th{background:#F7F7F4;text-align:left;padding:8.64px 15.36px;font-weight:800;font-size:12.8px;border-bottom:1px solid var(--line)}
+  .ctable td{padding:8.64px 15.36px;border-bottom:1px solid var(--line);vertical-align:top}
+  .ctable tr:last-child td{border-bottom:none}
+  .compare{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .compare .col{padding:12.96px 19.2px}
+  .compare .col:first-child{border-right:1px solid var(--line);background:var(--blue-soft)}
+  .compare .col:last-child{background:var(--violet-soft)}
+  .compare h4{margin:0 0 7.2px;font-size:14.72px;font-weight:800}
+  .compare ul{margin:0;padding-left:17.92px;font-size:13.06px;line-height:1.9}
+
+  /* 时间轴：横向 + 纵向 */
+  .timeline{display:flex;position:relative;padding:17.28px 6.4px 3.6px}
+  .timeline::before{content:"";position:absolute;left:15.36px;right:15.36px;top:25.92px;height:2px;background:var(--line)}
+  .tl-item{flex:1;position:relative;text-align:center;padding:0 7.68px}
+  .tl-item .dot{width:14.08px;height:14.08px;border-radius:50%;margin:14.4px auto 6.48px;background:#fff;
+    border:3px solid var(--violet);position:relative;z-index:2}
+  .tl-item .when{font-family:var(--en);font-weight:700;font-size:13.82px;color:var(--violet)}
+  .tl-item .what{font-size:12.42px;color:#5F626B;margin-top:2.88px}
+  .vline{position:relative;padding-left:28.16px}
+  .vline::before{content:"";position:absolute;left:6.4px;top:3.6px;bottom:3.6px;width:2px;background:var(--line)}
+  .vline .vi{position:relative;margin-bottom:12.96px}
+  .vline .vi:last-child{margin-bottom:0}
+  .vline .vi::before{content:"";position:absolute;left:-26.88px;top:2.88px;width:11.52px;height:11.52px;
+    border-radius:50%;background:#fff;border:3px solid var(--orange)}
+  .vline .vi h4{margin:0;font-size:14.08px;font-weight:800}
+  .vline .vi p{margin:2.16px 0 0;font-size:12.8px;color:#5F626B}
+
+  /* 成分树 */
+  .tree{font-family:var(--en);font-size:14.08px;overflow-x:auto}
+  .tree-node{display:flex;flex-direction:column;align-items:center}
+  .tree-node .tn-label{padding:3.6px 14.08px;border-radius:9px;background:var(--violet-soft);color:var(--violet);
+    font-weight:700;border:1px solid #D5CCF7}
+  .tree-node.root .tn-label{background:var(--violet);color:#fff}
+  .tree-children{display:flex;gap:25.6px;position:relative;padding-top:12.96px;margin-top:1.44px}
+  .tree-children::before{content:"";position:absolute;top:0;left:25%;right:25%;height:2px;background:var(--line)}
+  .tree-children .tree-node{position:relative;padding-top:1.44px}
+  .tree-children .tree-node::before{content:"";position:absolute;top:0;left:50%;width:2px;height:11.52px;background:var(--line)}
+
+  /* 解题流程 */
+  .steps{display:flex;counter-reset:step;flex-wrap:wrap}
+  .steps .step{flex:1;min-width:153.6px;position:relative;padding:0 17.92px 0 51.2px}
+  .steps .step::before{counter-increment:step;content:counter(step);position:absolute;left:0;top:0;
+    width:35.84px;height:35.84px;border-radius:50%;background:var(--violet);color:#fff;font-weight:800;
+    display:flex;align-items:center;justify-content:center;font-family:var(--en)}
+  .steps .step::after{content:"";position:absolute;right:-10.24px;top:17.92px;width:20.48px;height:2px;background:var(--line)}
+  .steps .step:last-child::after{display:none}
+  .steps .step h4{margin:3.6px 0 2.16px;font-size:13.82px;font-weight:800}
+  .steps .step p{margin:0;font-size:12.42px;color:#5F626B}
+
+  /* 规则算式 / 定义 / 通知 / 纯文字 */
+  .formula{background:#262833;border-radius:12px;padding:15.84px;text-align:center;color:#fff}
+  .formula .eq{font-family:var(--en);font-size:24.32px;font-weight:700;letter-spacing:.02em}
+  .formula .eq .hl{color:#B7A8F5}
+  .formula .note{color:#A6A8B0;font-size:12.42px;margin-top:5.76px}
+  .define{border-left:3px solid var(--violet);background:#F7F7F4;padding:9.36px 17.92px;border-radius:0 10px 10px 0}
+  .define b{font-size:14.34px}
+  .define .term{font-family:var(--en);color:var(--violet)}
+  .define p{margin:3.6px 0 0;font-size:13.06px;color:#5F626B}
+  .notice{display:flex;gap:11.52px;padding:8.64px 16.64px;border-radius:11px;font-size:13.06px;border:1px solid}
+  .notice .ni{flex:none;width:19.2px;height:19.2px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-family:var(--en);font-size:12.8px}
+  .notice.info{background:var(--blue-soft);border-color:#CADAF7;color:#1848A8}
+  .notice.success{background:var(--green-soft);border-color:#C7E1CE;color:var(--green)}
+  .notice.warn{background:var(--orange-soft);border-color:#F2DDBD;color:var(--orange)}
+  .notice.danger{background:var(--red-soft);border-color:#F2C7BF;color:var(--red)}
+  .prose{font-size:14.08px;line-height:1.9;color:#33353D;max-width:768px}
+  .prose h3{font-size:16.64px;margin:10.08px 0 4.32px}
+  .prose p{margin:0 0 6.48px}
+
+  /* 时态矩阵 / 词形变化 */
+  .matrix-wrap{overflow-x:auto}
+  /* 列数由 --mc 声明（含行标签列的总列数），默认 4；模型按实际数据列在内联 style 里覆盖，
+     从根本上避免“CSS 写死 4 列、内容却是 3 列”导致的错位 */
+  .matrix{--mc:4;display:grid;grid-template-columns:115.2px repeat(calc(var(--mc) - 1),1fr);
+    border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:12.42px;min-width:512px}
+  .matrix .mcell{padding:7.2px 12.8px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);
+    font-family:var(--en);color:#4A4D55;min-width:0}
+  .matrix .mhead{background:var(--violet);color:#fff;font-family:var(--serif);font-weight:800;
+    display:flex;align-items:center;justify-content:center;text-align:center}
+  .matrix .mrowh{background:#F7F7F4;font-family:var(--serif);font-weight:800;color:#3A3D46;display:flex;align-items:center}
+  .conj-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14.08px}
+  .conj-grid .vform{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10.8px;text-align:center}
+  .conj-grid .vform .vf-lab{font-size:11.52px;color:var(--muted);letter-spacing:.08em}
+  .conj-grid .vform .vf-word{font-family:var(--en);font-size:21.76px;font-weight:800;margin-top:4.32px;color:var(--violet)}
+  .conj-grid .vform.mid{background:var(--violet-soft);border-color:#D5CCF7}
+  /* 图形图表：条形 / 环形 / 阶梯 */
+  .bars{display:flex;align-items:flex-end;justify-content:space-around;height:158.4px;gap:12.8px;padding:0 10.24px}
+  .barcol{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4.32px}
+  .barcol .bar-fill{position:static;width:100%;max-width:51.2px;border-radius:8px 8px 0 0;
+    background:var(--grad-violet);min-height:3.6px}
+  .barcol .bar-fill.alt{background:var(--grad-blue)}
+  .barcol .blab{font-family:var(--en);font-size:11.52px;color:#7A7D85}
+  .donut{width:153.6px;height:153.6px;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative}
+  .donut .hole{position:absolute;inset:28.16px;background:#fff;border-radius:50%;display:flex;
+    align-items:center;justify-content:center;flex-direction:column}
+  .donut .hole b{font-family:var(--en);font-size:23.04px}
+  .donut .hole span{font-size:10.88px;color:var(--muted)}
+  .ladder{display:flex;align-items:flex-end;gap:7.68px;height:144px;padding:0 10.24px}
+  .ladder .step-l{flex:1;background:var(--grad-blue);border-radius:8px 8px 0 0;display:flex;
+    align-items:flex-start;justify-content:center;padding-top:4.32px;color:#fff;font-family:var(--en);
+    font-size:11.52px;font-weight:700}
+
+  /* 关系图：韦恩 / 节点 / 思维导图 */
+  .venn{position:relative;height:144px;width:256px;max-width:100%;margin:0 auto}
+  .venn .vc{position:absolute;top:0;width:153.6px;height:153.6px;border-radius:50%;mix-blend-mode:multiply}
+  .venn .vc.a{left:0;background:rgba(47,111,224,.5)}
+  .venn .vc.b{right:0;background:rgba(217,129,0,.5)}
+  .venn .vlab{position:absolute;font-family:var(--en);font-weight:800;font-size:12.8px}
+  .nodeflow{display:flex;align-items:center;justify-content:center;flex-wrap:wrap}
+  .nodeflow .nd{padding:6.48px 17.92px;border-radius:10px;background:var(--violet-soft);color:var(--violet);
+    font-family:var(--en);font-weight:700;font-size:13.44px;border:1px solid #D5CCF7}
+  .nodeflow .nd.main{background:var(--violet);color:#fff}
+  .nodeflow .arr{padding:0 11.52px;color:#B4B6BE;font-family:var(--en);font-size:17.92px}
+  .mind{display:flex;align-items:center;justify-content:center}
+  .mind .mcenter{padding:10.08px 21.76px;border-radius:12px;background:var(--grad-violet);color:#fff;
+    font-weight:800;font-size:14.72px;box-shadow:var(--sh-md)}
+  .mind .mbranches{display:flex;flex-direction:column;gap:5.76px;margin-left:23.04px}
+  .mind .mbr{display:flex;align-items:center;gap:10.24px;font-size:12.8px}
+  .mind .mbr .mnode{padding:5.04px 14.08px;border-radius:9px;background:#fff;border:1px solid var(--line);box-shadow:var(--sh-sm)}
+
+  /* 词卡形态变体（.tok 角色类已提供 --rc） */
+  .ot-outline{background:transparent!important;border:1.5px solid var(--rc);color:var(--rc)}
+  .ot-solid{background:var(--rc)!important;color:#fff;border-color:var(--rc)}
+  .ot-underline{background:transparent!important;border:none;border-bottom:2.5px solid var(--rc);
+    border-radius:0;box-shadow:none;color:var(--rc)}
+  .ot-mark{background:color-mix(in srgb,var(--rc) 20%,transparent)!important;border:none;
+    border-radius:.3em;box-shadow:none;color:var(--rc)}
+  .ot-pill{border-radius:999px}
+  .ot-square{border-radius:0}
+  .tok .pos{position:absolute;left:50%;top:calc(100% + .45em);transform:translateX(-50%);
+    font-family:var(--en);font-size:7.68px;color:var(--rc);letter-spacing:.05em;opacity:0;transition:opacity .3s}
+  .tok.showpos .pos{opacity:1}
+
+  /* 结构标注：连线 / 括号 / 箭头 / 多层下划线 */
+  .link{fill:none;stroke-width:2.2;stroke-linecap:round;stroke-dasharray:var(--len,300);
+    stroke-dashoffset:var(--len,300);transition:stroke-dashoffset .75s cubic-bezier(.4,0,.2,1)}
+  .link.draw{stroke-dashoffset:0}
+  .brace{transform:scaleX(0);transform-origin:left center;transition:transform .65s cubic-bezier(.22,.7,.3,1)}
+  .brace.draw{transform:scaleX(1)}
+  .arrowhead{opacity:0;transition:opacity .3s .5s}
+  .arrowhead.draw{opacity:1}
+  .lvline{position:absolute;height:2.5px;border-radius:2px;transform:scaleX(0);transform-origin:left;
+    transition:transform .55s cubic-bezier(.22,.7,.3,1)}
+  .lvline.draw{transform:scaleX(1)}
+  /* ===== 扩充动画（keyframes） ===== */
+  @keyframes an-drop{0%{transform:translateY(-46px);opacity:0}60%{transform:translateY(7px);opacity:1}
+    78%{transform:translateY(-3px)}100%{transform:translateY(0)}}
+  @keyframes an-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}
+    40%{transform:translateX(7px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
+  @keyframes an-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+  @keyframes an-wobble{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
+  @keyframes an-bounce{0%,100%{transform:translateY(0)}40%{transform:translateY(-14px)}60%{transform:translateY(2px)}}
+  @keyframes an-blur{0%{filter:blur(10px);opacity:0}100%{filter:blur(0);opacity:1}}
+  @keyframes an-rotate{0%{transform:rotate(-200deg) scale(.4);opacity:0}100%{transform:rotate(0) scale(1);opacity:1}}
+  @keyframes an-burst{0%{transform:scale(.3);opacity:0}70%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+  @keyframes an-wave{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+  @keyframes an-flip{0%{transform:perspective(600px) rotateY(90deg);opacity:0}100%{transform:rotateY(0);opacity:1}}
+  .an-drop{animation:an-drop .7s cubic-bezier(.22,.7,.3,1)}
+  .an-shake{animation:an-shake .55s}
+  .an-wobble{animation:an-wobble .7s}
+  .an-bounce{animation:an-bounce .7s}
+  .an-blur{animation:an-blur .6s ease}
+  .an-rotate{animation:an-rotate .7s cubic-bezier(.22,.7,.3,1)}
+  .an-burst{animation:an-burst .65s cubic-bezier(.22,.7,.3,1)}
+  .an-flip{animation:an-flip .65s}
+  .an-breathe{animation:an-breathe 1.8s ease-in-out infinite}
+  .an-wave .tok{animation:an-wave 1.1s ease-in-out}
+  .an-wave .tok:nth-child(1){animation-delay:0s}.an-wave .tok:nth-child(2){animation-delay:.12s}
+  .an-wave .tok:nth-child(3){animation-delay:.24s}.an-wave .tok:nth-child(4){animation-delay:.36s}
+  .an-wave .tok:nth-child(5){animation-delay:.48s}.an-wave .tok:nth-child(6){animation-delay:.6s}
+  .st-fold{transform:scale(.6) translateY(16px);opacity:0}
+  /* ===== 新组件手机适配（置于所有基础规则之后，保证层叠覆盖；窄屏 cqw 变小，需放大） ===== */
+  /* 固定画布不降级：所有组件字号在 1280×720 固定坐标系中保持设计值，随整体 scale 缩放，不再做窄屏放大 */
+</style>
+</head>
+<body>
+<div class="player" id="player">
+ <div class="stagewrap">
+  <div class="rail" id="rail"></div>
+  <div class="stage" id="stage">
+    <div class="pagebar" id="pagebar">01 / 15</div>
+    <div class="sheet" id="sheet"></div>
+    <div class="dots" id="dots" style="position:absolute;left:30.72px;bottom:23.04px"></div>
+    <div class="scrim" id="scrim"></div>
+    <div class="drawer" id="drawer"><div class="dhead">课程目录</div><div class="dlist" id="dlist"></div></div>
+    <div class="toast" id="toast"></div>
+  </div>
+  <div class="tools">
+    <div class="tbtn" id="tToc" title="目录"><svg viewBox="0 0 24 24" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
+    <div class="tbtn" id="tFont" title="展开本页"><svg viewBox="0 0 24 24" stroke-linecap="round"><path d="M5 19l6-14 6 14M7.5 14h7"/></svg></div>
+    <div class="tbtn" id="tAsk" title="提问"><svg viewBox="0 0 24 24" stroke-linecap="round"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zM9.5 9.4a2.6 2.6 0 115 0c0 1.6-2.5 1.9-2.5 3.3M12 17h.01"/></svg></div>
+    <div class="tbtn" id="tFull" title="全屏"><svg viewBox="0 0 24 24" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></div>
+  </div>
+ </div>
+ <div class="subbar">
+  <div class="caption" id="caption"></div>
+  <div class="bar">
+    <button class="btn auto" id="auto"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M8 5.5v13l11-6.5z"/></svg><span>播放讲解</span></button>
+    <button class="btn" id="prev">上一页</button>
+    <button class="btn" id="replay">重播本页</button>
+    <button class="btn main" id="next">下一页</button>
+  </div>
+ </div>
+</div>
+
+<script>
+/* ===== 句图渲染 ===== */
+/* dia: { cap, rows:[{top, ground, toks:[{t,r,s,lab,d,down,id}] }], extras } */
+function renderDia(d){
+  let h = `<div class="dia"><div class="cap">${d.cap||''}</div>`;
+  h += d.raw || '';
+  const rows = d.rows||[];
+  // 自然流：每个 drow 按顺序纵向堆叠，不再绝对定位，从根本上杜绝多行重叠
+  rows.forEach((row)=>{
+    h += `<div class="drow" ${row.left?`style="padding-left:${row.left}"`:''}>`;
+    if(row.top){ h += `<span class="dtop">${row.top}</span>`; }
+    row.toks.forEach((tk,ti)=>{
+      const n=row.toks.length;
+      // 动效：模型可用 tk.anim 指定；否则按位置自动分配（两侧滑入、中间 pop，有“汇聚成句”感）
+      let mv=tk.anim;
+      if(!mv){
+        if(ti===0) mv='mv-left';
+        else if(ti===n-1) mv='mv-right';
+        else if(n>=4 && ti===Math.floor(n/2)) mv='mv-pop';
+        else mv=ti%2?'mv-up':'mv-pop';
+      }
+      const forms = (tk.ot||'').split(/\s+/).filter(Boolean).map(x=>'ot-'+x).join(' ');
+      const cls = [tk.r||'plain', tk.hl?'hl':'', forms, tk.pos?'showpos':'', mv].join(' ').trim();
+      const attrs = [
+        tk.s!=null?`data-s="${tk.s}"`:'',
+        tk.id?`id="${tk.id}"`:'',
+        tk.labat!=null?`data-labat="${tk.labat}"`:'',
+        tk.down!=null?`data-down="${tk.down}"`:'',
+        tk.strike!=null?`data-strike="${tk.strike}"`:'',
+        tk.off!=null?`data-off="${tk.off}"`:'',
+        tk.swap!=null?`data-swap="${tk.swap.at}"`+` data-swapto="${tk.swap.to}"`:''
+      ].filter(Boolean).join(' ');
+      const alt = tk.swap ? `<span class="alt">${tk.swap.to}</span>` : '';
+      h += `<div class="tok ${cls}" ${attrs} style="${tk.st?`font-size:${tk.st};`:''}${tk.style||''}">${tk.t}${alt}`;
+      if(tk.pos) h += `<span class="pos">${tk.pos}</span>`;
+      if(tk.lab) h += `<span class="lab${tk.labside==='r'?' lab-r':(tk.labside==='l'?' lab-l':'')}">${tk.lab}</span>`;
+      h += `</div>`;
+    });
+    if(row.ground!==false){
+      h += `<div class="ground" style="${row.gl?`left:${row.gl};`:''}${row.gr?`right:${row.gr};`:''}"></div>`;
+    }
+    h += `</div>`;
+  });
+  h += d.extras || '';
+  h += `</div>`;
+  return h;
+}
+
+const pad = n => String(n).padStart(2,'0');
+</script>
+<script>
+/* ===== 数据：15 页 ===== */
+const AUDIO = {"full": "audio/english-relative-clause/full.mp3", "cuts": [0.0, 22.44, 46.344, 60.0, 72.672, 93.336, 108.576, 123.408, 137.688, 151.152, 162.984, 176.232, 188.256, 208.56, 220.44, 236.496, 250.536, 265.368, 282.048, 296.544, 306.408, 319.872, 336.984, 351.288, 365.736, 379.368, 396.048, 414.096, 436.8, 452.28, 469.752, 483.384, 495.048, 515.328, 535.776, 548.856], "steps": [{"key": "p01_1", "pi": 0, "si": 1, "text": "好，我们来看定语从句里关系代词怎么选。很多同学一上来就凭感觉，其实第一步很简单：先找先行词，看这句话到底在说谁。你看例句里 The girl who won the prize is my sister，这个 girl 就是先行词，它指人，这是我们判断的第一条线索。", "words": [{"w": "好，", "s": 0.0, "e": 0.235}, {"w": "我", "s": 0.265, "e": 0.375}, {"w": "们", "s": 0.375, "e": 0.465}, {"w": "来", "s": 0.465, "e": 0.595}, {"w": "看", "s": 0.595, "e": 0.875}, {"w": "定", "s": 0.875, "e": 1.215}, {"w": "语", "s": 1.215, "e": 1.285}, {"w": "从", "s": 1.285, "e": 1.475}, {"w": "句", "s": 1.475, "e": 1.665}, {"w": "里", "s": 1.665, "e": 1.915}, {"w": "关", "s": 1.975, "e": 2.245}, {"w": "系", "s": 2.245, "e": 2.465}, {"w": "代", "s": 2.465, "e": 2.685}, {"w": "词", "s": 2.685, "e": 2.975}, {"w": "怎", "s": 2.975, "e": 3.085}, {"w": "么", "s": 3.085, "e": 3.165}, {"w": "选。", "s": 3.165, "e": 3.465}, {"w": "很", "s": 3.9450417, "e": 4.1250415}, {"w": "多", "s": 4.1250415, "e": 4.2450414}, {"w": "同", "s": 4.2450414, "e": 4.3850417}, {"w": "学", "s": 4.3850417, "e": 4.5450416}, {"w": "一", "s": 4.5450416, "e": 4.6450415}, {"w": "上", "s": 4.6450415, "e": 4.9150414}, {"w": "来", "s": 4.9150414, "e": 5.0050416}, {"w": "就", "s": 5.0050416, "e": 5.1050415}, {"w": "凭", "s": 5.1050415, "e": 5.2950416}, {"w": "感", "s": 5.2950416, "e": 5.535042}, {"w": "觉，", "s": 5.535042, "e": 5.8150415}, {"w": "其", "s": 6.145083, "e": 6.315083}, {"w": "实", "s": 6.315083, "e": 6.485083}, {"w": "第", "s": 6.485083, "e": 6.6150827}, {"w": "一", "s": 6.6150827, "e": 6.775083}, {"w": "步", "s": 6.775083, "e": 6.965083}, {"w": "很", "s": 6.965083, "e": 7.275083}, {"w": "简", "s": 7.275083, "e": 7.475083}, {"w": "单：", "s": 7.475083, "e": 7.505083}, {"w": "先", "s": 8.005083, "e": 8.335083}, {"w": "找", "s": 8.335083, "e": 8.595083}, {"w": "先", "s": 8.595083, "e": 8.935083}, {"w": "行", "s": 8.935083, "e": 9.175083}, {"w": "词，", "s": 9.175083, "e": 9.535083}, {"w": "看", "s": 9.845083, "e": 9.995083}, {"w": "这", "s": 9.995083, "e": 10.145082}, {"w": "句", "s": 10.145082, "e": 10.245083}, {"w": "话", "s": 10.245083, "e": 10.505083}, {"w": "到", "s": 10.505083, "e": 10.755083}, {"w": "底", "s": 10.755083, "e": 10.855083}, {"w": "在", "s": 10.855083, "e": 10.915083}, {"w": "说", "s": 10.915083, "e": 10.975082}, {"w": "谁。", "s": 10.975082, "e": 11.035083}, {"w": "你", "s": 11.995125, "e": 12.105125}, {"w": "看", "s": 12.105125, "e": 12.275125}, {"w": "例", "s": 12.275125, "e": 12.435125}, {"w": "句", "s": 12.435125, "e": 12.605125}, {"w": "里", "s": 12.605125, "e": 12.835125}, {"w": "The", "s": 13.195125, "e": 13.365125}, {"w": "girl", "s": 13.405125, "e": 13.795125}, {"w": "who", "s": 13.795125, "e": 14.085125}, {"w": "won", "s": 14.085125, "e": 14.385125}, {"w": "the", "s": 14.385125, "e": 14.465125}, {"w": "prize", "s": 14.465125, "e": 15.135124}, {"w": "is", "s": 15.255125, "e": 15.485125}, {"w": "my", "s": 15.485125, "e": 15.695126}, {"w": "sister，", "s": 15.695126, "e": 16.275126}, {"w": "这", "s": 16.705124, "e": 16.885124}, {"w": "个", "s": 16.885124, "e": 16.975124}, {"w": "girl", "s": 17.085125, "e": 17.525126}, {"w": "就", "s": 17.595125, "e": 17.775126}, {"w": "是", "s": 17.775126, "e": 17.965126}, {"w": "先", "s": 17.965126, "e": 18.225124}, {"w": "行", "s": 18.225124, "e": 18.425125}, {"w": "词，", "s": 18.425125, "e": 18.795124}, {"w": "它", "s": 19.140167, "e": 19.215168}, {"w": "指", "s": 19.355167, "e": 19.415167}, {"w": "人，", "s": 19.415167, "e": 19.685167}, {"w": "这", "s": 20.075167, "e": 20.195168}, {"w": "是", "s": 20.195168, "e": 20.325167}, {"w": "我", "s": 20.325167, "e": 20.415167}, {"w": "们", "s": 20.415167, "e": 20.525167}, {"w": "判", "s": 20.525167, "e": 20.735167}, {"w": "断", "s": 20.735167, "e": 20.935167}, {"w": "的", "s": 20.935167, "e": 21.095167}, {"w": "第", "s": 21.125168, "e": 21.365168}, {"w": "一", "s": 21.365168, "e": 21.435167}, {"w": "条", "s": 21.435167, "e": 21.575167}, {"w": "线", "s": 21.575167, "e": 21.635166}, {"w": "索。", "s": 21.635166, "e": 21.695168}]}, {"key": "p01_2", "pi": 0, "si": 2, "text": "先行词指人，大方向就定下来了。接着进从句看成分：won the prize 前面缺一个主语，所以指人的 who 能用，that 也能用。可 which 只指物，搁在这儿就不合适了。所以记住，先看先行词指人还是指物，再进从句看缺什么成分。", "words": [{"w": "先", "s": 22.44, "e": 22.695}, {"w": "行", "s": 22.695, "e": 22.915000000000003}, {"w": "词", "s": 22.915000000000003, "e": 23.135}, {"w": "指", "s": 23.135, "e": 23.355}, {"w": "人，", "s": 23.355, "e": 23.585}, {"w": "大", "s": 23.795, "e": 24.025000000000002}, {"w": "方", "s": 24.025000000000002, "e": 24.245}, {"w": "向", "s": 24.245, "e": 24.485}, {"w": "就", "s": 24.485, "e": 24.595000000000002}, {"w": "定", "s": 24.595000000000002, "e": 24.785}, {"w": "下", "s": 24.785, "e": 24.915000000000003}, {"w": "来", "s": 24.915000000000003, "e": 25.075000000000003}, {"w": "了。", "s": 25.075000000000003, "e": 25.265}, {"w": "接", "s": 25.720041700000003, "e": 25.865041700000003}, {"w": "着", "s": 25.865041700000003, "e": 26.0850417}, {"w": "进", "s": 26.0850417, "e": 26.235041600000002}, {"w": "从", "s": 26.235041600000002, "e": 26.4650416}, {"w": "句", "s": 26.4650416, "e": 26.735041600000002}, {"w": "看", "s": 26.8050417, "e": 27.0050415}, {"w": "成", "s": 27.0050415, "e": 27.2750415}, {"w": "分：", "s": 27.2750415, "e": 27.3050417}, {"w": "won", "s": 28.1250414, "e": 28.565042000000002}, {"w": "the", "s": 28.565042000000002, "e": 28.6550416}, {"w": "prize", "s": 28.6550416, "e": 29.4150414}, {"w": "前", "s": 29.6650414, "e": 29.935042000000003}, {"w": "面", "s": 29.935042000000003, "e": 30.235041600000002}, {"w": "缺", "s": 30.235041600000002, "e": 30.565042000000002}, {"w": "一", "s": 30.565042000000002, "e": 30.675042}, {"w": "个", "s": 30.675042, "e": 30.775041}, {"w": "主", "s": 30.775041, "e": 31.115041}, {"w": "语，", "s": 31.115041, "e": 31.275041}, {"w": "所", "s": 31.745084000000002, "e": 31.965084500000003}, {"w": "以", "s": 31.965084500000003, "e": 32.245084000000006}, {"w": "指", "s": 32.455084, "e": 32.765084}, {"w": "人", "s": 32.765084, "e": 33.025084}, {"w": "的", "s": 33.025084, "e": 33.265084}, {"w": "who", "s": 33.465084000000004, "e": 33.775084}, {"w": "能", "s": 33.845085, "e": 34.035084}, {"w": "用，", "s": 34.035084, "e": 34.295084}, {"w": "that", "s": 34.665084, "e": 35.125084}, {"w": "也", "s": 35.225084, "e": 35.415084}, {"w": "能", "s": 35.415084, "e": 35.595085}, {"w": "用。", "s": 35.595085, "e": 35.825084000000004}, {"w": "可", "s": 36.490125, "e": 36.565125}, {"w": "which", "s": 36.565125, "e": 36.915125}, {"w": "只", "s": 36.955125, "e": 37.185125}, {"w": "指", "s": 37.185125, "e": 37.425126}, {"w": "物，", "s": 37.425126, "e": 37.795125}, {"w": "搁", "s": 38.015125, "e": 38.195125000000004}, {"w": "在", "s": 38.195125000000004, "e": 38.325125}, {"w": "这", "s": 38.325125, "e": 38.445125000000004}, {"w": "儿", "s": 38.445125000000004, "e": 38.525125}, {"w": "就", "s": 38.525125, "e": 38.645126000000005}, {"w": "不", "s": 38.645126000000005, "e": 38.755125}, {"w": "合", "s": 38.755125, "e": 38.895126000000005}, {"w": "适", "s": 38.895126000000005, "e": 39.06512600000001}, {"w": "了。", "s": 39.06512600000001, "e": 39.285125}, {"w": "所", "s": 39.755166, "e": 39.875167000000005}, {"w": "以", "s": 39.875167000000005, "e": 39.975166}, {"w": "记", "s": 39.975166, "e": 40.135166}, {"w": "住，", "s": 40.135166, "e": 40.375167000000005}, {"w": "先", "s": 40.645166, "e": 40.925167}, {"w": "看", "s": 40.925167, "e": 41.165166}, {"w": "先", "s": 41.165166, "e": 41.395166}, {"w": "行", "s": 41.395166, "e": 41.585166}, {"w": "词", "s": 41.585166, "e": 41.935167}, {"w": "指", "s": 41.935167, "e": 42.235166}, {"w": "人", "s": 42.235166, "e": 42.595167000000004}, {"w": "还", "s": 42.595167000000004, "e": 42.775166999999996}, {"w": "是", "s": 42.775166999999996, "e": 42.915166}, {"w": "指", "s": 42.915166, "e": 43.095167000000004}, {"w": "物，", "s": 43.095167000000004, "e": 43.435167}, {"w": "再", "s": 43.715165999999996, "e": 44.035165000000006}, {"w": "进", "s": 44.035165000000006, "e": 44.225166}, {"w": "从", "s": 44.225166, "e": 44.495166}, {"w": "句", "s": 44.495166, "e": 44.795167000000006}, {"w": "看", "s": 44.855167, "e": 45.065166000000005}, {"w": "缺", "s": 45.065166000000005, "e": 45.395166}, {"w": "什", "s": 45.395166, "e": 45.565166000000005}, {"w": "么", "s": 45.565166000000005, "e": 45.665166}, {"w": "成", "s": 45.665166, "e": 45.725166}, {"w": "分。", "s": 45.725166, "e": 45.785165000000006}]}, {"key": "p02_1", "pi": 1, "si": 1, "text": "我们接着看指人的情况。The man who lives next door is a doctor，这里的 the man 是先行词，指人，后面从句里 lives 前面缺一个主语。", "words": [{"w": "我", "s": 46.344, "e": 46.469}, {"w": "们", "s": 46.469, "e": 46.559000000000005}, {"w": "接", "s": 46.559000000000005, "e": 46.729}, {"w": "着", "s": 46.729, "e": 46.809000000000005}, {"w": "看", "s": 46.809000000000005, "e": 47.029}, {"w": "指", "s": 47.029, "e": 47.259}, {"w": "人", "s": 47.259, "e": 47.389}, {"w": "的", "s": 47.389, "e": 47.509}, {"w": "情", "s": 47.509, "e": 47.679}, {"w": "况。", "s": 47.679, "e": 47.919000000000004}, {"w": "The", "s": 48.5890416, "e": 48.6890415}, {"w": "man", "s": 48.6890415, "e": 49.029041400000004}, {"w": "who", "s": 49.029041400000004, "e": 49.2490417}, {"w": "lives", "s": 49.2490417, "e": 49.5690414}, {"w": "next", "s": 49.5690414, "e": 49.9390415}, {"w": "door", "s": 49.9390415, "e": 50.4490415}, {"w": "is", "s": 50.669042000000005, "e": 50.8590414}, {"w": "a", "s": 50.8590414, "e": 50.9090415}, {"w": "doctor，", "s": 50.9090415, "e": 51.6190416}, {"w": "这", "s": 52.099083, "e": 52.289083000000005}, {"w": "里", "s": 52.289083000000005, "e": 52.4090835}, {"w": "的", "s": 52.4090835, "e": 52.709083}, {"w": "the", "s": 52.809083, "e": 52.929083500000004}, {"w": "man", "s": 52.929083500000004, "e": 53.459083}, {"w": "是", "s": 53.499083, "e": 53.779083400000005}, {"w": "先", "s": 53.779083400000005, "e": 54.1090833}, {"w": "行", "s": 54.1090833, "e": 54.349083}, {"w": "词，", "s": 54.349083, "e": 54.749083}, {"w": "指", "s": 54.959084000000004, "e": 55.199083}, {"w": "人，", "s": 55.199083, "e": 55.469083}, {"w": "后", "s": 56.169126, "e": 56.3691255}, {"w": "面", "s": 56.3691255, "e": 56.519125}, {"w": "从", "s": 56.519125, "e": 56.749126000000004}, {"w": "句", "s": 56.749126000000004, "e": 56.949125}, {"w": "里", "s": 56.949125, "e": 57.209126}, {"w": "lives", "s": 57.389125, "e": 58.009125}, {"w": "前", "s": 58.079126, "e": 58.319125}, {"w": "面", "s": 58.319125, "e": 58.609125}, {"w": "缺", "s": 58.679125, "e": 59.009125}, {"w": "一", "s": 59.009125, "e": 59.099125}, {"w": "个", "s": 59.099125, "e": 59.199125}, {"w": "主", "s": 59.199125, "e": 59.509125}, {"w": "语。", "s": 59.509125, "e": 59.779125}]}, {"key": "p02_2", "pi": 1, "si": 2, "text": "指人就落到 who 上，它正好顶住从句的主语位置，lives 才有明确的主语来发出这个动作。当然这里用 that 也讲得通，只是 who 更清楚。", "words": [{"w": "指", "s": 60.0, "e": 60.205}, {"w": "人", "s": 60.205, "e": 60.365}, {"w": "就", "s": 60.365, "e": 60.495}, {"w": "落", "s": 60.495, "e": 60.635}, {"w": "到", "s": 60.635, "e": 60.735}, {"w": "who", "s": 60.735, "e": 61.005}, {"w": "上，", "s": 61.005, "e": 61.245}, {"w": "它", "s": 61.615, "e": 61.775}, {"w": "正", "s": 61.775, "e": 61.995}, {"w": "好", "s": 61.995, "e": 62.245}, {"w": "顶", "s": 62.245, "e": 62.445}, {"w": "住", "s": 62.445, "e": 62.715}, {"w": "从", "s": 62.755, "e": 63.125}, {"w": "句", "s": 63.125, "e": 63.345}, {"w": "的", "s": 63.345, "e": 63.465}, {"w": "主", "s": 63.465, "e": 63.805}, {"w": "语", "s": 63.805, "e": 63.935}, {"w": "位", "s": 63.935, "e": 64.125}, {"w": "置，", "s": 64.125, "e": 64.365}, {"w": "lives", "s": 64.9850416, "e": 65.2350416}, {"w": "才", "s": 65.285042, "e": 65.5150414}, {"w": "有", "s": 65.5150414, "e": 65.6250415}, {"w": "明", "s": 65.6250415, "e": 65.9050417}, {"w": "确", "s": 65.9050417, "e": 66.1250415}, {"w": "的", "s": 66.1250415, "e": 66.2350416}, {"w": "主", "s": 66.2350416, "e": 66.495042}, {"w": "语", "s": 66.495042, "e": 66.6450415}, {"w": "来", "s": 66.6450415, "e": 66.8050413}, {"w": "发", "s": 66.8050413, "e": 67.0650415}, {"w": "出", "s": 67.0650415, "e": 67.2550416}, {"w": "这", "s": 67.2550416, "e": 67.385041}, {"w": "个", "s": 67.385041, "e": 67.4450417}, {"w": "动", "s": 67.4450417, "e": 67.6250415}, {"w": "作。", "s": 67.6250415, "e": 67.8650417}, {"w": "当", "s": 68.435083, "e": 68.5650835}, {"w": "然", "s": 68.5650835, "e": 68.655083}, {"w": "这", "s": 68.655083, "e": 68.835083}, {"w": "里", "s": 68.835083, "e": 68.975083}, {"w": "用", "s": 68.975083, "e": 69.245083}, {"w": "that", "s": 69.245083, "e": 69.695084}, {"w": "也", "s": 69.785083, "e": 69.935083}, {"w": "讲", "s": 69.935083, "e": 70.145083}, {"w": "得", "s": 70.145083, "e": 70.235083}, {"w": "通，", "s": 70.235083, "e": 70.485083}, {"w": "只", "s": 70.735083, "e": 70.875083}, {"w": "是", "s": 70.875083, "e": 71.21508299999999}, {"w": "who", "s": 71.27508399999999, "e": 71.71508299999999}, {"w": "更", "s": 71.77508399999999, "e": 71.96508299999999}, {"w": "清", "s": 71.96508299999999, "e": 72.21508299999999}, {"w": "楚。", "s": 72.21508299999999, "e": 72.27508399999999}]}, {"key": "p02_3", "pi": 1, "si": 3, "text": "那把先行词换成 the book，指物，就该用 which 了。你看 which is on the desk，它同样要在从句里占一个成分，占的是主语位置，所以不能随便拿掉。一句话，人用 who，物用 which，先按先行词定方向。", "words": [{"w": "那", "s": 72.672, "e": 72.89699999999999}, {"w": "把", "s": 72.89699999999999, "e": 73.057}, {"w": "先", "s": 73.057, "e": 73.247}, {"w": "行", "s": 73.247, "e": 73.437}, {"w": "词", "s": 73.437, "e": 73.717}, {"w": "换", "s": 73.717, "e": 73.907}, {"w": "成", "s": 73.907, "e": 74.327}, {"w": "the", "s": 74.417, "e": 74.61699999999999}, {"w": "book，", "s": 74.61699999999999, "e": 75.187}, {"w": "指", "s": 75.387, "e": 75.627}, {"w": "物，", "s": 75.627, "e": 75.997}, {"w": "就", "s": 76.197, "e": 76.36699999999999}, {"w": "该", "s": 76.36699999999999, "e": 76.50699999999999}, {"w": "用", "s": 76.50699999999999, "e": 76.807}, {"w": "which", "s": 76.86699999999999, "e": 77.357}, {"w": "了。", "s": 77.357, "e": 77.527}, {"w": "你", "s": 77.9120417, "e": 77.9870415}, {"w": "看", "s": 77.9870415, "e": 78.227042}, {"w": "which", "s": 78.507042, "e": 78.94704159999999}, {"w": "is", "s": 78.977042, "e": 79.257042}, {"w": "on", "s": 79.2870417, "e": 79.60704199999999}, {"w": "the", "s": 79.60704199999999, "e": 79.707042}, {"w": "desk，", "s": 79.707042, "e": 80.29704199999999}, {"w": "它", "s": 80.64704139999999, "e": 80.7770415}, {"w": "同", "s": 80.7770415, "e": 81.047042}, {"w": "样", "s": 81.047042, "e": 81.207042}, {"w": "要", "s": 81.207042, "e": 81.337042}, {"w": "在", "s": 81.337042, "e": 81.46704199999999}, {"w": "从", "s": 81.46704199999999, "e": 81.727042}, {"w": "句", "s": 81.727042, "e": 81.937041}, {"w": "里", "s": 81.937041, "e": 82.137042}, {"w": "占", "s": 82.177041, "e": 82.40704199999999}, {"w": "一", "s": 82.40704199999999, "e": 82.477042}, {"w": "个", "s": 82.477042, "e": 82.57704199999999}, {"w": "成", "s": 82.57704199999999, "e": 82.727042}, {"w": "分，", "s": 82.727042, "e": 82.787042}, {"w": "占", "s": 83.477083, "e": 83.66708299999999}, {"w": "的", "s": 83.66708299999999, "e": 83.757083}, {"w": "是", "s": 83.757083, "e": 84.017083}, {"w": "主", "s": 84.017083, "e": 84.377083}, {"w": "语", "s": 84.377083, "e": 84.507083}, {"w": "位", "s": 84.507083, "e": 84.687083}, {"w": "置，", "s": 84.687083, "e": 84.91708299999999}, {"w": "所", "s": 85.19708299999999, "e": 85.327083}, {"w": "以", "s": 85.327083, "e": 85.487083}, {"w": "不", "s": 85.487083, "e": 85.727082}, {"w": "能", "s": 85.727082, "e": 85.867083}, {"w": "随", "s": 85.867083, "e": 86.037083}, {"w": "便", "s": 86.037083, "e": 86.177083}, {"w": "拿", "s": 86.177083, "e": 86.367083}, {"w": "掉。", "s": 86.367083, "e": 86.607083}, {"w": "一", "s": 87.247125, "e": 87.32712599999999}, {"w": "句", "s": 87.32712599999999, "e": 87.467125}, {"w": "话，", "s": 87.467125, "e": 87.67712499999999}, {"w": "人", "s": 88.007125, "e": 88.327125}, {"w": "用", "s": 88.587125, "e": 88.807124}, {"w": "who，", "s": 88.807124, "e": 89.167125}, {"w": "物", "s": 89.54712599999999, "e": 89.79712599999999}, {"w": "用", "s": 89.79712599999999, "e": 90.077125}, {"w": "which，", "s": 90.187125, "e": 90.717126}, {"w": "先", "s": 91.06712399999999, "e": 91.267125}, {"w": "按", "s": 91.367126, "e": 91.477126}, {"w": "先", "s": 91.477126, "e": 91.747125}, {"w": "行", "s": 91.747125, "e": 91.977126}, {"w": "词", "s": 91.977126, "e": 92.307124}, {"w": "定", "s": 92.307124, "e": 92.517125}, {"w": "方", "s": 92.517125, "e": 92.697126}, {"w": "向。", "s": 92.697126, "e": 92.757125}]}, {"key": "p03_1", "pi": 2, "si": 1, "text": "这一页我们换个角度：同样指物，关系代词在从句里作主语还是作宾语，结果可不一样。先找先行词，the film 指物，大方向就定在 which 或者 that 上。", "words": [{"w": "这", "s": 93.336, "e": 93.501}, {"w": "一", "s": 93.501, "e": 93.661}, {"w": "页", "s": 93.661, "e": 93.861}, {"w": "我", "s": 93.861, "e": 94.011}, {"w": "们", "s": 94.011, "e": 94.101}, {"w": "换", "s": 94.101, "e": 94.331}, {"w": "个", "s": 94.331, "e": 94.411}, {"w": "角", "s": 94.411, "e": 94.581}, {"w": "度：", "s": 94.581, "e": 94.611}, {"w": "同", "s": 95.17099999999999, "e": 95.451}, {"w": "样", "s": 95.451, "e": 95.641}, {"w": "指", "s": 95.641, "e": 95.841}, {"w": "物，", "s": 95.841, "e": 96.17099999999999}, {"w": "关", "s": 96.5560418, "e": 96.63104179999999}, {"w": "系", "s": 96.63104179999999, "e": 96.7210417}, {"w": "代", "s": 96.7210417, "e": 96.8910418}, {"w": "词", "s": 96.8910418, "e": 97.1810418}, {"w": "在", "s": 97.1810418, "e": 97.3410416}, {"w": "从", "s": 97.3410416, "e": 97.5710416}, {"w": "句", "s": 97.5710416, "e": 97.7310415}, {"w": "里", "s": 97.7310415, "e": 97.9510417}, {"w": "作", "s": 97.9510417, "e": 98.2010417}, {"w": "主", "s": 98.2010417, "e": 98.591042}, {"w": "语", "s": 98.591042, "e": 98.85104199999999}, {"w": "还", "s": 98.891042, "e": 99.081042}, {"w": "是", "s": 99.081042, "e": 99.2010417}, {"w": "作", "s": 99.2010417, "e": 99.3610416}, {"w": "宾", "s": 99.3610416, "e": 99.641042}, {"w": "语，", "s": 99.641042, "e": 99.841042}, {"w": "结", "s": 100.061042, "e": 100.35104199999999}, {"w": "果", "s": 100.35104199999999, "e": 100.5310417}, {"w": "可", "s": 100.5310417, "e": 100.6710415}, {"w": "不", "s": 100.6710415, "e": 100.791042}, {"w": "一", "s": 100.791042, "e": 100.911042}, {"w": "样。", "s": 100.911042, "e": 101.121042}, {"w": "先", "s": 101.711083, "e": 101.91108299999999}, {"w": "找", "s": 101.91108299999999, "e": 102.061083}, {"w": "先", "s": 102.061083, "e": 102.261083}, {"w": "行", "s": 102.261083, "e": 102.41108299999999}, {"w": "词，", "s": 102.41108299999999, "e": 102.751083}, {"w": "the", "s": 103.131083, "e": 103.28108399999999}, {"w": "film", "s": 103.28108399999999, "e": 103.871084}, {"w": "指", "s": 103.981083, "e": 104.171083}, {"w": "物，", "s": 104.171083, "e": 104.541083}, {"w": "大", "s": 104.881083, "e": 105.071083}, {"w": "方", "s": 105.071083, "e": 105.261083}, {"w": "向", "s": 105.261083, "e": 105.491083}, {"w": "就", "s": 105.491083, "e": 105.611084}, {"w": "定", "s": 105.611084, "e": 105.791084}, {"w": "在", "s": 105.791084, "e": 106.111084}, {"w": "which", "s": 106.271083, "e": 107.001083}, {"w": "或", "s": 107.051083, "e": 107.28108399999999}, {"w": "者", "s": 107.28108399999999, "e": 107.591083}, {"w": "that", "s": 107.591083, "e": 107.991083}, {"w": "上。", "s": 108.051083, "e": 108.241083}]}, {"key": "p03_2", "pi": 2, "si": 2, "text": "接着划从句。从 which 开始，一直管到 last night 收住，这里的 saw 就是从从句的谓语。先找谓语，再看它后面接了多大一块，这一步很关键。", "words": [{"w": "接", "s": 108.576, "e": 108.761}, {"w": "着", "s": 108.761, "e": 108.86099999999999}, {"w": "划", "s": 108.86099999999999, "e": 109.011}, {"w": "从", "s": 109.011, "e": 109.181}, {"w": "句。", "s": 109.181, "e": 109.42099999999999}, {"w": "从", "s": 110.0560416, "e": 110.1310417}, {"w": "which", "s": 110.19104159999999, "e": 110.70104149999999}, {"w": "开", "s": 110.70104149999999, "e": 110.8710416}, {"w": "始，", "s": 110.8710416, "e": 111.2110417}, {"w": "一", "s": 111.4110415, "e": 111.6110416}, {"w": "直", "s": 111.6110416, "e": 111.7710417}, {"w": "管", "s": 111.7710417, "e": 111.9710415}, {"w": "到", "s": 111.9710415, "e": 112.3110416}, {"w": "last", "s": 112.35104159999999, "e": 112.8710416}, {"w": "night", "s": 112.8710416, "e": 113.2910416}, {"w": "收", "s": 113.33104159999999, "e": 113.59104199999999}, {"w": "住，", "s": 113.59104199999999, "e": 113.82104199999999}, {"w": "这", "s": 114.28104139999999, "e": 114.4410417}, {"w": "里", "s": 114.4410417, "e": 114.5610416}, {"w": "的", "s": 114.5610416, "e": 114.8110416}, {"w": "saw", "s": 114.9910414, "e": 115.4210413}, {"w": "就", "s": 115.5410416, "e": 115.6710413}, {"w": "是", "s": 116.0410416, "e": 116.641042}, {"w": "从", "s": 116.741042, "e": 117.07104199999999}, {"w": "从", "s": 117.07104199999999, "e": 117.48104199999999}, {"w": "句", "s": 117.48104199999999, "e": 117.721041}, {"w": "的", "s": 117.721041, "e": 117.85104199999999}, {"w": "谓", "s": 117.85104199999999, "e": 118.001042}, {"w": "语。", "s": 118.001042, "e": 118.281042}, {"w": "先", "s": 118.861083, "e": 119.08108299999999}, {"w": "找", "s": 119.08108299999999, "e": 119.251083}, {"w": "谓", "s": 119.251083, "e": 119.451083}, {"w": "语，", "s": 119.451083, "e": 119.701083}, {"w": "再", "s": 119.82108299999999, "e": 120.061083}, {"w": "看", "s": 120.061083, "e": 120.261083}, {"w": "它", "s": 120.261083, "e": 120.361083}, {"w": "后", "s": 120.361083, "e": 120.57108299999999}, {"w": "面", "s": 120.57108299999999, "e": 120.681083}, {"w": "接", "s": 120.681083, "e": 120.901083}, {"w": "了", "s": 120.901083, "e": 121.001083}, {"w": "多", "s": 121.001083, "e": 121.221083}, {"w": "大", "s": 121.221083, "e": 121.44108399999999}, {"w": "一", "s": 121.44108399999999, "e": 121.55108299999999}, {"w": "块，", "s": 121.55108299999999, "e": 121.82108299999999}, {"w": "这", "s": 122.111083, "e": 122.281083}, {"w": "一", "s": 122.281083, "e": 122.38108299999999}, {"w": "步", "s": 122.38108299999999, "e": 122.511083}, {"w": "很", "s": 122.511083, "e": 122.751083}, {"w": "关", "s": 122.751083, "e": 122.94108399999999}, {"w": "键。", "s": 122.94108399999999, "e": 123.201083}]}, {"key": "p03_3", "pi": 2, "si": 3, "text": "好，看缺什么。saw 是个及物动词，后面缺宾语，关系代词占的就是这个宾语位置。位置决定成分，成分决定能不能省——作宾语，它就可以省掉。", "words": [{"w": "好，", "s": 123.408, "e": 123.663}, {"w": "看", "s": 123.763, "e": 123.933}, {"w": "缺", "s": 123.933, "e": 124.143}, {"w": "什", "s": 124.143, "e": 124.283}, {"w": "么。", "s": 124.283, "e": 124.443}, {"w": "saw", "s": 125.1880417, "e": 125.2630417}, {"w": "是", "s": 125.4030417, "e": 125.6330416}, {"w": "个", "s": 125.6330416, "e": 125.7130418}, {"w": "及", "s": 125.7130418, "e": 125.9830418}, {"w": "物", "s": 125.9830418, "e": 126.1430416}, {"w": "动", "s": 126.1430416, "e": 126.2930417}, {"w": "词，", "s": 126.2930417, "e": 126.6530418}, {"w": "后", "s": 126.77304170000001, "e": 127.0930417}, {"w": "面", "s": 127.0930417, "e": 127.2630417}, {"w": "缺", "s": 127.2630417, "e": 127.5030418}, {"w": "宾", "s": 127.5030418, "e": 127.8430414}, {"w": "语，", "s": 127.8430414, "e": 128.1630416}, {"w": "关", "s": 128.613042, "e": 128.7930417}, {"w": "系", "s": 128.7930417, "e": 128.9330416}, {"w": "代", "s": 128.9330416, "e": 129.1230416}, {"w": "词", "s": 129.1230416, "e": 129.403042}, {"w": "占", "s": 129.5030418, "e": 129.7530418}, {"w": "的", "s": 129.7530418, "e": 129.863042}, {"w": "就", "s": 129.863042, "e": 129.9930415}, {"w": "是", "s": 129.9930415, "e": 130.133042}, {"w": "这", "s": 130.133042, "e": 130.3030415}, {"w": "个", "s": 130.3030415, "e": 130.3930416}, {"w": "宾", "s": 130.3930416, "e": 130.7030416}, {"w": "语", "s": 130.7030416, "e": 130.8330417}, {"w": "位", "s": 130.8330417, "e": 131.0230417}, {"w": "置。", "s": 131.0230417, "e": 131.2530418}, {"w": "位", "s": 131.708083, "e": 131.893084}, {"w": "置", "s": 131.893084, "e": 132.143084}, {"w": "决", "s": 132.183084, "e": 132.373083}, {"w": "定", "s": 132.373083, "e": 132.503083}, {"w": "成", "s": 132.503083, "e": 132.783083}, {"w": "分，", "s": 132.783083, "e": 133.043083}, {"w": "成", "s": 133.213083, "e": 133.593083}, {"w": "分", "s": 133.593083, "e": 133.963083}, {"w": "决", "s": 133.963083, "e": 134.193083}, {"w": "定", "s": 134.193083, "e": 134.393083}, {"w": "能", "s": 134.393083, "e": 134.563083}, {"w": "不", "s": 134.563083, "e": 134.633083}, {"w": "能", "s": 134.633083, "e": 134.753083}, {"w": "省", "s": 134.753083, "e": 135.003083}, {"w": "—", "s": 135.003083, "e": 135.033083}, {"w": "—", "s": 135.073083, "e": 135.103084}, {"w": "作", "s": 135.573083, "e": 135.793083}, {"w": "宾", "s": 135.793083, "e": 136.063083}, {"w": "语，", "s": 136.063083, "e": 136.303082}, {"w": "它", "s": 136.373083, "e": 136.563083}, {"w": "就", "s": 136.563083, "e": 136.673083}, {"w": "可", "s": 136.673083, "e": 136.813083}, {"w": "以", "s": 136.813083, "e": 136.843083}, {"w": "省", "s": 136.843083, "e": 136.903083}, {"w": "掉。", "s": 136.903083, "e": 136.963083}]}, {"key": "p03_4", "pi": 2, "si": 4, "text": "那如果关系代词作主语呢？它顶着主语位置，一省掉，从句就没主语了，所以不可省。你把这两条放一起记：作宾语可省，作主语不可省。", "words": [{"w": "那", "s": 137.688, "e": 137.873}, {"w": "如", "s": 137.873, "e": 138.023}, {"w": "果", "s": 138.023, "e": 138.213}, {"w": "关", "s": 138.213, "e": 138.373}, {"w": "系", "s": 138.373, "e": 138.503}, {"w": "代", "s": 138.503, "e": 138.713}, {"w": "词", "s": 138.713, "e": 139.01299999999998}, {"w": "作", "s": 139.01299999999998, "e": 139.143}, {"w": "主", "s": 139.143, "e": 139.45299999999997}, {"w": "语", "s": 139.45299999999997, "e": 139.613}, {"w": "呢？", "s": 139.613, "e": 139.873}, {"w": "它", "s": 140.2480417, "e": 140.32304169999998}, {"w": "顶", "s": 140.35304169999998, "e": 140.5130418}, {"w": "着", "s": 140.5130418, "e": 140.6130417}, {"w": "主", "s": 140.6130417, "e": 140.8730417}, {"w": "语", "s": 140.8730417, "e": 140.9630416}, {"w": "位", "s": 140.9630416, "e": 141.1830416}, {"w": "置，", "s": 141.1830416, "e": 141.3730417}, {"w": "一", "s": 141.6530416, "e": 141.9630416}, {"w": "省", "s": 141.9630416, "e": 142.313042}, {"w": "掉，", "s": 142.313042, "e": 142.6630414}, {"w": "从", "s": 142.6930416, "e": 142.98304159999998}, {"w": "句", "s": 142.98304159999998, "e": 143.1630414}, {"w": "就", "s": 143.1630414, "e": 143.27304199999998}, {"w": "没", "s": 143.27304199999998, "e": 143.473042}, {"w": "主", "s": 143.473042, "e": 143.7030414}, {"w": "语", "s": 143.7030414, "e": 143.8030417}, {"w": "了，", "s": 143.8030417, "e": 144.03304179999998}, {"w": "所", "s": 144.1130417, "e": 144.38304169999998}, {"w": "以", "s": 144.38304169999998, "e": 144.573041}, {"w": "不", "s": 144.64304199999998, "e": 144.853042}, {"w": "可", "s": 144.853042, "e": 145.073041}, {"w": "省。", "s": 145.073041, "e": 145.313042}, {"w": "你", "s": 145.923083, "e": 146.02308299999999}, {"w": "把", "s": 146.02308299999999, "e": 146.133083}, {"w": "这", "s": 146.133083, "e": 146.2930825}, {"w": "两", "s": 146.2930825, "e": 146.443083}, {"w": "条", "s": 146.443083, "e": 146.62308299999998}, {"w": "放", "s": 146.62308299999998, "e": 146.75308299999998}, {"w": "一", "s": 146.75308299999998, "e": 146.893083}, {"w": "起", "s": 146.893083, "e": 147.083082}, {"w": "记：", "s": 147.22308299999997, "e": 147.25308299999998}, {"w": "作", "s": 147.763083, "e": 148.013083}, {"w": "宾", "s": 148.013083, "e": 148.34308299999998}, {"w": "语", "s": 148.34308299999998, "e": 148.453083}, {"w": "可", "s": 148.453083, "e": 148.673083}, {"w": "省，", "s": 148.673083, "e": 148.993082}, {"w": "作", "s": 149.203083, "e": 149.453083}, {"w": "主", "s": 149.453083, "e": 149.87308299999998}, {"w": "语", "s": 149.87308299999998, "e": 150.133083}, {"w": "不", "s": 150.21308399999998, "e": 150.43308299999998}, {"w": "可", "s": 150.43308299999998, "e": 150.643083}, {"w": "省。", "s": 150.643083, "e": 150.923083}]}, {"key": "p04_1", "pi": 3, "si": 1, "text": "再看 that。This is the best film that I have ever seen，film 前面有 best，先行词被最高级限定了，这里就站 that，很自然。", "words": [{"w": "再", "s": 151.152, "e": 151.28699999999998}, {"w": "看", "s": 151.28699999999998, "e": 151.487}, {"w": "that。", "s": 151.487, "e": 151.827}, {"w": "This", "s": 152.3320417, "e": 152.68704169999998}, {"w": "is", "s": 152.68704169999998, "e": 152.8970416}, {"w": "the", "s": 152.8970416, "e": 153.0170417}, {"w": "best", "s": 153.0170417, "e": 153.5170417}, {"w": "film", "s": 153.5170417, "e": 153.99704179999998}, {"w": "that", "s": 154.02704169999998, "e": 154.23704149999998}, {"w": "I", "s": 154.23704149999998, "e": 154.3770419}, {"w": "have", "s": 154.3770419, "e": 154.63704159999998}, {"w": "ever", "s": 154.6770416, "e": 155.03704169999997}, {"w": "seen，", "s": 155.03704169999997, "e": 155.55704169999998}, {"w": "film", "s": 156.19704159999998, "e": 156.60704199999998}, {"w": "前", "s": 156.69704159999998, "e": 156.9270416}, {"w": "面", "s": 156.9270416, "e": 157.10704199999998}, {"w": "有", "s": 157.10704199999998, "e": 157.337042}, {"w": "best，", "s": 157.457042, "e": 157.98704199999997}, {"w": "先", "s": 158.4720836, "e": 158.58708339999998}, {"w": "行", "s": 158.58708339999998, "e": 158.7670837}, {"w": "词", "s": 158.7670837, "e": 159.02708339999998}, {"w": "被", "s": 159.02708339999998, "e": 159.187084}, {"w": "最", "s": 159.187084, "e": 159.4670835}, {"w": "高", "s": 159.4670835, "e": 159.70708299999998}, {"w": "级", "s": 159.70708299999998, "e": 159.89708399999998}, {"w": "限", "s": 159.89708399999998, "e": 160.107084}, {"w": "定", "s": 160.107084, "e": 160.297083}, {"w": "了，", "s": 160.297083, "e": 160.45708299999998}, {"w": "这", "s": 160.657083, "e": 160.857084}, {"w": "里", "s": 160.857084, "e": 161.007083}, {"w": "就", "s": 161.037084, "e": 161.187084}, {"w": "站", "s": 161.187084, "e": 161.45708299999998}, {"w": "that，", "s": 161.45708299999998, "e": 161.817084}, {"w": "很", "s": 162.037084, "e": 162.187084}, {"w": "自", "s": 162.187084, "e": 162.24708299999998}, {"w": "然。", "s": 162.24708299999998, "e": 162.30708399999997}]}, {"key": "p04_2", "pi": 3, "si": 2, "text": "但 that 不是万能的。拿到题先别急着填，先查结构：有没有介词站在前面？有没有逗号隔着？这两样一出现，that 就得退场。", "words": [{"w": "但", "s": 162.984, "e": 163.119}, {"w": "that", "s": 163.479, "e": 163.979}, {"w": "不", "s": 164.109, "e": 164.309}, {"w": "是", "s": 164.309, "e": 164.50900000000001}, {"w": "万", "s": 164.50900000000001, "e": 164.699}, {"w": "能", "s": 164.699, "e": 164.899}, {"w": "的。", "s": 164.899, "e": 165.139}, {"w": "拿", "s": 165.7040418, "e": 165.77904180000002}, {"w": "到", "s": 165.77904180000002, "e": 165.8390417}, {"w": "题", "s": 165.8390417, "e": 166.189042}, {"w": "先", "s": 166.2290418, "e": 166.5190418}, {"w": "别", "s": 166.5190418, "e": 166.7390416}, {"w": "急", "s": 166.7390416, "e": 166.939042}, {"w": "着", "s": 166.939042, "e": 167.039042}, {"w": "填，", "s": 167.039042, "e": 167.3290418}, {"w": "先", "s": 167.529042, "e": 167.8290418}, {"w": "查", "s": 167.8290418, "e": 168.1290415}, {"w": "结", "s": 168.1290415, "e": 168.3890417}, {"w": "构：", "s": 168.3890417, "e": 168.4190414}, {"w": "有", "s": 169.1690414, "e": 169.29904150000002}, {"w": "没", "s": 169.29904150000002, "e": 169.44904160000002}, {"w": "有", "s": 169.44904160000002, "e": 169.529042}, {"w": "介", "s": 169.529042, "e": 169.8290418}, {"w": "词", "s": 169.8290418, "e": 170.16904200000002}, {"w": "站", "s": 170.16904200000002, "e": 170.35904200000002}, {"w": "在", "s": 170.35904200000002, "e": 170.44904160000002}, {"w": "前", "s": 170.44904160000002, "e": 170.6790417}, {"w": "面？", "s": 170.6790417, "e": 170.90904170000002}, {"w": "有", "s": 171.229083, "e": 171.389083}, {"w": "没", "s": 171.389083, "e": 171.579083}, {"w": "有", "s": 171.579083, "e": 171.629082}, {"w": "逗", "s": 171.629082, "e": 171.969083}, {"w": "号", "s": 171.969083, "e": 172.249083}, {"w": "隔", "s": 172.249083, "e": 172.569083}, {"w": "着？", "s": 172.569083, "e": 172.749083}, {"w": "这", "s": 173.139124, "e": 173.389124}, {"w": "两", "s": 173.389124, "e": 173.579124}, {"w": "样", "s": 173.579124, "e": 173.699124}, {"w": "一", "s": 173.699124, "e": 173.889125}, {"w": "出", "s": 173.889125, "e": 174.079124}, {"w": "现，", "s": 174.079124, "e": 174.389125}, {"w": "that", "s": 174.579124, "e": 174.979124}, {"w": "就", "s": 175.089124, "e": 175.199124}, {"w": "得", "s": 175.199124, "e": 175.309124}, {"w": "退", "s": 175.359124, "e": 175.589124}, {"w": "场。", "s": 175.589124, "e": 175.90912400000002}]}, {"key": "p04_3", "pi": 3, "si": 3, "text": "有介词，指物就换成 which；有逗号，指物还是 which，指人就用 who。that 在这两种结构里根本放不进去。", "words": [{"w": "有", "s": 176.277, "e": 176.487}, {"w": "介", "s": 176.487, "e": 176.787}, {"w": "词，", "s": 176.787, "e": 177.177}, {"w": "指", "s": 177.507, "e": 177.717}, {"w": "物", "s": 177.717, "e": 178.047}, {"w": "就", "s": 178.137, "e": 178.287}, {"w": "换", "s": 178.287, "e": 178.477}, {"w": "成", "s": 178.477, "e": 178.857}, {"w": "which；", "s": 178.987, "e": 179.477}, {"w": "有", "s": 179.9720417, "e": 180.0170418}, {"w": "逗", "s": 180.0770418, "e": 180.247042}, {"w": "号，", "s": 180.247042, "e": 180.607042}, {"w": "指", "s": 180.8470417, "e": 181.067042}, {"w": "物", "s": 181.067042, "e": 181.4270417}, {"w": "还", "s": 181.457042, "e": 181.7770416}, {"w": "是", "s": 181.7770416, "e": 182.0070416}, {"w": "which，", "s": 182.0070416, "e": 182.4570414}, {"w": "指", "s": 182.807042, "e": 183.0770418}, {"w": "人", "s": 183.0770418, "e": 183.357042}, {"w": "就", "s": 183.527042, "e": 183.737042}, {"w": "用", "s": 183.737042, "e": 183.9570414}, {"w": "who。", "s": 183.9570414, "e": 184.407041}, {"w": "that", "s": 185.217083, "e": 185.477083}, {"w": "在", "s": 185.577083, "e": 185.737083}, {"w": "这", "s": 185.737083, "e": 185.897083}, {"w": "两", "s": 185.897083, "e": 186.04708349999999}, {"w": "种", "s": 186.04708349999999, "e": 186.207083}, {"w": "结", "s": 186.207083, "e": 186.397083}, {"w": "构", "s": 186.397083, "e": 186.567083}, {"w": "里", "s": 186.567083, "e": 186.717083}, {"w": "根", "s": 186.817083, "e": 187.077083}, {"w": "本", "s": 187.077083, "e": 187.227083}, {"w": "放", "s": 187.227083, "e": 187.287083}, {"w": "不", "s": 187.287083, "e": 187.347083}, {"w": "进", "s": 187.347083, "e": 187.407083}, {"w": "去。", "s": 187.407083, "e": 187.467083}]}, {"key": "p04_4", "pi": 3, "si": 4, "text": "结构上没问题了，再回头看先行词。最高级、序数词、all、only 这类，优先或必须用 that；普通的先行词，who、which、that 三个都能用，按指人指物挑就行。顺序别搞反了，先查结构，再看先行词。", "words": [{"w": "结", "s": 188.256, "e": 188.411}, {"w": "构", "s": 188.411, "e": 188.521}, {"w": "上", "s": 188.521, "e": 188.721}, {"w": "没", "s": 188.721, "e": 188.841}, {"w": "问", "s": 188.841, "e": 188.941}, {"w": "题", "s": 188.941, "e": 189.121}, {"w": "了，", "s": 189.121, "e": 189.311}, {"w": "再", "s": 189.401, "e": 189.651}, {"w": "回", "s": 189.651, "e": 189.811}, {"w": "头", "s": 189.811, "e": 189.931}, {"w": "看", "s": 189.931, "e": 190.161}, {"w": "先", "s": 190.161, "e": 190.471}, {"w": "行", "s": 190.471, "e": 190.711}, {"w": "词。", "s": 190.711, "e": 191.031}, {"w": "最", "s": 191.5510418, "e": 191.7410416}, {"w": "高", "s": 191.7410416, "e": 191.9110417}, {"w": "级、", "s": 191.9110417, "e": 191.9410417}, {"w": "序", "s": 192.3710417, "e": 192.671042}, {"w": "数", "s": 192.671042, "e": 192.8610415}, {"w": "词、", "s": 192.8610415, "e": 192.8910417}, {"w": "all、", "s": 193.9910416, "e": 194.021042}, {"w": "only", "s": 194.081042, "e": 194.6410417}, {"w": "这", "s": 194.7010417, "e": 194.8710417}, {"w": "类，", "s": 194.8710417, "e": 195.041042}, {"w": "优", "s": 195.291042, "e": 195.4710416}, {"w": "先", "s": 195.4710416, "e": 195.8210415}, {"w": "或", "s": 195.8210415, "e": 196.111042}, {"w": "必", "s": 196.111042, "e": 196.401042}, {"w": "须", "s": 196.401042, "e": 196.731042}, {"w": "用", "s": 196.731042, "e": 196.911042}, {"w": "that；", "s": 196.911042, "e": 197.261041}, {"w": "普", "s": 197.751084, "e": 197.901084}, {"w": "通", "s": 197.901084, "e": 198.051084}, {"w": "的", "s": 198.051084, "e": 198.151084}, {"w": "先", "s": 198.151084, "e": 198.291084}, {"w": "行", "s": 198.291084, "e": 198.461084}, {"w": "词，", "s": 198.461084, "e": 198.891084}, {"w": "who、", "s": 199.171084, "e": 199.201084}, {"w": "which、", "s": 199.201084, "e": 199.231084}, {"w": "that", "s": 200.581084, "e": 201.011084}, {"w": "三", "s": 201.171084, "e": 201.361083}, {"w": "个", "s": 201.361083, "e": 201.481084}, {"w": "都", "s": 201.481084, "e": 201.671084}, {"w": "能", "s": 201.671084, "e": 201.821084}, {"w": "用，", "s": 201.821084, "e": 202.051084}, {"w": "按", "s": 202.451084, "e": 202.591084}, {"w": "指", "s": 202.591084, "e": 202.841084}, {"w": "人", "s": 202.841084, "e": 203.091084}, {"w": "指", "s": 203.091084, "e": 203.271083}, {"w": "物", "s": 203.271083, "e": 203.60108400000001}, {"w": "挑", "s": 203.60108400000001, "e": 203.901084}, {"w": "就", "s": 203.901084, "e": 204.011084}, {"w": "行。", "s": 204.011084, "e": 204.281084}, {"w": "顺", "s": 204.826126, "e": 204.901126}, {"w": "序", "s": 204.901126, "e": 205.021125}, {"w": "别", "s": 205.021125, "e": 205.161125}, {"w": "搞", "s": 205.161125, "e": 205.281126}, {"w": "反", "s": 205.281126, "e": 205.511125}, {"w": "了，", "s": 205.511125, "e": 205.801126}, {"w": "先", "s": 205.921125, "e": 206.261125}, {"w": "查", "s": 206.261125, "e": 206.511125}, {"w": "结", "s": 206.511125, "e": 206.791126}, {"w": "构，", "s": 206.791126, "e": 207.061126}, {"w": "再", "s": 207.201126, "e": 207.431125}, {"w": "看", "s": 207.431125, "e": 207.61112500000002}, {"w": "先", "s": 207.61112500000002, "e": 207.831127}, {"w": "行", "s": 207.831127, "e": 208.021125}, {"w": "词。", "s": 208.021125, "e": 208.371126}]}, {"key": "p05_1", "pi": 4, "si": 1, "text": "这一页专门说 that 的用武之地。先看这句：All that he said is true。这里的 All 就是先行词，它本身是个不定代词。", "words": [{"w": "这", "s": 208.56, "e": 208.79500000000002}, {"w": "一", "s": 208.79500000000002, "e": 208.845}, {"w": "页", "s": 208.845, "e": 209.035}, {"w": "专", "s": 209.115, "e": 209.345}, {"w": "门", "s": 209.345, "e": 209.54500000000002}, {"w": "说", "s": 209.54500000000002, "e": 209.885}, {"w": "that", "s": 210.035, "e": 210.475}, {"w": "的", "s": 210.525, "e": 210.695}, {"w": "用", "s": 210.695, "e": 210.945}, {"w": "武", "s": 210.945, "e": 211.035}, {"w": "之", "s": 211.035, "e": 211.225}, {"w": "地。", "s": 211.225, "e": 211.475}, {"w": "先", "s": 211.9400416, "e": 212.0150416}, {"w": "看", "s": 212.0150416, "e": 212.0950416}, {"w": "这", "s": 212.0950416, "e": 212.2050415}, {"w": "句：", "s": 212.2050415, "e": 212.2350417}, {"w": "All", "s": 212.9450417, "e": 213.2950416}, {"w": "that", "s": 213.2950416, "e": 213.5250416}, {"w": "he", "s": 213.5250416, "e": 213.7150417}, {"w": "said", "s": 213.7150417, "e": 214.3350416}, {"w": "is", "s": 214.4250417, "e": 214.6850415}, {"w": "true。", "s": 214.6850415, "e": 215.1850415}, {"w": "这", "s": 215.5800834, "e": 215.8050833}, {"w": "里", "s": 215.8050833, "e": 215.925083}, {"w": "的", "s": 215.925083, "e": 216.1150833}, {"w": "All", "s": 216.1650835, "e": 216.62508350000002}, {"w": "就", "s": 216.695083, "e": 216.885084}, {"w": "是", "s": 216.885084, "e": 217.115083}, {"w": "先", "s": 217.115083, "e": 217.415083}, {"w": "行", "s": 217.415083, "e": 217.62508350000002}, {"w": "词，", "s": 217.62508350000002, "e": 218.005084}, {"w": "它", "s": 218.325083, "e": 218.485083}, {"w": "本", "s": 218.485083, "e": 218.655083}, {"w": "身", "s": 218.655083, "e": 218.975083}, {"w": "是", "s": 218.975083, "e": 219.165083}, {"w": "个", "s": 219.165083, "e": 219.28508300000001}, {"w": "不", "s": 219.28508300000001, "e": 219.505084}, {"w": "定", "s": 219.505084, "e": 219.595084}, {"w": "代", "s": 219.595084, "e": 219.655083}, {"w": "词。", "s": 219.655083, "e": 219.715084}]}, {"key": "p05_2", "pi": 4, "si": 2, "text": "从句里 he said 后面缺宾语，that 正好顶这个位置，All that he said 就闭合了。先行词是 all、everything、nothing、anything 这类不定代词，后面都接 that。", "words": [{"w": "从", "s": 220.44, "e": 220.70499999999998}, {"w": "句", "s": 220.70499999999998, "e": 220.885}, {"w": "里", "s": 220.885, "e": 221.185}, {"w": "he", "s": 221.425, "e": 221.70499999999998}, {"w": "said", "s": 221.70499999999998, "e": 222.225}, {"w": "后", "s": 222.345, "e": 222.555}, {"w": "面", "s": 222.555, "e": 222.695}, {"w": "缺", "s": 222.695, "e": 222.885}, {"w": "宾", "s": 222.885, "e": 223.185}, {"w": "语，", "s": 223.185, "e": 223.415}, {"w": "that", "s": 223.875, "e": 224.315}, {"w": "正", "s": 224.465, "e": 224.665}, {"w": "好", "s": 224.665, "e": 224.915}, {"w": "顶", "s": 224.915, "e": 225.155}, {"w": "这", "s": 225.155, "e": 225.295}, {"w": "个", "s": 225.295, "e": 225.365}, {"w": "位", "s": 225.365, "e": 225.535}, {"w": "置，", "s": 225.535, "e": 225.755}, {"w": "All", "s": 226.23499999999999, "e": 226.565}, {"w": "that", "s": 226.565, "e": 226.795}, {"w": "he", "s": 226.795, "e": 226.995}, {"w": "said", "s": 226.995, "e": 227.405}, {"w": "就", "s": 227.515, "e": 227.685}, {"w": "闭", "s": 227.685, "e": 227.855}, {"w": "合", "s": 227.855, "e": 228.085}, {"w": "了。", "s": 228.085, "e": 228.275}, {"w": "先", "s": 228.820042, "e": 229.0050425}, {"w": "行", "s": 229.0050425, "e": 229.185042}, {"w": "词", "s": 229.185042, "e": 229.455042}, {"w": "是", "s": 229.455042, "e": 229.885042}, {"w": "all、", "s": 231.205042, "e": 231.235042}, {"w": "everything、", "s": 232.095043, "e": 232.125042}, {"w": "nothing、", "s": 232.475042, "e": 232.5050425}, {"w": "anything", "s": 232.5050425, "e": 233.035042}, {"w": "这", "s": 233.115042, "e": 233.2950415}, {"w": "类", "s": 233.2950415, "e": 233.415042}, {"w": "不", "s": 233.415042, "e": 233.665042}, {"w": "定", "s": 233.665042, "e": 233.875041}, {"w": "代", "s": 233.875041, "e": 234.055042}, {"w": "词，", "s": 234.055042, "e": 234.415042}, {"w": "后", "s": 234.595043, "e": 234.865042}, {"w": "面", "s": 234.865042, "e": 235.105042}, {"w": "都", "s": 235.175043, "e": 235.415042}, {"w": "接", "s": 235.415042, "e": 235.695042}, {"w": "that。", "s": 235.695042, "e": 236.355042}]}, {"key": "p05_3", "pi": 4, "si": 3, "text": "所以你看，all 这样的词一出现，基本就锁定 that 了。再看另外几种：先行词被 only、very、same 修饰，被收到唯一，从句用 that 更自然。", "words": [{"w": "所", "s": 236.496, "e": 236.661}, {"w": "以", "s": 236.661, "e": 236.751}, {"w": "你", "s": 236.751, "e": 236.871}, {"w": "看，", "s": 236.871, "e": 237.181}, {"w": "all", "s": 237.411, "e": 237.83100000000002}, {"w": "这", "s": 237.83100000000002, "e": 237.991}, {"w": "样", "s": 237.991, "e": 238.091}, {"w": "的", "s": 238.091, "e": 238.191}, {"w": "词", "s": 238.191, "e": 238.401}, {"w": "一", "s": 238.401, "e": 238.511}, {"w": "出", "s": 238.511, "e": 238.67100000000002}, {"w": "现，", "s": 238.67100000000002, "e": 238.95100000000002}, {"w": "基", "s": 239.041, "e": 239.351}, {"w": "本", "s": 239.351, "e": 239.531}, {"w": "就", "s": 239.531, "e": 239.64100000000002}, {"w": "锁", "s": 239.64100000000002, "e": 239.871}, {"w": "定", "s": 239.871, "e": 240.05100000000002}, {"w": "that", "s": 240.05100000000002, "e": 240.371}, {"w": "了。", "s": 240.371, "e": 240.55100000000002}, {"w": "再", "s": 241.11104170000002, "e": 241.24104200000002}, {"w": "看", "s": 241.24104200000002, "e": 241.37104200000002}, {"w": "另", "s": 241.37104200000002, "e": 241.49104200000002}, {"w": "外", "s": 241.49104200000002, "e": 241.641042}, {"w": "几", "s": 241.641042, "e": 241.751042}, {"w": "种：", "s": 241.751042, "e": 241.781042}, {"w": "先", "s": 242.471042, "e": 242.721042}, {"w": "行", "s": 242.721042, "e": 242.9010417}, {"w": "词", "s": 242.9010417, "e": 243.281042}, {"w": "被", "s": 243.281042, "e": 243.571042}, {"w": "only、", "s": 243.571042, "e": 243.601042}, {"w": "very、", "s": 245.011041, "e": 245.041042}, {"w": "same", "s": 245.171041, "e": 245.8510415}, {"w": "修", "s": 245.8510415, "e": 246.071042}, {"w": "饰，", "s": 246.071042, "e": 246.381042}, {"w": "被", "s": 246.8110425, "e": 246.951042}, {"w": "收", "s": 246.951042, "e": 247.201042}, {"w": "到", "s": 247.201042, "e": 247.441042}, {"w": "唯", "s": 247.441042, "e": 247.581042}, {"w": "一，", "s": 247.581042, "e": 247.911042}, {"w": "从", "s": 248.3110425, "e": 248.59104100000002}, {"w": "句", "s": 248.59104100000002, "e": 248.90104200000002}, {"w": "用", "s": 249.031042, "e": 249.25104100000001}, {"w": "that", "s": 249.25104100000001, "e": 249.59104100000002}, {"w": "更", "s": 249.65104300000002, "e": 249.8510415}, {"w": "自", "s": 249.8510415, "e": 250.051042}, {"w": "然。", "s": 250.051042, "e": 250.27104200000002}]}, {"key": "p05_4", "pi": 4, "si": 4, "text": "还有 the best、the first 这种，最高级和序数词把先行词锁死了，that 最稳。比如 the best film that I have ever seen，the first thing that I noticed。", "words": [{"w": "还", "s": 250.536, "e": 250.801}, {"w": "有", "s": 250.801, "e": 251.081}, {"w": "the", "s": 251.251, "e": 251.491}, {"w": "best、", "s": 252.091, "e": 252.121}, {"w": "the", "s": 252.261, "e": 252.401}, {"w": "first", "s": 252.401, "e": 253.051}, {"w": "这", "s": 253.131, "e": 253.27100000000002}, {"w": "种，", "s": 253.27100000000002, "e": 253.501}, {"w": "最", "s": 253.711, "e": 253.951}, {"w": "高", "s": 253.951, "e": 254.241}, {"w": "级", "s": 254.241, "e": 254.551}, {"w": "和", "s": 254.591, "e": 254.821}, {"w": "序", "s": 254.821, "e": 255.101}, {"w": "数", "s": 255.101, "e": 255.281}, {"w": "词", "s": 255.281, "e": 255.601}, {"w": "把", "s": 255.731, "e": 255.881}, {"w": "先", "s": 255.881, "e": 256.111}, {"w": "行", "s": 256.111, "e": 256.301}, {"w": "词", "s": 256.301, "e": 256.511}, {"w": "锁", "s": 256.511, "e": 256.781}, {"w": "死", "s": 256.781, "e": 257.101}, {"w": "了，", "s": 257.101, "e": 257.331}, {"w": "that", "s": 257.761, "e": 258.171}, {"w": "最", "s": 258.321, "e": 258.541}, {"w": "稳。", "s": 258.541, "e": 258.791}, {"w": "比", "s": 259.276042, "e": 259.411042}, {"w": "如", "s": 259.411042, "e": 259.771042}, {"w": "the", "s": 260.021042, "e": 260.20104200000003}, {"w": "best", "s": 260.20104200000003, "e": 260.711041}, {"w": "film", "s": 260.711041, "e": 261.221041}, {"w": "that", "s": 261.221041, "e": 261.501042}, {"w": "I", "s": 261.501042, "e": 261.631041}, {"w": "have", "s": 261.631041, "e": 261.831042}, {"w": "ever", "s": 261.881041, "e": 262.20104200000003}, {"w": "seen，", "s": 262.20104200000003, "e": 262.801041}, {"w": "the", "s": 263.151042, "e": 263.291041}, {"w": "first", "s": 263.291041, "e": 263.741042}, {"w": "thing", "s": 263.741042, "e": 264.031042}, {"w": "that", "s": 264.031042, "e": 264.261042}, {"w": "I", "s": 264.261042, "e": 264.371041}, {"w": "noticed。", "s": 264.371041, "e": 265.241042}]}, {"key": "p05_5", "pi": 4, "si": 5, "text": "最后一种特别容易漏：先行词既有人又有物。The people and the things that he described，who 只能管人，which 只能管物，各管一半，只有 that 能全管。", "words": [{"w": "最", "s": 265.368, "e": 265.533}, {"w": "后", "s": 265.533, "e": 265.673}, {"w": "一", "s": 265.673, "e": 265.803}, {"w": "种", "s": 265.803, "e": 266.02299999999997}, {"w": "特", "s": 266.02299999999997, "e": 266.27299999999997}, {"w": "别", "s": 266.27299999999997, "e": 266.413}, {"w": "容", "s": 266.413, "e": 266.553}, {"w": "易", "s": 266.553, "e": 266.653}, {"w": "漏：", "s": 266.653, "e": 266.683}, {"w": "先", "s": 267.213, "e": 267.493}, {"w": "行", "s": 267.493, "e": 267.703}, {"w": "词", "s": 267.703, "e": 268.043}, {"w": "既", "s": 268.043, "e": 268.473}, {"w": "有", "s": 268.473, "e": 268.673}, {"w": "人", "s": 268.673, "e": 269.103}, {"w": "又", "s": 269.303, "e": 269.563}, {"w": "有", "s": 269.563, "e": 269.843}, {"w": "物。", "s": 269.843, "e": 270.113}, {"w": "The", "s": 270.6480417, "e": 270.7630415}, {"w": "people", "s": 270.7630415, "e": 271.4330415}, {"w": "and", "s": 271.4730415, "e": 271.65304199999997}, {"w": "the", "s": 271.65304199999997, "e": 271.7330417}, {"w": "things", "s": 271.7330417, "e": 272.3730416}, {"w": "that", "s": 272.3730416, "e": 272.573042}, {"w": "he", "s": 272.573042, "e": 272.8130417}, {"w": "described，", "s": 272.8130417, "e": 273.553041}, {"w": "who", "s": 274.053041, "e": 274.623041}, {"w": "只", "s": 274.9730415, "e": 275.273042}, {"w": "能", "s": 275.273042, "e": 275.533042}, {"w": "管", "s": 275.533042, "e": 275.703041}, {"w": "人，", "s": 275.703041, "e": 275.763041}, {"w": "which", "s": 276.583083, "e": 277.113084}, {"w": "只", "s": 277.193084, "e": 277.4330835}, {"w": "能", "s": 277.4330835, "e": 277.643084}, {"w": "管", "s": 277.643084, "e": 277.843083}, {"w": "物，", "s": 277.843083, "e": 278.193084}, {"w": "各", "s": 278.503083, "e": 278.763083}, {"w": "管", "s": 278.763083, "e": 278.9330835}, {"w": "一", "s": 278.9330835, "e": 279.093083}, {"w": "半，", "s": 279.093083, "e": 279.403084}, {"w": "只", "s": 279.818125, "e": 279.893125}, {"w": "有", "s": 279.893125, "e": 280.123125}, {"w": "that", "s": 280.123125, "e": 280.663125}, {"w": "能", "s": 280.793125, "e": 280.973124}, {"w": "全", "s": 280.973124, "e": 281.383125}, {"w": "管。", "s": 281.383125, "e": 281.703125}]}, {"key": "p06_1", "pi": 5, "si": 1, "text": "反过来，有些地方 that 是站不住的。看这句：The house in which he lives is old。in 这个介词已经站在关系代词前面了，后面只能跟 which。", "words": [{"w": "反", "s": 282.048, "e": 282.233}, {"w": "过", "s": 282.233, "e": 282.333}, {"w": "来，", "s": 282.333, "e": 282.633}, {"w": "有", "s": 282.683, "e": 282.953}, {"w": "些", "s": 282.953, "e": 283.203}, {"w": "地", "s": 283.203, "e": 283.403}, {"w": "方", "s": 283.403, "e": 283.663}, {"w": "that", "s": 283.713, "e": 284.193}, {"w": "是", "s": 284.223, "e": 284.403}, {"w": "站", "s": 284.503, "e": 284.713}, {"w": "不", "s": 284.713, "e": 284.813}, {"w": "住", "s": 284.813, "e": 284.993}, {"w": "的。", "s": 284.993, "e": 285.173}, {"w": "看", "s": 285.5880417, "e": 285.7130417}, {"w": "这", "s": 285.7130417, "e": 285.8430416}, {"w": "句：", "s": 285.8430416, "e": 285.8730418}, {"w": "The", "s": 286.5930416, "e": 286.713042}, {"w": "house", "s": 286.713042, "e": 287.373042}, {"w": "in", "s": 287.423042, "e": 287.6630417}, {"w": "which", "s": 287.6630417, "e": 287.8930418}, {"w": "he", "s": 287.8930418, "e": 288.1130415}, {"w": "lives", "s": 288.1130415, "e": 288.833042}, {"w": "is", "s": 288.9930417, "e": 289.2330414}, {"w": "old。", "s": 289.293042, "e": 289.85304130000003}, {"w": "in", "s": 290.653083, "e": 290.91308300000003}, {"w": "这", "s": 291.273083, "e": 291.443083}, {"w": "个", "s": 291.443083, "e": 291.523083}, {"w": "介", "s": 291.523083, "e": 291.803083}, {"w": "词", "s": 291.803083, "e": 292.153083}, {"w": "已", "s": 292.213083, "e": 292.383083}, {"w": "经", "s": 292.383083, "e": 292.603083}, {"w": "站", "s": 292.603083, "e": 292.803083}, {"w": "在", "s": 292.803083, "e": 292.933083}, {"w": "关", "s": 292.933083, "e": 293.133083}, {"w": "系", "s": 293.133083, "e": 293.273083}, {"w": "代", "s": 293.273083, "e": 293.433083}, {"w": "词", "s": 293.433083, "e": 293.573084}, {"w": "前", "s": 293.573084, "e": 293.783083}, {"w": "面", "s": 293.783083, "e": 293.933083}, {"w": "了，", "s": 293.933083, "e": 294.143083}, {"w": "后", "s": 294.353083, "e": 294.673083}, {"w": "面", "s": 294.673083, "e": 294.913084}, {"w": "只", "s": 294.973083, "e": 295.253083}, {"w": "能", "s": 295.253083, "e": 295.503083}, {"w": "跟", "s": 295.503083, "e": 295.793083}, {"w": "which。", "s": 295.793083, "e": 296.35308200000003}]}, {"key": "p06_2", "pi": 5, "si": 2, "text": "介词后面，指物用 which，指人用 whom，that 放不进去。你也不能写成 in that，那个结构根本不成立。", "words": [{"w": "介", "s": 296.544, "e": 296.779}, {"w": "词", "s": 296.779, "e": 296.969}, {"w": "后", "s": 296.969, "e": 297.139}, {"w": "面，", "s": 297.139, "e": 297.36899999999997}, {"w": "指", "s": 297.469, "e": 297.719}, {"w": "物", "s": 297.719, "e": 298.06899999999996}, {"w": "用", "s": 298.11899999999997, "e": 298.289}, {"w": "which，", "s": 298.289, "e": 298.769}, {"w": "指", "s": 298.909, "e": 299.149}, {"w": "人", "s": 299.149, "e": 299.529}, {"w": "用", "s": 299.62899999999996, "e": 299.859}, {"w": "whom，", "s": 299.859, "e": 300.359}, {"w": "that", "s": 300.799, "e": 301.179}, {"w": "放", "s": 301.25899999999996, "e": 301.459}, {"w": "不", "s": 301.459, "e": 301.529}, {"w": "进", "s": 301.529, "e": 301.679}, {"w": "去。", "s": 301.679, "e": 301.959}, {"w": "你", "s": 302.4490417, "e": 302.559042}, {"w": "也", "s": 302.559042, "e": 302.6590417}, {"w": "不", "s": 302.6590417, "e": 302.789042}, {"w": "能", "s": 302.789042, "e": 302.8890418}, {"w": "写", "s": 302.8890418, "e": 303.0690416}, {"w": "成", "s": 303.0690416, "e": 303.42904169999997}, {"w": "in", "s": 303.76904199999996, "e": 303.87904149999997}, {"w": "that，", "s": 303.87904149999997, "e": 304.2590416}, {"w": "那", "s": 304.56904199999997, "e": 304.75904199999997}, {"w": "个", "s": 304.75904199999997, "e": 304.839042}, {"w": "结", "s": 304.839042, "e": 305.049041}, {"w": "构", "s": 305.049041, "e": 305.26904099999996}, {"w": "根", "s": 305.299041, "e": 305.44904199999996}, {"w": "本", "s": 305.44904199999996, "e": 305.50904199999997}, {"w": "不", "s": 305.50904199999997, "e": 305.57904199999996}, {"w": "成", "s": 305.57904199999996, "e": 305.63904099999996}, {"w": "立。", "s": 305.63904099999996, "e": 305.69904199999996}]}, {"key": "p06_3", "pi": 5, "si": 3, "text": "再看逗号后的情况。逗号后是非限制性从句，它只是补充说明，不是限定，这种位置 that 也不能出现。指物用 which，指人用 who。", "words": [{"w": "再", "s": 306.408, "e": 306.543}, {"w": "看", "s": 306.543, "e": 306.76300000000003}, {"w": "逗", "s": 306.76300000000003, "e": 306.963}, {"w": "号", "s": 306.963, "e": 307.13300000000004}, {"w": "后", "s": 307.13300000000004, "e": 307.353}, {"w": "的", "s": 307.353, "e": 307.433}, {"w": "情", "s": 307.433, "e": 307.613}, {"w": "况。", "s": 307.613, "e": 307.833}, {"w": "逗", "s": 308.42304160000003, "e": 308.57304170000003}, {"w": "号", "s": 308.57304170000003, "e": 308.7430415}, {"w": "后", "s": 308.7430415, "e": 309.0430417}, {"w": "是", "s": 309.07304170000003, "e": 309.36304160000003}, {"w": "非", "s": 309.36304160000003, "e": 309.6930418}, {"w": "限", "s": 309.6930418, "e": 309.9430418}, {"w": "制", "s": 309.9430418, "e": 310.07304170000003}, {"w": "性", "s": 310.07304170000003, "e": 310.2230415}, {"w": "从", "s": 310.2230415, "e": 310.423042}, {"w": "句，", "s": 310.423042, "e": 310.673042}, {"w": "它", "s": 310.9280834, "e": 311.0130835}, {"w": "只", "s": 311.0130835, "e": 311.13308340000003}, {"w": "是", "s": 311.13308340000003, "e": 311.293083}, {"w": "补", "s": 311.293083, "e": 311.503083}, {"w": "充", "s": 311.503083, "e": 311.7130833}, {"w": "说", "s": 311.7130833, "e": 311.97308350000003}, {"w": "明，", "s": 311.97308350000003, "e": 312.293083}, {"w": "不", "s": 312.37308360000003, "e": 312.543083}, {"w": "是", "s": 312.543083, "e": 312.6930833}, {"w": "限", "s": 312.6930833, "e": 313.003083}, {"w": "定，", "s": 313.003083, "e": 313.253083}, {"w": "这", "s": 313.773125, "e": 313.963125}, {"w": "种", "s": 313.963125, "e": 314.1331253}, {"w": "位", "s": 314.1331253, "e": 314.29312500000003}, {"w": "置", "s": 314.29312500000003, "e": 314.503125}, {"w": "that", "s": 314.653125, "e": 315.123125}, {"w": "也", "s": 315.213125, "e": 315.383125}, {"w": "不", "s": 315.383125, "e": 315.54312500000003}, {"w": "能", "s": 315.54312500000003, "e": 315.60312600000003}, {"w": "出", "s": 315.60312600000003, "e": 315.66312500000004}, {"w": "现。", "s": 315.66312500000004, "e": 315.72312500000004}, {"w": "指", "s": 316.573167, "e": 316.763166}, {"w": "物", "s": 316.763166, "e": 317.073167}, {"w": "用", "s": 317.133166, "e": 317.393167}, {"w": "which，", "s": 317.393167, "e": 317.893167}, {"w": "指", "s": 318.123166, "e": 318.36316700000003}, {"w": "人", "s": 318.36316700000003, "e": 318.773167}, {"w": "用", "s": 318.903167, "e": 319.143167}, {"w": "who。", "s": 319.143167, "e": 319.643167}]}, {"key": "p06_4", "pi": 5, "si": 4, "text": "还有一种，which 指代的不是某个词，而是前面整个主句，那更只能用 which。另外提醒一句，这里的 which 在从句里照样要占成分：作主语不可省，作宾语才可以省。", "words": [{"w": "还", "s": 319.872, "e": 320.107}, {"w": "有", "s": 320.107, "e": 320.177}, {"w": "一", "s": 320.177, "e": 320.297}, {"w": "种，", "s": 320.297, "e": 320.59700000000004}, {"w": "which", "s": 320.90700000000004, "e": 321.487}, {"w": "指", "s": 321.587, "e": 321.807}, {"w": "代", "s": 321.807, "e": 322.047}, {"w": "的", "s": 322.047, "e": 322.21700000000004}, {"w": "不", "s": 322.277, "e": 322.46700000000004}, {"w": "是", "s": 322.46700000000004, "e": 322.687}, {"w": "某", "s": 322.687, "e": 322.91700000000003}, {"w": "个", "s": 322.91700000000003, "e": 323.027}, {"w": "词，", "s": 323.027, "e": 323.557}, {"w": "而", "s": 323.78700000000003, "e": 323.927}, {"w": "是", "s": 323.927, "e": 324.067}, {"w": "前", "s": 324.067, "e": 324.327}, {"w": "面", "s": 324.327, "e": 324.557}, {"w": "整", "s": 324.557, "e": 324.877}, {"w": "个", "s": 324.877, "e": 325.077}, {"w": "主", "s": 325.077, "e": 325.41700000000003}, {"w": "句，", "s": 325.41700000000003, "e": 325.737}, {"w": "那", "s": 326.067, "e": 326.22700000000003}, {"w": "更", "s": 326.317, "e": 326.557}, {"w": "只", "s": 326.557, "e": 326.827}, {"w": "能", "s": 326.827, "e": 327.017}, {"w": "用", "s": 327.017, "e": 327.177}, {"w": "which。", "s": 327.177, "e": 327.607}, {"w": "另", "s": 328.267041, "e": 328.407041}, {"w": "外", "s": 328.407041, "e": 328.60704200000004}, {"w": "提", "s": 328.60704200000004, "e": 328.767041}, {"w": "醒", "s": 328.767041, "e": 328.967041}, {"w": "一", "s": 328.967041, "e": 329.027042}, {"w": "句，", "s": 329.027042, "e": 329.257041}, {"w": "这", "s": 329.637041, "e": 329.847041}, {"w": "里", "s": 329.847041, "e": 329.957041}, {"w": "的", "s": 329.957041, "e": 330.057041}, {"w": "which", "s": 330.057041, "e": 330.527041}, {"w": "在", "s": 330.567042, "e": 330.79704100000004}, {"w": "从", "s": 330.79704100000004, "e": 331.077041}, {"w": "句", "s": 331.077041, "e": 331.29704100000004}, {"w": "里", "s": 331.29704100000004, "e": 331.527041}, {"w": "照", "s": 331.567042, "e": 331.897042}, {"w": "样", "s": 331.897042, "e": 332.077041}, {"w": "要", "s": 332.077041, "e": 332.22704150000004}, {"w": "占", "s": 332.22704150000004, "e": 332.41704100000004}, {"w": "成", "s": 332.41704100000004, "e": 332.67704100000003}, {"w": "分：", "s": 332.67704100000003, "e": 332.707041}, {"w": "作", "s": 333.22704150000004, "e": 333.447041}, {"w": "主", "s": 333.447041, "e": 333.807041}, {"w": "语", "s": 333.807041, "e": 334.04704100000004}, {"w": "不", "s": 334.137041, "e": 334.277041}, {"w": "可", "s": 334.277041, "e": 334.447041}, {"w": "省，", "s": 334.447041, "e": 334.777041}, {"w": "作", "s": 335.392082, "e": 335.467082}, {"w": "宾", "s": 335.467082, "e": 335.527083}, {"w": "语", "s": 335.7270825, "e": 335.86708300000004}, {"w": "才", "s": 335.917082, "e": 336.137083}, {"w": "可", "s": 336.137083, "e": 336.277083}, {"w": "以", "s": 336.277083, "e": 336.36708300000004}, {"w": "省。", "s": 336.36708300000004, "e": 336.597082}]}, {"key": "p07_1", "pi": 6, "si": 1, "text": "指人的时候，who 和 that 怎么取舍？看这句：The teacher who teaches us English is kind。the teacher 指人，从句里 teaches 前面缺主语。", "words": [{"w": "指", "s": 336.984, "e": 337.25899999999996}, {"w": "人", "s": 337.25899999999996, "e": 337.489}, {"w": "的", "s": 337.489, "e": 337.609}, {"w": "时", "s": 337.609, "e": 337.80899999999997}, {"w": "候，", "s": 337.80899999999997, "e": 338.029}, {"w": "who", "s": 338.339, "e": 338.679}, {"w": "和", "s": 338.729, "e": 338.979}, {"w": "that", "s": 338.979, "e": 339.459}, {"w": "怎", "s": 339.61899999999997, "e": 339.74899999999997}, {"w": "么", "s": 339.74899999999997, "e": 339.86899999999997}, {"w": "取", "s": 339.86899999999997, "e": 340.079}, {"w": "舍？", "s": 340.079, "e": 340.359}, {"w": "看", "s": 340.7640417, "e": 340.8590417}, {"w": "这", "s": 340.8590417, "e": 340.96904159999997}, {"w": "句：", "s": 340.96904159999997, "e": 340.999042}, {"w": "The", "s": 341.7590416, "e": 341.87904149999997}, {"w": "teacher", "s": 341.87904149999997, "e": 342.609042}, {"w": "who", "s": 342.6390417, "e": 342.8390415}, {"w": "teaches", "s": 342.8390415, "e": 343.479042}, {"w": "us", "s": 343.539042, "e": 343.74904139999995}, {"w": "English", "s": 343.789042, "e": 344.4890416}, {"w": "is", "s": 344.5490415, "e": 344.809042}, {"w": "kind。", "s": 344.809042, "e": 345.369042}, {"w": "the", "s": 345.94908399999997, "e": 346.07908399999997}, {"w": "teacher", "s": 346.07908399999997, "e": 346.69908399999997}, {"w": "指", "s": 346.919084, "e": 347.159084}, {"w": "人，", "s": 347.159084, "e": 347.44908399999997}, {"w": "从", "s": 348.049084, "e": 348.27908399999995}, {"w": "句", "s": 348.27908399999995, "e": 348.469085}, {"w": "里", "s": 348.469085, "e": 348.789084}, {"w": "teaches", "s": 348.939084, "e": 349.45908399999996}, {"w": "前", "s": 349.45908399999996, "e": 349.689084}, {"w": "面", "s": 349.689084, "e": 349.979085}, {"w": "缺", "s": 350.01908399999996, "e": 350.359084}, {"w": "主", "s": 350.359084, "e": 350.719085}, {"w": "语。", "s": 350.719085, "e": 350.969085}]}, {"key": "p07_2", "pi": 6, "si": 2, "text": "缺主语，就由 who 来顶。限制性从句里，这里换成 that 也讲得通，只是 who 更正式一点，that 更口语。两者常可互换，差别主要在语气。", "words": [{"w": "缺", "s": 351.288, "e": 351.613}, {"w": "主", "s": 351.613, "e": 352.01300000000003}, {"w": "语，", "s": 352.01300000000003, "e": 352.273}, {"w": "就", "s": 352.433, "e": 352.663}, {"w": "由", "s": 352.663, "e": 352.813}, {"w": "who", "s": 352.813, "e": 353.273}, {"w": "来", "s": 353.303, "e": 353.493}, {"w": "顶。", "s": 353.493, "e": 353.713}, {"w": "限", "s": 354.4680416, "e": 354.6330415}, {"w": "制", "s": 354.6330415, "e": 354.7430416}, {"w": "性", "s": 354.7430416, "e": 354.9130415}, {"w": "从", "s": 354.9130415, "e": 355.1030415}, {"w": "句", "s": 355.1030415, "e": 355.2630416}, {"w": "里，", "s": 355.2630416, "e": 355.5130414}, {"w": "这", "s": 355.7130417, "e": 355.9130415}, {"w": "里", "s": 355.9130415, "e": 356.033042}, {"w": "换", "s": 356.033042, "e": 356.2230414}, {"w": "成", "s": 356.2230414, "e": 356.5030416}, {"w": "that", "s": 356.613042, "e": 357.0230416}, {"w": "也", "s": 357.1230415, "e": 357.2730416}, {"w": "讲", "s": 357.2730416, "e": 357.4730414}, {"w": "得", "s": 357.4730414, "e": 357.5630416}, {"w": "通，", "s": 357.5630416, "e": 357.79304160000004}, {"w": "只", "s": 358.21304100000003, "e": 358.3330416}, {"w": "是", "s": 358.3330416, "e": 358.6830415}, {"w": "who", "s": 358.7330417, "e": 359.2330417}, {"w": "更", "s": 359.2630414, "e": 359.453042}, {"w": "正", "s": 359.453042, "e": 359.693042}, {"w": "式", "s": 359.693042, "e": 359.903042}, {"w": "一", "s": 359.903042, "e": 360.02304200000003}, {"w": "点，", "s": 360.02304200000003, "e": 360.27304200000003}, {"w": "that", "s": 360.653042, "e": 361.063042}, {"w": "更", "s": 361.163042, "e": 361.33304100000004}, {"w": "口", "s": 361.33304100000004, "e": 361.633041}, {"w": "语。", "s": 361.633041, "e": 361.903042}, {"w": "两", "s": 362.308083, "e": 362.483084}, {"w": "者", "s": 362.483084, "e": 362.733084}, {"w": "常", "s": 362.733084, "e": 362.963083}, {"w": "可", "s": 362.963083, "e": 363.1030835}, {"w": "互", "s": 363.1030835, "e": 363.27308400000004}, {"w": "换，", "s": 363.27308400000004, "e": 363.483084}, {"w": "差", "s": 363.8530835, "e": 364.173083}, {"w": "别", "s": 364.173083, "e": 364.463083}, {"w": "主", "s": 364.53308300000003, "e": 364.703083}, {"w": "要", "s": 364.703083, "e": 364.813084}, {"w": "在", "s": 364.813084, "e": 365.013083}, {"w": "语", "s": 365.013083, "e": 365.183083}, {"w": "气。", "s": 365.183083, "e": 365.493084}]}, {"key": "p07_3", "pi": 6, "si": 3, "text": "但介词一上来，情况就变了。The person to whom I spoke was very helpful，介词 to 已经占住位置，这里只能用 whom，不能用 that，也不能用 who。", "words": [{"w": "但", "s": 365.736, "e": 365.961}, {"w": "介", "s": 365.961, "e": 366.241}, {"w": "词", "s": 366.241, "e": 366.461}, {"w": "一", "s": 366.461, "e": 366.561}, {"w": "上", "s": 366.561, "e": 366.82099999999997}, {"w": "来，", "s": 366.82099999999997, "e": 367.001}, {"w": "情", "s": 367.07099999999997, "e": 367.331}, {"w": "况", "s": 367.331, "e": 367.51099999999997}, {"w": "就", "s": 367.51099999999997, "e": 367.64099999999996}, {"w": "变", "s": 367.64099999999996, "e": 367.811}, {"w": "了。", "s": 367.811, "e": 368.051}, {"w": "The", "s": 368.5960416, "e": 368.73104159999997}, {"w": "person", "s": 368.73104159999997, "e": 369.2410416}, {"w": "to", "s": 369.2410416, "e": 369.3910417}, {"w": "whom", "s": 369.3910417, "e": 369.7210416}, {"w": "I", "s": 369.7210416, "e": 369.8210415}, {"w": "spoke", "s": 369.8210415, "e": 370.4010414}, {"w": "was", "s": 370.4510416, "e": 370.731042}, {"w": "very", "s": 370.731042, "e": 371.1810417}, {"w": "helpful，", "s": 371.1810417, "e": 371.7910413}, {"w": "介", "s": 372.27608299999997, "e": 372.381083}, {"w": "词", "s": 372.381083, "e": 372.72108299999996}, {"w": "to", "s": 372.90108299999997, "e": 373.40108299999997}, {"w": "已", "s": 373.64108269999997, "e": 373.761083}, {"w": "经", "s": 373.761083, "e": 373.981083}, {"w": "占", "s": 373.981083, "e": 374.191083}, {"w": "住", "s": 374.191083, "e": 374.311083}, {"w": "位", "s": 374.311083, "e": 374.491083}, {"w": "置，", "s": 374.491083, "e": 374.72108299999996}, {"w": "这", "s": 375.011083, "e": 375.181083}, {"w": "里", "s": 375.181083, "e": 375.301083}, {"w": "只", "s": 375.301083, "e": 375.571083}, {"w": "能", "s": 375.571083, "e": 375.761083}, {"w": "用", "s": 375.761083, "e": 376.061083}, {"w": "whom，", "s": 376.231083, "e": 376.631082}, {"w": "不", "s": 376.871125, "e": 377.021125}, {"w": "能", "s": 377.021125, "e": 377.16112499999997}, {"w": "用", "s": 377.16112499999997, "e": 377.401125}, {"w": "that，", "s": 377.401125, "e": 377.821125}, {"w": "也", "s": 378.131124, "e": 378.29112499999997}, {"w": "不", "s": 378.29112499999997, "e": 378.441125}, {"w": "能", "s": 378.441125, "e": 378.571125}, {"w": "用", "s": 378.571125, "e": 378.741125}, {"w": "who。", "s": 378.741125, "e": 379.091125}]}, {"key": "p07_4", "pi": 6, "si": 4, "text": "再有逗号隔开，说明只是补充说明，指人仍用 who，不用 that。所以指人这条线，限制性从句里 who、that 都行，介词后只留 whom，逗号后只留 who。", "words": [{"w": "再", "s": 379.368, "e": 379.563}, {"w": "有", "s": 379.563, "e": 379.743}, {"w": "逗", "s": 379.743, "e": 380.053}, {"w": "号", "s": 380.053, "e": 380.343}, {"w": "隔", "s": 380.343, "e": 380.603}, {"w": "开，", "s": 380.603, "e": 380.893}, {"w": "说", "s": 381.103, "e": 381.343}, {"w": "明", "s": 381.343, "e": 381.633}, {"w": "只", "s": 381.633, "e": 381.853}, {"w": "是", "s": 381.853, "e": 382.053}, {"w": "补", "s": 382.053, "e": 382.33299999999997}, {"w": "充", "s": 382.33299999999997, "e": 382.58299999999997}, {"w": "说", "s": 382.58299999999997, "e": 382.83299999999997}, {"w": "明，", "s": 382.83299999999997, "e": 383.093}, {"w": "指", "s": 383.283, "e": 383.573}, {"w": "人", "s": 383.573, "e": 383.883}, {"w": "仍", "s": 383.943, "e": 384.27299999999997}, {"w": "用", "s": 384.27299999999997, "e": 384.483}, {"w": "who，", "s": 384.673, "e": 384.883}, {"w": "不", "s": 385.103, "e": 385.303}, {"w": "用", "s": 385.303, "e": 385.493}, {"w": "that。", "s": 385.493, "e": 385.873}, {"w": "所", "s": 386.5130415, "e": 386.6030416}, {"w": "以", "s": 386.6030416, "e": 386.7130418}, {"w": "指", "s": 386.7130418, "e": 386.9630418}, {"w": "人", "s": 386.9630418, "e": 387.0830416}, {"w": "这", "s": 387.0830416, "e": 387.2230415}, {"w": "条", "s": 387.2230415, "e": 387.373041}, {"w": "线，", "s": 387.373041, "e": 387.7230415}, {"w": "限", "s": 388.073042, "e": 388.40304199999997}, {"w": "制", "s": 388.40304199999997, "e": 388.523042}, {"w": "性", "s": 388.523042, "e": 388.683042}, {"w": "从", "s": 388.683042, "e": 388.853042}, {"w": "句", "s": 388.853042, "e": 389.003041}, {"w": "里", "s": 389.003041, "e": 389.293041}, {"w": "who、", "s": 390.463041, "e": 390.493042}, {"w": "that", "s": 390.608084, "e": 390.713083}, {"w": "都", "s": 390.753084, "e": 390.963083}, {"w": "行，", "s": 390.963083, "e": 391.303083}, {"w": "介", "s": 391.783084, "e": 392.023084}, {"w": "词", "s": 392.023084, "e": 392.1830835}, {"w": "后", "s": 392.1830835, "e": 392.483084}, {"w": "只", "s": 392.523084, "e": 392.793083}, {"w": "留", "s": 392.793083, "e": 393.153084}, {"w": "whom，", "s": 393.223083, "e": 393.593083}, {"w": "逗", "s": 393.963083, "e": 394.173084}, {"w": "号", "s": 394.173084, "e": 394.393084}, {"w": "后", "s": 394.393084, "e": 394.703083}, {"w": "只", "s": 394.793083, "e": 395.10308399999997}, {"w": "留", "s": 395.10308399999997, "e": 395.443085}, {"w": "who。", "s": 395.53308499999997, "e": 395.743084}]}, {"key": "p08_1", "pi": 7, "si": 1, "text": "学到这里，我们把 who、which、that 的分工收进一张表。你看前两行：先行词指人，限制性从句里 who、that 都行；先行词指物，就落到 which、that 上。这就是第一层判断。", "words": [{"w": "学", "s": 396.048, "e": 396.203}, {"w": "到", "s": 396.203, "e": 396.333}, {"w": "这", "s": 396.333, "e": 396.523}, {"w": "里，", "s": 396.523, "e": 396.753}, {"w": "我", "s": 396.813, "e": 396.963}, {"w": "们", "s": 396.963, "e": 397.083}, {"w": "把", "s": 397.083, "e": 397.39300000000003}, {"w": "who、", "s": 397.513, "e": 397.543}, {"w": "which、", "s": 397.573, "e": 397.603}, {"w": "that", "s": 398.833, "e": 399.263}, {"w": "的", "s": 399.313, "e": 399.383}, {"w": "分", "s": 399.383, "e": 399.633}, {"w": "工", "s": 399.633, "e": 399.843}, {"w": "收", "s": 399.953, "e": 400.243}, {"w": "进", "s": 400.243, "e": 400.433}, {"w": "一", "s": 400.433, "e": 400.493}, {"w": "张", "s": 400.493, "e": 400.673}, {"w": "表。", "s": 400.673, "e": 401.023}, {"w": "你", "s": 401.3680417, "e": 401.5130416}, {"w": "看", "s": 401.5130416, "e": 401.7430417}, {"w": "前", "s": 401.7430417, "e": 401.9430415}, {"w": "两", "s": 401.9430415, "e": 402.123042}, {"w": "行：", "s": 402.2830416, "e": 402.313042}, {"w": "先", "s": 402.813042, "e": 403.063042}, {"w": "行", "s": 403.063042, "e": 403.2630416}, {"w": "词", "s": 403.2630416, "e": 403.5730416}, {"w": "指", "s": 403.5730416, "e": 403.833042}, {"w": "人，", "s": 403.833042, "e": 404.143041}, {"w": "限", "s": 404.593042, "e": 404.893041}, {"w": "制", "s": 404.893041, "e": 405.033042}, {"w": "性", "s": 405.033042, "e": 405.193041}, {"w": "从", "s": 405.193041, "e": 405.373042}, {"w": "句", "s": 405.373042, "e": 405.553041}, {"w": "里", "s": 405.553041, "e": 405.863042}, {"w": "who、", "s": 406.143041, "e": 406.173042}, {"w": "that", "s": 406.723041, "e": 407.213041}, {"w": "都", "s": 407.293042, "e": 407.463041}, {"w": "行；", "s": 407.463041, "e": 407.523042}, {"w": "先", "s": 408.393083, "e": 408.583084}, {"w": "行", "s": 408.583084, "e": 408.773083}, {"w": "词", "s": 408.773083, "e": 409.093084}, {"w": "指", "s": 409.093084, "e": 409.373084}, {"w": "物，", "s": 409.373084, "e": 409.793084}, {"w": "就", "s": 409.923084, "e": 410.103083}, {"w": "落", "s": 410.103083, "e": 410.28308400000003}, {"w": "到", "s": 410.28308400000003, "e": 410.603083}, {"w": "which、", "s": 410.743084, "e": 410.773083}, {"w": "that", "s": 411.393083, "e": 411.853083}, {"w": "上。", "s": 411.883083, "e": 412.023083}, {"w": "这", "s": 412.558124, "e": 412.643123}, {"w": "就", "s": 412.643123, "e": 412.773124}, {"w": "是", "s": 412.773124, "e": 412.933124}, {"w": "第", "s": 412.933124, "e": 413.133125}, {"w": "一", "s": 413.133125, "e": 413.183124}, {"w": "层", "s": 413.183124, "e": 413.273124}, {"w": "判", "s": 413.273124, "e": 413.333124}, {"w": "断。", "s": 413.333124, "e": 413.393123}]}, {"key": "p08_2", "pi": 7, "si": 2, "text": "再往下查介词和逗号：介词后，指人换 whom，指物换 which；逗号后，that 不再出现。还有特殊先行词，最高级、序数词、all、only、不定代词，优先 that。三步依次查，前一步能定，就不用往下走。", "words": [{"w": "再", "s": 414.096, "e": 414.281}, {"w": "往", "s": 414.281, "e": 414.401}, {"w": "下", "s": 414.401, "e": 414.621}, {"w": "查", "s": 414.621, "e": 414.851}, {"w": "介", "s": 414.851, "e": 415.13100000000003}, {"w": "词", "s": 415.13100000000003, "e": 415.511}, {"w": "和", "s": 415.511, "e": 415.671}, {"w": "逗", "s": 415.671, "e": 415.861}, {"w": "号：", "s": 415.861, "e": 415.891}, {"w": "介", "s": 416.651, "e": 416.931}, {"w": "词", "s": 416.931, "e": 417.121}, {"w": "后，", "s": 417.121, "e": 417.38100000000003}, {"w": "指", "s": 417.571, "e": 417.921}, {"w": "人", "s": 417.921, "e": 418.221}, {"w": "换", "s": 418.261, "e": 418.611}, {"w": "whom，", "s": 418.611, "e": 419.111}, {"w": "指", "s": 419.361, "e": 419.601}, {"w": "物", "s": 419.601, "e": 419.991}, {"w": "换", "s": 420.031, "e": 420.411}, {"w": "which；", "s": 420.411, "e": 420.931}, {"w": "逗", "s": 421.3960417, "e": 421.571042}, {"w": "号", "s": 421.571042, "e": 421.801042}, {"w": "后，", "s": 421.801042, "e": 422.111041}, {"w": "that", "s": 422.361041, "e": 422.731042}, {"w": "不", "s": 422.771041, "e": 422.95104150000003}, {"w": "再", "s": 422.95104150000003, "e": 423.141042}, {"w": "出", "s": 423.141042, "e": 423.321041}, {"w": "现。", "s": 423.321041, "e": 423.611041}, {"w": "还", "s": 423.931084, "e": 424.151083}, {"w": "有", "s": 424.151083, "e": 424.301084}, {"w": "特", "s": 424.301084, "e": 424.611083}, {"w": "殊", "s": 424.611083, "e": 424.841084}, {"w": "先", "s": 424.841084, "e": 425.041084}, {"w": "行", "s": 425.041084, "e": 425.221084}, {"w": "词，", "s": 425.221084, "e": 425.591084}, {"w": "最", "s": 426.101083, "e": 426.271083}, {"w": "高", "s": 426.271083, "e": 426.441083}, {"w": "级、", "s": 426.441083, "e": 426.471084}, {"w": "序", "s": 426.921084, "e": 427.251084}, {"w": "数", "s": 427.251084, "e": 427.451083}, {"w": "词、", "s": 427.451083, "e": 427.481084}, {"w": "all、", "s": 428.651084, "e": 428.681083}, {"w": "only、", "s": 429.371084, "e": 429.401084}, {"w": "不", "s": 429.561084, "e": 429.701083}, {"w": "定", "s": 429.701083, "e": 429.891084}, {"w": "代", "s": 429.891084, "e": 430.141084}, {"w": "词，", "s": 430.141084, "e": 430.571084}, {"w": "优", "s": 430.881084, "e": 431.061084}, {"w": "先", "s": 431.061084, "e": 431.511085}, {"w": "that。", "s": 431.511085, "e": 431.981082}, {"w": "三", "s": 432.586126, "e": 432.821126}, {"w": "步", "s": 432.821126, "e": 433.061126}, {"w": "依", "s": 433.061126, "e": 433.231126}, {"w": "次", "s": 433.231126, "e": 433.441125}, {"w": "查，", "s": 433.441125, "e": 433.751125}, {"w": "前", "s": 434.061126, "e": 434.361125}, {"w": "一", "s": 434.361125, "e": 434.501125}, {"w": "步", "s": 434.501125, "e": 434.651126}, {"w": "能", "s": 434.651126, "e": 434.811126}, {"w": "定，", "s": 434.811126, "e": 435.011125}, {"w": "就", "s": 435.161126, "e": 435.401126}, {"w": "不", "s": 435.431125, "e": 435.641126}, {"w": "用", "s": 435.641126, "e": 435.861125}, {"w": "往", "s": 435.861125, "e": 435.901126}, {"w": "下", "s": 435.901126, "e": 435.961126}, {"w": "走。", "s": 435.961126, "e": 436.021125}]}, {"key": "p09_1", "pi": 8, "si": 1, "text": "好，练五道题，都用同一套问法。第一题：This is the boy ___ helped me。the boy 指人，helped 前面缺主语，所以 who 或者 that 都行。", "words": [{"w": "好，", "s": 436.8, "e": 437.115}, {"w": "练", "s": 437.385, "e": 437.595}, {"w": "五", "s": 437.595, "e": 437.875}, {"w": "道", "s": 437.875, "e": 438.095}, {"w": "题，", "s": 438.095, "e": 438.425}, {"w": "都", "s": 438.635, "e": 438.83500000000004}, {"w": "用", "s": 438.83500000000004, "e": 439.02500000000003}, {"w": "同", "s": 439.02500000000003, "e": 439.325}, {"w": "一", "s": 439.325, "e": 439.425}, {"w": "套", "s": 439.425, "e": 439.625}, {"w": "问", "s": 439.625, "e": 439.785}, {"w": "法。", "s": 439.785, "e": 440.045}, {"w": "第", "s": 440.4800416, "e": 440.55504160000004}, {"w": "一", "s": 440.55504160000004, "e": 440.5850416}, {"w": "题：", "s": 441.2250417, "e": 441.25504140000004}, {"w": "This", "s": 441.4750417, "e": 441.9150417}, {"w": "is", "s": 441.9450415, "e": 442.1450413}, {"w": "the", "s": 442.1450413, "e": 442.2650416}, {"w": "boy", "s": 442.2650416, "e": 442.8850415}, {"w": "___", "s": 443.0250414, "e": 443.05504160000004}, {"w": "helped", "s": 444.0150416, "e": 444.47504100000003}, {"w": "me。", "s": 444.47504100000003, "e": 444.7750414}, {"w": "the", "s": 445.395083, "e": 445.535083}, {"w": "boy", "s": 445.535083, "e": 445.9050825}, {"w": "指", "s": 445.97508300000004, "e": 446.10508200000004}, {"w": "人，", "s": 446.10508200000004, "e": 446.41508300000004}, {"w": "helped", "s": 446.825083, "e": 447.345083}, {"w": "前", "s": 447.445082, "e": 447.755083}, {"w": "面", "s": 447.755083, "e": 448.075083}, {"w": "缺", "s": 448.10508200000004, "e": 448.35508200000004}, {"w": "主", "s": 448.35508200000004, "e": 448.685082}, {"w": "语，", "s": 448.685082, "e": 448.97508300000004}, {"w": "所", "s": 449.195082, "e": 449.445082}, {"w": "以", "s": 449.445082, "e": 449.73508300000003}, {"w": "who", "s": 450.04508300000003, "e": 450.54508300000003}, {"w": "或", "s": 450.575083, "e": 450.73508300000003}, {"w": "者", "s": 450.73508300000003, "e": 450.935082}, {"w": "that", "s": 450.935082, "e": 451.41508300000004}, {"w": "都", "s": 451.515082, "e": 451.655083}, {"w": "行。", "s": 451.655083, "e": 451.715083}]}, {"key": "p09_2", "pi": 8, "si": 2, "text": "第二题：The book ___ I bought yesterday is interesting。the book 指物，bought 后面缺宾语，which 或 that 都可以；作宾语，这里还能直接把关系代词省掉。", "words": [{"w": "第", "s": 452.28, "e": 452.41499999999996}, {"w": "二", "s": 452.41499999999996, "e": 452.565}, {"w": "题：", "s": 452.565, "e": 452.59499999999997}, {"w": "The", "s": 453.43499999999995, "e": 453.575}, {"w": "book", "s": 453.575, "e": 454.135}, {"w": "___", "s": 454.265, "e": 454.29499999999996}, {"w": "I", "s": 455.275, "e": 455.455}, {"w": "bought", "s": 455.455, "e": 455.905}, {"w": "yesterday", "s": 455.905, "e": 456.74499999999995}, {"w": "is", "s": 456.825, "e": 457.16499999999996}, {"w": "interesting。", "s": 457.215, "e": 458.03499999999997}, {"w": "the", "s": 458.6450417, "e": 458.7850416}, {"w": "book", "s": 458.7850416, "e": 459.29504139999995}, {"w": "指", "s": 459.4450414, "e": 459.67504149999996}, {"w": "物，", "s": 459.67504149999996, "e": 460.06504199999995}, {"w": "bought", "s": 460.49504199999996, "e": 460.965041}, {"w": "后", "s": 461.00504099999995, "e": 461.24504199999996}, {"w": "面", "s": 461.24504199999996, "e": 461.465041}, {"w": "缺", "s": 461.515042, "e": 461.8850415}, {"w": "宾", "s": 461.8850415, "e": 462.265042}, {"w": "语，", "s": 462.265042, "e": 462.585042}, {"w": "which", "s": 463.04504099999997, "e": 463.49504199999996}, {"w": "或", "s": 463.54504099999997, "e": 463.74504199999996}, {"w": "that", "s": 463.74504199999996, "e": 464.225042}, {"w": "都", "s": 464.30504199999996, "e": 464.525041}, {"w": "可", "s": 464.525041, "e": 464.74504199999996}, {"w": "以；", "s": 464.74504199999996, "e": 465.035041}, {"w": "作", "s": 465.610084, "e": 465.715083}, {"w": "宾", "s": 465.715083, "e": 466.00508399999995}, {"w": "语，", "s": 466.00508399999995, "e": 466.285084}, {"w": "这", "s": 466.62508399999996, "e": 466.795083}, {"w": "里", "s": 466.795083, "e": 466.985084}, {"w": "还", "s": 467.11508399999997, "e": 467.355084}, {"w": "能", "s": 467.355084, "e": 467.515084}, {"w": "直", "s": 467.515084, "e": 467.80508399999997}, {"w": "接", "s": 467.80508399999997, "e": 468.015084}, {"w": "把", "s": 468.015084, "e": 468.19508399999995}, {"w": "关", "s": 468.19508399999995, "e": 468.37508299999996}, {"w": "系", "s": 468.37508299999996, "e": 468.50508399999995}, {"w": "代", "s": 468.50508399999995, "e": 468.67508399999997}, {"w": "词", "s": 468.67508399999997, "e": 468.86508299999997}, {"w": "省", "s": 468.86508299999997, "e": 469.145084}, {"w": "掉。", "s": 469.25508399999995, "e": 469.44508499999995}]}, {"key": "p09_3", "pi": 8, "si": 3, "text": "第三题：This is the pen with ___ he wrote the letter。介词 with 已经站在空格前面了，指物就只剩 which，that 进不来。", "words": [{"w": "第", "s": 469.752, "e": 469.897}, {"w": "三", "s": 469.897, "e": 470.03700000000003}, {"w": "题：", "s": 470.34700000000004, "e": 470.377}, {"w": "This", "s": 470.857, "e": 471.187}, {"w": "is", "s": 471.187, "e": 471.327}, {"w": "the", "s": 471.327, "e": 471.427}, {"w": "pen", "s": 471.427, "e": 472.027}, {"w": "with", "s": 472.127, "e": 472.677}, {"w": "___", "s": 472.857, "e": 472.887}, {"w": "he", "s": 474.007, "e": 474.247}, {"w": "wrote", "s": 474.247, "e": 474.757}, {"w": "the", "s": 474.807, "e": 474.947}, {"w": "letter。", "s": 474.947, "e": 475.507}, {"w": "介", "s": 476.0970418, "e": 476.35704150000004}, {"w": "词", "s": 476.35704150000004, "e": 476.807042}, {"w": "with", "s": 476.8870417, "e": 477.477042}, {"w": "已", "s": 477.7170416, "e": 477.757041}, {"w": "经", "s": 477.757041, "e": 477.967042}, {"w": "站", "s": 477.967042, "e": 478.157042}, {"w": "在", "s": 478.157042, "e": 478.257041}, {"w": "空", "s": 478.257041, "e": 478.497042}, {"w": "格", "s": 478.497042, "e": 478.60704150000004}, {"w": "前", "s": 478.60704150000004, "e": 478.847041}, {"w": "面", "s": 478.847041, "e": 479.017041}, {"w": "了，", "s": 479.017041, "e": 479.207042}, {"w": "指", "s": 479.60704150000004, "e": 479.85704150000004}, {"w": "物", "s": 479.85704150000004, "e": 480.23704200000003}, {"w": "就", "s": 480.267041, "e": 480.457042}, {"w": "只", "s": 480.457042, "e": 480.687041}, {"w": "剩", "s": 480.687041, "e": 481.087041}, {"w": "which，", "s": 481.277042, "e": 481.867042}, {"w": "that", "s": 482.017041, "e": 482.497042}, {"w": "进", "s": 482.587041, "e": 482.747042}, {"w": "不", "s": 482.747042, "e": 482.807042}, {"w": "来。", "s": 482.807042, "e": 482.867042}]}, {"key": "p09_4", "pi": 8, "si": 4, "text": "第四题：My sister, ___ is a nurse, works hard。逗号后只是补充说明，指人用 who，这里不能用 that。", "words": [{"w": "第", "s": 483.384, "e": 483.54900000000004}, {"w": "四", "s": 483.54900000000004, "e": 483.759}, {"w": "题：", "s": 483.759, "e": 483.789}, {"w": "My", "s": 484.47900000000004, "e": 484.72900000000004}, {"w": "sister,", "s": 484.72900000000004, "e": 485.35900000000004}, {"w": "___", "s": 485.73900000000003, "e": 485.769}, {"w": "is", "s": 486.749, "e": 486.97900000000004}, {"w": "a", "s": 486.97900000000004, "e": 487.029}, {"w": "nurse,", "s": 487.029, "e": 487.66900000000004}, {"w": "works", "s": 487.829, "e": 488.389}, {"w": "hard。", "s": 488.389, "e": 489.019}, {"w": "逗", "s": 489.4790418, "e": 489.6490414}, {"w": "号", "s": 489.6490414, "e": 489.8490416}, {"w": "后", "s": 489.8490416, "e": 490.1490414}, {"w": "只", "s": 490.18904130000004, "e": 490.3090417}, {"w": "是", "s": 490.3090417, "e": 490.4290416}, {"w": "补", "s": 490.4290416, "e": 490.5990416}, {"w": "充", "s": 490.5990416, "e": 490.7790415}, {"w": "说", "s": 490.7790415, "e": 491.0190417}, {"w": "明，", "s": 491.0190417, "e": 491.2490417}, {"w": "指", "s": 491.729041, "e": 492.069041}, {"w": "人", "s": 492.069041, "e": 492.379042}, {"w": "用", "s": 492.469041, "e": 492.73904150000004}, {"w": "who，", "s": 492.73904150000004, "e": 493.269041}, {"w": "这", "s": 493.569041, "e": 493.779041}, {"w": "里", "s": 493.779041, "e": 493.899041}, {"w": "不", "s": 493.899041, "e": 494.109041}, {"w": "能", "s": 494.109041, "e": 494.23904150000004}, {"w": "用", "s": 494.23904150000004, "e": 494.42904200000004}, {"w": "that。", "s": 494.42904200000004, "e": 494.979041}]}, {"key": "p09_5", "pi": 8, "si": 5, "text": "第五题：This is the best film ___ I have ever seen。先行词被最高级 the best 限定了，这时候就用 that。你看，五道题走的是同一条路：先行词指什么、从句缺什么、有没有介词或逗号。", "words": [{"w": "第", "s": 495.048, "e": 495.183}, {"w": "五", "s": 495.183, "e": 495.373}, {"w": "题：", "s": 495.373, "e": 495.403}, {"w": "This", "s": 496.233, "e": 496.593}, {"w": "is", "s": 496.593, "e": 496.813}, {"w": "the", "s": 496.813, "e": 496.953}, {"w": "best", "s": 496.953, "e": 497.513}, {"w": "film", "s": 497.513, "e": 498.043}, {"w": "___", "s": 499.203, "e": 499.323}, {"w": "I", "s": 499.323, "e": 499.483}, {"w": "have", "s": 499.483, "e": 499.823}, {"w": "ever", "s": 499.873, "e": 500.293}, {"w": "seen。", "s": 500.293, "e": 500.793}, {"w": "先", "s": 501.5130416, "e": 501.7430417}, {"w": "行", "s": 501.7430417, "e": 501.9130417}, {"w": "词", "s": 501.9130417, "e": 502.2230417}, {"w": "被", "s": 502.2230417, "e": 502.4230415}, {"w": "最", "s": 502.4230415, "e": 502.7030417}, {"w": "高", "s": 502.7030417, "e": 502.9430415}, {"w": "级", "s": 502.9430415, "e": 503.313041}, {"w": "the", "s": 503.463041, "e": 503.633041}, {"w": "best", "s": 503.633041, "e": 504.243042}, {"w": "限", "s": 504.40304150000003, "e": 504.633041}, {"w": "定", "s": 504.633041, "e": 504.813041}, {"w": "了，", "s": 504.813041, "e": 504.993042}, {"w": "这", "s": 505.283042, "e": 505.503042}, {"w": "时", "s": 505.503042, "e": 505.643041}, {"w": "候", "s": 505.643041, "e": 505.863042}, {"w": "就", "s": 505.90304150000003, "e": 506.103041}, {"w": "用", "s": 506.103041, "e": 506.303041}, {"w": "that。", "s": 506.303041, "e": 506.40304150000003}, {"w": "你", "s": 507.363083, "e": 507.453083}, {"w": "看，", "s": 507.453083, "e": 507.713083}, {"w": "五", "s": 507.9030825, "e": 508.053083}, {"w": "道", "s": 508.053083, "e": 508.233082}, {"w": "题", "s": 508.233082, "e": 508.493083}, {"w": "走", "s": 508.493083, "e": 508.673083}, {"w": "的", "s": 508.673083, "e": 508.743083}, {"w": "是", "s": 508.743083, "e": 508.863083}, {"w": "同", "s": 508.863083, "e": 509.113083}, {"w": "一", "s": 509.113083, "e": 509.213083}, {"w": "条", "s": 509.213083, "e": 509.483082}, {"w": "路：", "s": 509.483082, "e": 509.513082}, {"w": "先", "s": 510.003083, "e": 510.273082}, {"w": "行", "s": 510.273082, "e": 510.493083}, {"w": "词", "s": 510.493083, "e": 510.793083}, {"w": "指", "s": 510.793083, "e": 511.053083}, {"w": "什", "s": 511.053083, "e": 511.273082}, {"w": "么、", "s": 511.273082, "e": 511.303083}, {"w": "从", "s": 511.91812500000003, "e": 512.053125}, {"w": "句", "s": 512.053125, "e": 512.303125}, {"w": "缺", "s": 512.303125, "e": 512.643125}, {"w": "什", "s": 512.643125, "e": 512.823126}, {"w": "么、", "s": 512.823126, "e": 512.853124}, {"w": "有", "s": 513.333126, "e": 513.523124}, {"w": "没", "s": 513.523124, "e": 513.713125}, {"w": "有", "s": 513.713125, "e": 513.773124}, {"w": "介", "s": 513.773124, "e": 514.113125}, {"w": "词", "s": 514.113125, "e": 514.473125}, {"w": "或", "s": 514.473125, "e": 514.663124}, {"w": "逗", "s": 514.663124, "e": 514.853124}, {"w": "号。", "s": 514.853124, "e": 515.143125}]}, {"key": "p10_1", "pi": 9, "si": 1, "text": "最后我们把方法收成三步。看这句：The best friend that I have is Lily。the best friend 是先行词，指人；从句 I have 后面缺宾语。第一步先定先行词，指人，就在 who 和 that 里挑。", "words": [{"w": "最", "s": 515.328, "e": 515.453}, {"w": "后", "s": 515.453, "e": 515.673}, {"w": "我", "s": 515.703, "e": 515.783}, {"w": "们", "s": 515.783, "e": 515.903}, {"w": "把", "s": 515.903, "e": 516.053}, {"w": "方", "s": 516.053, "e": 516.303}, {"w": "法", "s": 516.303, "e": 516.563}, {"w": "收", "s": 516.563, "e": 516.7629999999999}, {"w": "成", "s": 516.7629999999999, "e": 516.943}, {"w": "三", "s": 516.943, "e": 517.193}, {"w": "步。", "s": 517.193, "e": 517.423}, {"w": "看", "s": 517.9080415999999, "e": 518.0230417}, {"w": "这", "s": 518.0230417, "e": 518.1630415}, {"w": "句：", "s": 518.1630415, "e": 518.1930417}, {"w": "The", "s": 518.9630417, "e": 519.0930416}, {"w": "best", "s": 519.0930416, "e": 519.5830416}, {"w": "friend", "s": 519.5830416, "e": 520.1330413}, {"w": "that", "s": 520.163042, "e": 520.363042}, {"w": "I", "s": 520.363042, "e": 520.5130414}, {"w": "have", "s": 520.5130414, "e": 521.033042}, {"w": "is", "s": 521.1030416, "e": 521.3430414}, {"w": "Lily。", "s": 521.3430414, "e": 521.8330416}, {"w": "the", "s": 522.443083, "e": 522.583083}, {"w": "best", "s": 522.583083, "e": 523.073083}, {"w": "friend", "s": 523.073083, "e": 523.6430829999999}, {"w": "是", "s": 523.753083, "e": 524.083083}, {"w": "先", "s": 524.083083, "e": 524.363083}, {"w": "行", "s": 524.363083, "e": 524.573083}, {"w": "词，", "s": 524.573083, "e": 524.9030829999999}, {"w": "指", "s": 525.163083, "e": 525.413083}, {"w": "人；", "s": 525.413083, "e": 525.743083}, {"w": "从", "s": 526.2881249999999, "e": 526.5231249999999}, {"w": "句", "s": 526.5231249999999, "e": 526.8931245}, {"w": "I", "s": 527.223125, "e": 527.433125}, {"w": "have", "s": 527.433125, "e": 528.013125}, {"w": "后", "s": 528.1531249999999, "e": 528.433125}, {"w": "面", "s": 528.433125, "e": 528.623125}, {"w": "缺", "s": 528.6631249999999, "e": 528.933125}, {"w": "宾", "s": 528.933125, "e": 529.133125}, {"w": "语。", "s": 529.133125, "e": 529.1631249999999}, {"w": "第", "s": 529.973166, "e": 530.1531659999999}, {"w": "一", "s": 530.1531659999999, "e": 530.203166}, {"w": "步", "s": 530.203166, "e": 530.453166}, {"w": "先", "s": 530.523166, "e": 530.853166}, {"w": "定", "s": 530.853166, "e": 531.073166}, {"w": "先", "s": 531.073166, "e": 531.333165}, {"w": "行", "s": 531.333165, "e": 531.563167}, {"w": "词，", "s": 531.563167, "e": 531.9331649999999}, {"w": "指", "s": 532.223166, "e": 532.503167}, {"w": "人，", "s": 532.503167, "e": 532.823167}, {"w": "就", "s": 533.113166, "e": 533.273166}, {"w": "在", "s": 533.273166, "e": 533.623166}, {"w": "who", "s": 533.823167, "e": 534.2931659999999}, {"w": "和", "s": 534.353166, "e": 534.623166}, {"w": "that", "s": 534.623166, "e": 535.013165}, {"w": "里", "s": 535.113166, "e": 535.223166}, {"w": "挑。", "s": 535.223166, "e": 535.513165}]}, {"key": "p10_2", "pi": 9, "si": 2, "text": "第二步看成分：缺主语不能省，缺宾语可省。这里 I have 后面缺宾语，所以关系代词可以省，句子照样成立。", "words": [{"w": "第", "s": 535.776, "e": 535.911}, {"w": "二", "s": 535.911, "e": 536.091}, {"w": "步", "s": 536.091, "e": 536.351}, {"w": "看", "s": 536.4609999999999, "e": 536.7109999999999}, {"w": "成", "s": 536.7109999999999, "e": 537.0509999999999}, {"w": "分：", "s": 537.0509999999999, "e": 537.0809999999999}, {"w": "缺", "s": 537.851, "e": 538.161}, {"w": "主", "s": 538.161, "e": 538.521}, {"w": "语", "s": 538.521, "e": 538.7909999999999}, {"w": "不", "s": 538.7909999999999, "e": 539.001}, {"w": "能", "s": 539.001, "e": 539.131}, {"w": "省，", "s": 539.131, "e": 539.4509999999999}, {"w": "缺", "s": 539.6909999999999, "e": 539.9609999999999}, {"w": "宾", "s": 539.9609999999999, "e": 540.3009999999999}, {"w": "语", "s": 540.3009999999999, "e": 540.631}, {"w": "可", "s": 540.6809999999999, "e": 541.021}, {"w": "省。", "s": 541.021, "e": 541.3109999999999}, {"w": "这", "s": 541.9110416999999, "e": 542.0710419999999}, {"w": "里", "s": 542.0710419999999, "e": 542.351042}, {"w": "I", "s": 542.6210418, "e": 542.8310419999999}, {"w": "have", "s": 542.8310419999999, "e": 543.2110419999999}, {"w": "后", "s": 543.2110419999999, "e": 543.381042}, {"w": "面", "s": 543.381042, "e": 543.6410417}, {"w": "缺", "s": 543.6810416999999, "e": 544.001042}, {"w": "宾", "s": 544.001042, "e": 544.3310419999999}, {"w": "语，", "s": 544.3310419999999, "e": 544.531042}, {"w": "所", "s": 544.891042, "e": 545.111042}, {"w": "以", "s": 545.111042, "e": 545.3810414999999}, {"w": "关", "s": 545.531042, "e": 545.731042}, {"w": "系", "s": 545.731042, "e": 545.891042}, {"w": "代", "s": 545.891042, "e": 546.0810419999999}, {"w": "词", "s": 546.0810419999999, "e": 546.361042}, {"w": "可", "s": 546.361042, "e": 546.611042}, {"w": "以", "s": 546.611042, "e": 546.751042}, {"w": "省，", "s": 546.751042, "e": 547.011043}, {"w": "句", "s": 547.291041, "e": 547.541041}, {"w": "子", "s": 547.541041, "e": 547.6810419999999}, {"w": "照", "s": 547.6810419999999, "e": 547.9710419999999}, {"w": "样", "s": 547.9710419999999, "e": 548.0910425}, {"w": "成", "s": 548.0910425, "e": 548.151042}, {"w": "立。", "s": 548.151042, "e": 548.2110409999999}]}, {"key": "p10_3", "pi": 9, "si": 3, "text": "第三步是收口。前面有 the best、the first、all、only，优先用 that；有介词或逗号，that 退场，指物换 which，指人换 whom 或者 who。所以这句就用 that，作宾语也能直接省掉。三步走完，答案就闭合了。", "words": [{"w": "第", "s": 548.856, "e": 549.001}, {"w": "三", "s": 549.001, "e": 549.181}, {"w": "步", "s": 549.181, "e": 549.411}, {"w": "是", "s": 549.411, "e": 549.561}, {"w": "收", "s": 549.561, "e": 549.761}, {"w": "口。", "s": 549.761, "e": 550.151}, {"w": "前", "s": 550.6960416, "e": 550.8010417}, {"w": "面", "s": 550.8010417, "e": 550.9710417}, {"w": "有", "s": 550.9710417, "e": 551.3210416}, {"w": "the", "s": 551.3810416, "e": 551.4410415}, {"w": "best、", "s": 551.4410415, "e": 551.4710417}, {"w": "the", "s": 552.2610417, "e": 552.4810415}, {"w": "first、", "s": 552.9910417, "e": 553.021042}, {"w": "all、", "s": 554.0010415, "e": 554.0310417}, {"w": "only，", "s": 554.2410417, "e": 554.871042}, {"w": "优", "s": 555.141042, "e": 555.2910414}, {"w": "先", "s": 555.2910414, "e": 555.5610414}, {"w": "用", "s": 555.5610414, "e": 555.8010417}, {"w": "that；", "s": 555.931042, "e": 556.4010416}, {"w": "有", "s": 556.856084, "e": 557.021084}, {"w": "介", "s": 557.021084, "e": 557.281084}, {"w": "词", "s": 557.281084, "e": 557.621084}, {"w": "或", "s": 557.621084, "e": 557.8110839999999}, {"w": "逗", "s": 557.8110839999999, "e": 558.031084}, {"w": "号，", "s": 558.031084, "e": 558.301084}, {"w": "that", "s": 558.511084, "e": 558.841084}, {"w": "退", "s": 558.881084, "e": 559.0610839999999}, {"w": "场，", "s": 559.0610839999999, "e": 559.391084}, {"w": "指", "s": 559.751084, "e": 559.951084}, {"w": "物", "s": 559.951084, "e": 560.261084}, {"w": "换", "s": 560.291083, "e": 560.661084}, {"w": "which，", "s": 560.661084, "e": 561.121083}, {"w": "指", "s": 561.371083, "e": 561.601084}, {"w": "人", "s": 561.601084, "e": 561.881084}, {"w": "换", "s": 561.961083, "e": 562.351084}, {"w": "whom", "s": 562.351084, "e": 562.821084}, {"w": "或", "s": 562.891084, "e": 563.081084}, {"w": "者", "s": 563.081084, "e": 563.271084}, {"w": "who。", "s": 563.361084, "e": 563.541083}, {"w": "所", "s": 564.176126, "e": 564.281125}, {"w": "以", "s": 564.281125, "e": 564.4411259999999}, {"w": "这", "s": 564.4411259999999, "e": 564.6311254999999}, {"w": "句", "s": 564.6311254999999, "e": 564.851126}, {"w": "就", "s": 564.851126, "e": 565.021125}, {"w": "用", "s": 565.021125, "e": 565.221126}, {"w": "that，", "s": 565.221126, "e": 565.601125}, {"w": "作", "s": 565.991126, "e": 566.131126}, {"w": "宾", "s": 566.131126, "e": 566.411126}, {"w": "语", "s": 566.411126, "e": 566.651126}, {"w": "也", "s": 566.721126, "e": 566.861125}, {"w": "能", "s": 566.861125, "e": 567.001126}, {"w": "直", "s": 567.001126, "e": 567.211125}, {"w": "接", "s": 567.211125, "e": 567.351125}, {"w": "省", "s": 567.351125, "e": 567.641126}, {"w": "掉。", "s": 567.641126, "e": 567.881126}, {"w": "三", "s": 568.396167, "e": 568.571166}, {"w": "步", "s": 568.571166, "e": 568.711167}, {"w": "走", "s": 568.711167, "e": 568.851167}, {"w": "完，", "s": 568.851167, "e": 569.051168}, {"w": "答", "s": 569.271167, "e": 569.4511669999999}, {"w": "案", "s": 569.4511669999999, "e": 569.5811659999999}, {"w": "就", "s": 569.5811659999999, "e": 569.711167}, {"w": "闭", "s": 569.711167, "e": 569.851167}, {"w": "合", "s": 569.851167, "e": 570.061166}, {"w": "了。", "s": 570.061166, "e": 570.241166}]}], "duration": 570.552, "markers": [{"t": 8.595, "te": 9.535, "kind": "circle", "text": "先行词", "scope": ".bubble"}, {"t": 33.465, "te": 33.775, "kind": "hl", "text": "who", "scope": ".card"}, {"t": 36.565, "te": 36.915, "kind": "circle", "text": "which", "scope": ".card"}, {"t": 60.735, "te": 61.005, "kind": "hl", "text": "who"}, {"t": 76.867, "te": 77.357, "kind": "hl", "text": "which"}, {"t": 127.503, "te": 128.163, "kind": "hl", "text": "宾语", "scope": ".steps"}, {"t": 144.643, "te": 145.313, "kind": "under", "text": "不可省", "scope": ".matrix", "occ": 1}, {"t": 151.487, "te": 151.827, "kind": "circle", "text": "that", "scope": ".dia-slot"}, {"t": 195.291, "te": 196.911, "kind": "hl", "text": "优先或必须用", "scope": ".tree"}, {"t": 212.945, "te": 213.295, "kind": "circle", "text": "All", "scope": ".dia-slot"}, {"t": 237.411, "te": 237.831, "kind": "hl", "text": "all", "scope": ".accordion"}, {"t": 287.663, "te": 287.893, "kind": "circle", "text": "which", "scope": ".dia-slot"}, {"t": 306.763, "te": 307.353, "kind": "hl", "text": "逗号后"}, {"t": 338.339, "te": 338.679, "kind": "circle", "text": "who", "scope": ".dia-slot"}, {"t": 369.391, "te": 369.721, "kind": "hl", "text": "whom"}, {"t": 385.103, "te": 385.873, "kind": "under", "text": "不用 that"}, {"t": 430.881, "te": 431.981, "kind": "hl", "text": "优先 that", "scope": ".ctable"}, {"t": 450.045, "te": 450.545, "kind": "hl", "text": "who", "scope": ".vline", "occ": 1}, {"t": 472.127, "te": 472.677, "kind": "circle", "text": "with", "scope": ".vline"}, {"t": 520.163, "te": 520.363, "kind": "circle", "text": "that", "scope": ".dia-slot"}, {"t": 540.681, "te": 541.311, "kind": "under", "text": "可省", "scope": ".ladder"}, {"t": 555.141, "te": 555.561, "kind": "hl", "text": "优先", "scope": ".card"}], "dropped": [{"key": "p08_2", "cue": "介词", "reason": "顺序游标已越过触发词：p08_2 cue='介词'，可改用 cue_occ"}, {"key": "p09_5", "cue": "the best", "reason": "标记触发词未找到：p09_5 cue='the best'"}]};  // 讲课视频模式注入 {full,cuts,steps,duration}；为空时播放按钮走定时连播兜底
+const PAGES = [{"k": "Lead-in", "t": "关系代词不是随便挑的，先看先行词", "sub": "定语从句里 who、which、that 的分工，本质上由先行词和从句成分共同决定。", "tip": "选谁，先看先行词指人还是指物。", "s": 2, "body": "<div class=\"split\"><div class=\"dia-slot\"></div><div class=\"side\"><div class=\"bubble\">先找先行词：这句话在说谁？</div><div class=\"card topbar\" data-s=\"2\"><b>先定大方向</b><p>the girl 指人，从句缺主语，所以 <span class=\"hlmark\">who</span> 或 that 都能用；<span class=\"hlmark\">which</span> 只指物，不适用。</p></div><div class=\"notice success\" data-s=\"2\"><span class=\"ni\">结论</span><span>关系代词先看先行词指人还是指物，再进从句看成分。</span></div></div></div>", "dia": {"cap": "The girl who won the prize is my sister.", "rows": [{"top": "整句", "toks": [{"t": "The", "r": "plain"}, {"t": "girl", "r": "subj", "lab": "先行词", "labat": "up"}, {"t": "who", "r": "conn"}, {"t": "won", "r": "pred"}, {"t": "the", "r": "plain"}, {"t": "prize", "r": "obj"}, {"t": "is", "r": "pred"}, {"t": "my", "r": "plain"}, {"t": "sister", "r": "obj"}]}]}, "vo": ["先看这句话在说谁：the girl 是先行词，指人，这是第一条线索。", "从句缺主语，指人的 who 和 that 都能用；which 只指物，不适用。"], "marks": [{"si": 1, "text": "先行词", "kind": "circle", "scope": ".bubble"}, {"si": 2, "text": "who", "kind": "hl", "scope": ".card"}, {"si": 2, "text": "which", "kind": "circle", "scope": ".card"}]}, {"k": "Basic Rule", "t": "指人用 who，指物用 which", "sub": "先行词是人时优先 who，是物时优先 which；这一层分工只看先行词，不看别的。", "tip": "人 who，物 which，先按先行词定大方向。", "s": 3, "body": "<div class=\"stack\"><div class=\"dia-slot\"></div><table class=\"ctable\"><thead><tr><th>先行词</th><th>关系代词</th><th>从句中作</th><th>从句部分</th></tr></thead><tbody><tr data-s=\"2\"><td>指人：the man</td><td>who（也可 that）</td><td>主语或宾语</td><td>who lives next door</td></tr><tr data-s=\"3\"><td>指物、动物、抽象概念：the book</td><td>which（也可 that）</td><td>主语或宾语</td><td>which is on the desk</td></tr></tbody></table><div class=\"notice info\" data-s=\"3\"><span class=\"ni\">要点</span><span>关系代词在从句里必须占一个成分：占主语位置不能省，占宾语位置才可以省。</span></div></div>", "dia": {"cap": "两个分句，两种先行词", "rows": [{"top": "指人", "toks": [{"t": "The", "r": "plain"}, {"t": "man", "r": "subj", "lab": "先行词", "labat": "up"}, {"t": "who", "r": "conn"}, {"t": "lives", "r": "pred"}, {"t": "next", "r": "plain"}, {"t": "door", "r": "plain"}, {"t": "is", "r": "pred"}, {"t": "a", "r": "plain"}, {"t": "doctor", "r": "obj"}]}, {"top": "指物", "toks": [{"t": "The", "r": "plain"}, {"t": "book", "r": "subj", "lab": "先行词", "labat": "up"}, {"t": "which", "r": "conn"}, {"t": "is", "r": "pred"}, {"t": "on", "r": "plain"}, {"t": "the", "r": "plain"}, {"t": "desk", "r": "plain"}, {"t": "is", "r": "pred"}, {"t": "mine", "r": "obj"}]}]}, "vo": ["先看上面这句：the man 是先行词，指人，后面的从句缺一个主语。", "指人就用 who，它顶住从句的主语位置，lives 才有谁来做这个动作。", "把先行词换成 the book，指物就换 which；它同样要在从句里占一个成分。"], "marks": [{"si": 2, "text": "who", "kind": "hl"}, {"si": 3, "text": "which", "kind": "hl"}]}, {"k": "Function Check", "t": "先判断关系代词在从句里做什么成分", "sub": "同样指物、同样可选 which，作主语还是作宾语，决定了它能不能省略。", "tip": "先划从句，再看空格缺主语还是缺宾语。", "s": 4, "body": "<div class=\"stack\"><div class=\"dia-slot\"></div><div class=\"steps\"><div class=\"step\"><h4>找先行词</h4><p>the film 指物，先把大方向定在 which / that 上</p></div><div class=\"step\" data-s=\"2\"><h4>划从句</h4><p>从 which 开始，到 last night 收住，saw 是从句的谓语</p></div><div class=\"step\" data-s=\"3\"><h4>看缺什么</h4><p>saw 后面缺宾语，关系代词占的就是宾语位置，所以可以省略</p></div></div><div class=\"matrix-wrap\" data-s=\"4\"><div class=\"matrix\" style=\"--mc:3\"><div class=\"mcell mhead\"></div><div class=\"mcell mhead\">作主语</div><div class=\"mcell mhead\">作宾语</div><div class=\"mcell mrowh\">指人</div><div class=\"mcell\">who/that 不可省</div><div class=\"mcell\">who/that/whom 可省</div><div class=\"mcell mrowh\">指物</div><div class=\"mcell\">which/that 不可省</div><div class=\"mcell\">which/that 可省</div></div></div></div>", "dia": {"cap": "The film which we saw last night was boring.", "rows": [{"top": "主句主干", "toks": [{"t": "The", "r": "plain"}, {"t": "film", "r": "subj", "lab": "先行词", "labat": "up"}, {"t": "was", "r": "pred"}, {"t": "boring", "r": "obj"}]}, {"top": "定语从句", "toks": [{"t": "which", "r": "conn", "lab": "作宾语", "labat": "down"}, {"t": "we", "r": "subj"}, {"t": "saw", "r": "pred", "lab": "缺宾语", "labat": "up"}, {"t": "last", "r": "plain"}, {"t": "night", "r": "plain"}]}]}, "vo": ["先看这句话：the film 是先行词，后面接了一整个定语从句。", "划从句：从 which 起，到 last night 收住，saw 是它的谓语。", "saw 后面缺宾语，关系代词占的就是这个位置，所以可以省。", "换成作主语，它顶着主语位置，一省从句就没主语了。"], "marks": [{"si": 3, "text": "宾语", "kind": "hl", "scope": ".steps"}, {"si": 4, "text": "不可省", "kind": "under", "scope": ".matrix", "occ": 1}]}, {"k": "That's Range", "t": "that 既能指人又能指物，但不是万能", "sub": "that 可以替代 who 或 which，可是碰上介词、逗号，或者碰上最高级、all 这类先行词，答案就变了。", "tip": "that 好用，但要看场合。", "s": 4, "body": "<div class=\"stack\"><div class=\"dia-slot\"></div><div class=\"tree\"><div class=\"tree-node root\"><span class=\"tn-label\">先查结构：有没有介词或逗号？</span><div class=\"tree-children\"><div class=\"tree-node\" data-s=\"3\"><span class=\"tn-label\">有 → 不能用 that：介词后指物用 which，逗号后指物用 which、指人用 who</span></div><div class=\"tree-node\" data-s=\"4\"><span class=\"tn-label\">没有 → 再看先行词</span><div class=\"tree-children\"><div class=\"tree-node\" data-s=\"4\"><span class=\"tn-label\">最高级、序数词、all / only、既有人又有物 → 优先或必须用 that</span></div><div class=\"tree-node\" data-s=\"4\"><span class=\"tn-label\">普通先行词 → who / which / that 都能用，按先行词指人指物挑</span></div></div></div></div></div></div><div class=\"notice warn\" data-s=\"3\"><span class=\"ni\">易错</span><span>in that、of that 这样的写法不成立，介词后面站不住 that。</span></div></div>", "dia": {"cap": "This is the best film that I have ever seen.", "rows": [{"top": "主句", "toks": [{"t": "This", "r": "subj"}, {"t": "is", "r": "pred"}, {"t": "the", "r": "plain"}, {"t": "best", "r": "plain", "lab": "最高级", "labat": "up"}, {"t": "film", "r": "obj", "lab": "先行词", "labat": "down"}]}, {"top": "定语从句", "toks": [{"t": "that", "r": "conn", "lab": "作宾语", "labat": "down"}, {"t": "I", "r": "subj"}, {"t": "have", "r": "pred"}, {"t": "ever", "r": "plain"}, {"t": "seen", "r": "plain"}]}]}, "vo": ["看这句：film 前面有 best，先行词被最高级限定，这里就站 that。", "但 that 不是万能，先查结构里有没有介词、有没有逗号。", "有介词、有逗号，that 就得退场，介词后指物换成 which。", "没有这两样再看先行词：最高级、序数词、all、only 优先 that，普通的三个都行。"], "marks": [{"si": 1, "text": "that", "kind": "circle", "scope": ".dia-slot"}, {"si": 4, "text": "优先或必须用", "kind": "hl", "scope": ".tree"}]}, {"k": "Only That", "t": "这些情况优先用 that", "sub": "先行词被最高级、序数词、only 等强化，或本身就是 all、everything 这类不定代词时，that 更自然甚至必须。", "tip": "最高级、序数词、all、only、不定代词后，优先 that。", "s": 5, "body": "<div class=\"split\"><div class=\"dia-slot\"></div><div class=\"side\"><div class=\"accordion\"><div class=\"acc\"><div class=\"acc-head\">先行词被最高级、序数词修饰<span class=\"ar\">+</span></div><div class=\"acc-body\" data-s=\"2\">the best film <span class=\"hlmark\">that</span> I have ever seen；the first thing <span class=\"hlmark\">that</span> I noticed。先行词被 the best、the first 这类词锁定，that 最稳。</div></div><div class=\"acc\"><div class=\"acc-head\">先行词是不定代词<span class=\"ar\">+</span></div><div class=\"acc-body\" data-s=\"3\">All <span class=\"hlmark\">that</span> he said is true。all、everything、nothing、anything 本身就是不定代词，后面接 that。</div></div><div class=\"acc\"><div class=\"acc-head\">先行词被 only、very、same 修饰<span class=\"ar\">+</span></div><div class=\"acc-body\" data-s=\"4\">This is the only book <span class=\"hlmark\">that</span> he keeps。only、very、same 把先行词收到唯一，从句用 that 更自然。</div></div><div class=\"acc\"><div class=\"acc-head\">先行词既指人又指物<span class=\"ar\">+</span></div><div class=\"acc-body\" data-s=\"5\">The people and the things <span class=\"hlmark\">that</span> he described。一处先行词既有人又有物，who 和 which 都只能管一半，只有 that 全管。</div></div></div></div></div>", "dia": {"cap": "All that he said is true.", "rows": [{"top": "主句", "toks": [{"t": "All", "r": "subj", "lab": "不定代词", "labat": "up"}, {"t": "is", "r": "pred"}, {"t": "true", "r": "obj"}]}, {"top": "定语从句", "toks": [{"t": "that", "r": "conn", "lab": "作宾语", "labat": "down"}, {"t": "he", "r": "subj"}, {"t": "said", "r": "pred"}]}]}, "vo": ["先看这句：All 就是先行词，它本身是个不定代词。", "从句里 he said 缺宾语，that 顶这个位置，All that he said 就闭合了。", "先行词是 all、everything、nothing、anything，都用 that 来管。", "被 only、very、same 收到唯一，或前面有 the best、the first，也优先 that。", "先行词既有人又有物，who 和 which 各管一半，只有 that 能全管。"], "marks": [{"si": 1, "text": "All", "kind": "circle", "scope": ".dia-slot"}, {"si": 3, "text": "all", "kind": "hl", "scope": ".accordion"}]}, {"k": "Only Which", "t": "这些情况只能用 which，不能用 that", "sub": "介词后面、逗号引出的非限制性从句、以及指代整个主句时，that 都站不住，只能用 which。", "tip": "介词后和非限制性从句，that 请退场。", "s": 4, "body": "<div class=\"stack\"><div class=\"dia-slot\"></div><div class=\"nodeflow\" data-s=\"2\"><span class=\"nd main\">介词后</span><span class=\"arr\">→</span><span class=\"nd\">指物用 which、指人用 whom</span><span class=\"arr\">→</span><span class=\"nd\">that ✗</span></div><div class=\"nodeflow\" data-s=\"3\"><span class=\"nd main\">逗号后（非限制性）</span><span class=\"arr\">→</span><span class=\"nd\">指物用 which、指人用 who</span><span class=\"arr\">→</span><span class=\"nd\">that ✗</span></div><div class=\"nodeflow\" data-s=\"4\"><span class=\"nd main\">指代整个主句</span><span class=\"arr\">→</span><span class=\"nd\">只用 which</span><span class=\"arr\">→</span><span class=\"nd\">that ✗</span></div><div class=\"notice info\" data-s=\"4\"><span class=\"ni\">补充</span><span>这里的 which 在从句里照样要占成分：作主语时不可省，作宾语时才可以省。</span></div></div>", "dia": {"cap": "The house in which he lives is old.", "rows": [{"top": "主句", "toks": [{"t": "The", "r": "plain"}, {"t": "house", "r": "subj", "lab": "先行词", "labat": "up"}, {"t": "is", "r": "pred"}, {"t": "old", "r": "obj"}]}, {"top": "定语从句", "toks": [{"t": "in", "r": "conn", "lab": "介词", "labat": "up"}, {"t": "which", "r": "conn", "lab": "作宾语", "labat": "down"}, {"t": "he", "r": "subj"}, {"t": "lives", "r": "pred"}]}]}, "vo": ["看这句：in which he lives，介词 in 已经站在关系代词前面了。", "介词后面只能站 which 或 whom，that 在这里放不进去。", "再看逗号引出的从句，它只是补充说明，that 也不能出现。", "如果 which 指代的是前面整个主句，那更只能用 which。"], "marks": [{"si": 1, "text": "which", "kind": "circle", "scope": ".dia-slot"}, {"si": 3, "text": "逗号后", "kind": "hl"}]}, {"k": "Who vs That", "t": "指人时 who 和 that 怎么取舍", "sub": "限制性从句里两者常可互换，差别只在语气；但介词后和非限制性从句中，that 没有位置。", "tip": "指人时 who 更正式，that 更口语；介词后只用 whom。", "s": 4, "body": "<div class=\"split\"><div class=\"dia-slot\"></div><div class=\"side\"><div class=\"venn\" data-s=\"2\"><div class=\"vc a\"></div><div class=\"vc b\"></div><span class=\"vlab\" style=\"left:14px;top:64px\">who 更正式</span><span class=\"vlab\" style=\"left:50%;top:64px;transform:translateX(-50%)\">限制性可互换</span><span class=\"vlab\" style=\"right:10px;top:64px\">that 更口语</span></div><div class=\"notice info\" data-s=\"3\"><span class=\"ni\">介词后</span><span>The person to <span class=\"hlmark\">whom</span> I spoke was very helpful. 介词 to 已占住位置，只能 whom，不能用 that，也不用 who。</span></div><div class=\"notice warn\" data-s=\"4\"><span class=\"ni\">有逗号</span><span>非限制性从句指人用 who，不用 that：The teacher, who teaches us English, is kind.</span></div></div></div>", "dia": {"cap": "The teacher who teaches us English is kind.", "rows": [{"top": "主句", "toks": [{"t": "The", "r": "plain"}, {"t": "teacher", "r": "subj", "lab": "先行词", "labat": "up"}, {"t": "is", "r": "pred"}, {"t": "kind", "r": "obj"}]}, {"top": "定语从句", "toks": [{"t": "who", "r": "conn", "lab": "作主语", "labat": "up"}, {"t": "teaches", "r": "pred"}, {"t": "us", "r": "obj"}, {"t": "English", "r": "obj"}]}]}, "vo": ["看这句：the teacher 指人，从句里 teaches 前面缺主语。", "缺主语就由 who 来顶，指人时这里换成 that 也讲得通，语气更口语。", "可是介词一旦站到前面，就只剩 whom，to whom I spoke 不能换成 that。", "再有逗号隔开，说明只是补充，指人仍用 who，that 进不来。"], "marks": [{"si": 1, "text": "who", "kind": "circle", "scope": ".dia-slot"}, {"si": 3, "text": "whom", "kind": "hl"}, {"si": 4, "text": "不用 that", "kind": "under"}]}, {"k": "Quick Compare", "t": "一张表看清 who / which / that 的分工", "sub": "把先行词类型和从句类型放进同一张表，两次判断就能定位答案，不必逐条背。", "tip": "先看先行词，再看从句类型，最后看介词。", "s": 2, "body": "<div class=\"stack\"><div class=\"bubble\">The man who/that called you is my uncle.　The letter which/that arrived today is for you.</div><table class=\"ctable\"><thead><tr><th>先行词</th><th>限制性从句</th><th>介词后</th><th>非限制性（逗号后）</th></tr></thead><tbody><tr><td>指人：the man</td><td>who / that</td><td>whom</td><td>who</td></tr><tr><td>指物：the letter</td><td>which / that</td><td>which</td><td>which</td></tr><tr data-s=\"2\"><td>最高级、序数词、all、only、不定代词</td><td>优先 that</td><td>仍按指人指物用 whom / which</td><td>不能再用 that</td></tr><tr data-s=\"2\"><td>既指人又指物</td><td>只能用 that</td><td>按实际成分拆开用</td><td>通常拆成两个从句</td></tr></tbody></table><div class=\"formula\" data-s=\"2\"><div class=\"eq\">先行词 → <span class=\"hlmark\">介词</span> / 逗号 → 特殊先行词</div><div class=\"note\">三步依次查，前一步能定，就不用往下走。</div></div></div>", "vo": ["先看前两行：先行词指人就落在 who、that，指物就落在 which、that。", "再往下查介词和逗号：介词后换成 whom 或 which，逗号后 that 不再出现。"], "marks": [{"si": 2, "text": "优先 that", "kind": "hl", "scope": ".ctable"}, {"si": 2, "text": "介词", "kind": "under", "scope": ".formula"}]}, {"k": "Practice", "t": "练一练：选出正确的关系代词", "sub": "五道题按同一套提问顺序走：先行词指什么、从句缺什么、有没有介词或逗号。", "tip": "每空先问：先行词是什么？从句缺什么？有没有介词或逗号？", "s": 5, "body": "<div class=\"stack\"><div class=\"notice info\"><span class=\"ni\">三问</span><span>先行词指人还是指物？从句缺主语还是缺宾语？前面有介词、后面有逗号吗？</span></div><div class=\"vline\"><div class=\"vi\"><h4>1. This is the boy ___ helped me.</h4><p>the boy 指人，helped 前面缺主语 → <span class=\"hlmark\">who / that</span></p></div><div class=\"vi\" data-s=\"2\"><h4>2. The book ___ I bought yesterday is interesting.</h4><p>the book 指物，bought 后面缺宾语 → <span class=\"hlmark\">which / that</span>，作宾语还可以直接省掉</p></div><div class=\"vi\" data-s=\"3\"><h4>3. This is the pen with ___ he wrote the letter.</h4><p>介词 with 已经站在空格前面，指物 → <span class=\"hlmark\">which</span>，that 不能用</p></div><div class=\"vi\" data-s=\"4\"><h4>4. My sister, ___ is a nurse, works hard.</h4><p>逗号后只是补充说明，指人 → <span class=\"hlmark\">who</span>，that 不能用</p></div><div class=\"vi\" data-s=\"5\"><h4>5. This is the best film ___ I have ever seen.</h4><p>先行词被最高级 the best 限定 → <span class=\"hlmark\">that</span></p></div></div></div>", "vo": ["第一题先找先行词：the boy 指人，helped 前面缺主语，用 who 或 that。", "第二题 the book 指物，bought 后面缺宾语，which 或 that 都行，还能省掉。", "第三题介词 with 已经站在空格前面，指物只剩 which，that 进不来。", "第四题有逗号，只是补充说明，指人用 who，这里不能用 that。", "第五题先行词前有最高级 the best，这时候优先用 that。"], "marks": [{"si": 1, "text": "who", "kind": "hl", "scope": ".vline", "occ": 1}, {"si": 3, "text": "with", "kind": "circle", "scope": ".vline"}, {"si": 5, "text": "the best", "kind": "under", "scope": ".vline"}]}, {"k": "Summary", "t": "三步选定关系代词", "sub": "定先行词、看从句成分、查结构限制，三步走完，空格里的答案就闭合了。", "tip": "人 who 物 which，that 看限制，介词逗号要小心。", "s": 3, "body": "<div class=\"split\"><div class=\"dia-slot\"></div><div class=\"side\"><div class=\"ladder\"><div class=\"step-l\" style=\"height:38%\">① 先行词指人还是指物</div><div class=\"step-l\" data-s=\"2\" style=\"height:68%\">② 缺主语不能省，缺宾语可省</div><div class=\"step-l\" data-s=\"3\" style=\"height:100%\">③ 查介词、逗号、特殊先行词</div></div><div class=\"card topbar\" data-s=\"3\"><b>第三步是收口</b><p>前面有 the best、the first、all、only，优先用 that；有介词或逗号，that 退场，指物换 which，指人换 whom / who。作宾语时整个关系代词还可以不写。</p></div></div></div>", "dia": {"cap": "The best friend that I have is Lily.", "rows": [{"top": "主句", "toks": [{"t": "The", "r": "plain"}, {"t": "best", "r": "plain", "lab": "最高级", "labat": "up"}, {"t": "friend", "r": "subj", "lab": "先行词", "labat": "down"}, {"t": "is", "r": "pred"}, {"t": "Lily", "r": "obj"}]}, {"top": "定语从句", "toks": [{"t": "that", "r": "conn", "lab": "作宾语", "labat": "down"}, {"t": "I", "r": "subj"}, {"t": "have", "r": "pred", "lab": "缺宾语", "labat": "up"}]}]}, "vo": ["看这句：the best friend 是先行词，指人；从句 I have 后面缺宾语。", "第一步定先行词，指人就在 who 和 that 里挑；第二步看成分，缺宾语才可以省。", "第三步查限制：前面有最高级 the best，优先 that；作宾语这里也能直接省掉。"], "marks": [{"si": 1, "text": "that", "kind": "circle", "scope": ".dia-slot"}, {"si": 2, "text": "可省", "kind": "under", "scope": ".ladder"}, {"si": 3, "text": "优先", "kind": "hl", "scope": ".card"}]}];
+</script>
+<script>
+/* ===== 交互 ===== */
+const stage=document.getElementById('stage'), sheet=document.getElementById('sheet');
+const pagebar=document.getElementById('pagebar');
+const rail=document.getElementById('rail'), dotsEl=document.getElementById('dots');
+const drawer=document.getElementById('drawer'), scrim=document.getElementById('scrim');
+const dlist=document.getElementById('dlist'), toast=document.getElementById('toast');
+const btnPrev=document.getElementById('prev'), btnNext=document.getElementById('next');
+const captionEl=document.getElementById('caption');
+let pi=0, si=1;
+
+rail.innerHTML = PAGES.map((_,i)=>`<i data-i="${i}"></i>`).join('');
+rail.querySelectorAll('i').forEach(el=>el.onclick=()=>goPage(+el.dataset.i));
+dlist.innerHTML = PAGES.map((p,i)=>`<div class="ditem" data-i="${i}"><b>${pad(i+1)}</b><span>${p.t}</span></div>`).join('');
+dlist.querySelectorAll('.ditem').forEach(el=>el.onclick=()=>{goPage(+el.dataset.i);closeDrawer();});
+
+function applyStep(instant){
+  let idx=0;
+  sheet.querySelectorAll('[data-s]').forEach(el=>{
+    const on=(+el.dataset.s)<=si;
+    const has=el.classList.contains('show');
+    if(instant){
+      // 初始/切页：直接落最终状态，不播放动画；未到步的元素不占位（无空白）
+      el.style.transitionDelay='';
+      el.style.display=on?'':'none';
+      el.classList.toggle('show',on);
+    }else if(on&&!has){
+      el.style.transitionDelay=Math.min(idx,8)*55+'ms';
+      el.style.display='';
+      // 双 rAF：先让元素以 opacity:0 渲染一帧，再加 .show 触发平滑淡入；令牌防快速切换竞态
+      const tok=(el._rtok=(el._rtok||0)+1);
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        if(el._rtok===tok) el.classList.add('show');
+      }));
+    }else if(!on&&has){
+      el._rtok=(el._rtok||0)+1;
+      el.style.transitionDelay='0ms';
+      el.classList.remove('show');
+      el.style.display='none';   // 后退：直接隐藏不占位（不做淡出）
+    }
+    idx++;
+  });
+  // 降级 / 划掉 / 移出
+  sheet.querySelectorAll('[data-down]').forEach(el=>{
+    el.classList.toggle('down', si >= +el.dataset.down);
+    el.classList.toggle('hl', si >= +el.dataset.down);
+  });
+  sheet.querySelectorAll('[data-strike]').forEach(el=>el.classList.toggle('strike', si>=+el.dataset.strike));
+  sheet.querySelectorAll('[data-swap]').forEach(el=>el.classList.toggle('swapped', si>=+el.dataset.swap));
+  sheet.querySelectorAll('[data-off]').forEach(el=>el.classList.toggle('off', si>=+el.dataset.off));
+  // 结构标注按步绘制（dia.extras 内 .link/.brace/.arrowhead/.lvline 加 data-draw）
+  sheet.querySelectorAll('[data-draw]').forEach(el=>el.classList.toggle('draw', si>=+el.dataset.draw));
+  // 高亮标签：同一句子行内每步只亮一个，避免标签互相压住
+  sheet.querySelectorAll('.drow').forEach(row=>{
+    let used=false;
+    row.querySelectorAll('.tok').forEach(el=>{
+      if(el.dataset.down) return;
+      const lab=el.querySelector('.lab');
+      if(!lab) return;
+      const want = el.dataset.labat!=null ? +el.dataset.labat : +el.dataset.s;
+      const on = !used && want === si && si>0;
+      if(on) used=true;
+      el.classList.toggle('hl', on);
+    });
+  });
+  const fa=sheet.querySelector('#fa');
+  if(fa) fa.classList.toggle('on', si>=4);
+  updateDots(); updateNav();
+}
+
+function updateDots(){
+  const p=PAGES[pi];
+  dotsEl.innerHTML = Array.from({length:p.s},(_,i)=>`<s class="${i<si?'on':''}"></s>`).join('');
+}
+function updateNav(){
+  const p=PAGES[pi], total=PAGES.length;
+  btnPrev.disabled=(pi===0&&si===1);
+  btnNext.textContent=(pi===total-1&&si===p.s)?'完成':'下一页';
+  pagebar.textContent=pad(pi+1)+' / '+pad(total);
+  rail.querySelectorAll('i').forEach((el,i)=>el.classList.toggle('on',i===pi));
+  dlist.querySelectorAll('.ditem').forEach((el,i)=>el.classList.toggle('on',i===pi));
+}
+
+function fitDia(){
+  // 离线测量容器：放在 stage 内保持 cqw 容器查询一致，隐藏不影响页面
+  const holder=document.createElement('div');
+  holder.style.cssText='position:absolute;left:-9999px;top:0;visibility:hidden;';
+  stage.appendChild(holder);
+  try{
+  document.querySelectorAll('.dia .drow').forEach(row=>{
+    const dia = row.closest('.dia');
+    if(!dia) return;
+    const cw = dia.clientWidth;
+    if(!cw) return;
+    const target = cw * 0.92;          // 留安全垫，抵消跨设备取整/字体差异
+    row.style.gap='';
+    const toks=[...row.querySelectorAll('.tok')];
+    if(!toks.length) return;
+    toks.forEach(t=>{ t.style.fontSize=''; t.style.paddingLeft=''; t.style.paddingRight=''; });
+    const base=parseFloat(getComputedStyle(toks[0]).fontSize);
+    const basePadL=parseFloat(getComputedStyle(toks[0]).paddingLeft);
+    const basePadR=parseFloat(getComputedStyle(toks[0]).paddingRight);
+    const gap=parseFloat(getComputedStyle(row).gap)||0;
+    // dtop 行标签同样是 flex item（固定 cqw 字号、不随词缩放），须预留其宽度+右 margin，
+    // 以及它与首词之间的一个 flex gap；否则词区会被放大到溢出、盖住相邻侧栏
+    const dtop=row.querySelector('.dtop');
+    let reserved=0;
+    if(dtop){
+      reserved=dtop.offsetWidth
+        +(parseFloat(getComputedStyle(dtop).marginRight)||0)+gap;
+    }
+
+    // 克隆整行、恢复全部词可见，在与真实 flex 一致的环境里测“全可见”宽度，
+    // 不再因 display:none 词宽为 0 而误判，隐藏词与可见词用同一个字号、无跳变
+    const clone=row.cloneNode(true);
+    clone.style.width=row.clientWidth+'px';
+    clone.querySelectorAll('.tok').forEach(t=>{ t.style.display=''; t.style.fontSize='';
+      t.style.paddingLeft=''; t.style.paddingRight=''; });
+    holder.appendChild(clone);
+    const ctoks=[...clone.querySelectorAll('.tok')];
+    // 清除克隆词的入场 transform（mv-pop 等 scale 会让 getBoundingClientRect 量出缩小宽），
+    // 并用 offsetWidth 量不受 transform 影响的布局宽度，保证隐藏态与全可见态测量一致
+    ctoks.forEach(t=>{ t.style.transform='none'; });
+    void clone.offsetWidth;   // 强制 reflow，保证测量准确
+    const S0=ctoks.reduce((a,t)=>a+t.offsetWidth,0);
+    const G=gap*(ctoks.length-1);
+    const rng=document.createRange();
+    const tokBad=ctoks.some(t=>{
+      rng.selectNodeContents(t.firstChild);
+      const cs=getComputedStyle(t);
+      const inner=t.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+      return rng.getBoundingClientRect().width>inner+0.5;
+    });
+    // 词宽正比字号（em），gap 固定（cqw）：先扣除 dtop 预留，再解词区缩放比
+    let k=(target-reserved-G)/S0;
+    if(tokBad) k=Math.min(k,0.985);   // 单 token 文字超盒时再收一点
+    const minFs=getComputedStyle(row).flexWrap !== 'nowrap' ? 12 : 10;
+    const fs=Math.max(minFs, base*k);
+    const kk=fs/base;
+    toks.forEach(t=>{ t.style.fontSize=fs+'px';
+      t.style.paddingLeft=(basePadL*kk)+'px'; t.style.paddingRight=(basePadR*kk)+'px'; });
+    if(S0*kk+G+reserved>cw*0.94){ row.style.gap=Math.max(3,gap*0.65)+'px'; }
+    holder.removeChild(clone);
+  });
+  }finally{ holder.remove(); }
+}
+function scheduleFit(){ clearTimeout(window.__fitT); window.__fitT=setTimeout(fitDia,120); }
+window.addEventListener('resize', scheduleFit);
+window.addEventListener('load', scheduleFit);
+if(document.fonts && document.fonts.ready){ document.fonts.ready.then(scheduleFit); }
+if(window.ResizeObserver){ new ResizeObserver(scheduleFit).observe(stage); }
+setTimeout(scheduleFit, 450);   // 字体/容器异步就绪后的兜底复测
+
+function render(){
+  const p=PAGES[pi];
+  sheet.innerHTML =
+    `<div class="kicker enter" style="transition-delay:0ms">${p.k}</div>`+
+    `<div class="thesis enter" style="transition-delay:70ms">${p.t}</div>`+
+    `<div class="under enter" style="transition-delay:140ms"></div>`+
+    `<div class="sub enter" style="transition-delay:210ms">${p.sub}</div>`+
+    `<div class="body">${p.body}</div>`;
+  if(p.dia){
+    let c=document.querySelector('.dia-slot')||document.querySelector('.split>div:first-child');
+    if(!c){
+      const bodyEl=sheet.querySelector('.body');
+      c=document.createElement('div');
+      c.className='dia-slot dia-auto';
+      bodyEl.insertBefore(c, bodyEl.firstChild);
+    }
+    c.innerHTML=renderDia(p.dia);
+  }
+  // 无 dia 时：body 里预留的空 dia-slot 隐藏、split 收为单列，避免左空右实大片留白
+  document.querySelectorAll('.dia-slot').forEach(slot=>{
+    const empty=!slot.querySelector('.dia');
+    slot.classList.toggle('empty-slot', empty);
+    const sp=slot.closest('.split');
+    if(sp) sp.classList.toggle('no-dia', empty);
+  });
+  applyStep(true);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    sheet.querySelectorAll('.enter').forEach(el=>el.classList.add('in'));
+    fitDia();
+  }));
+}
+function goPage(i){
+  if(i<0||i>=PAGES.length) return;
+  pi=i; si=1; render(); afterNav(); showToast('第 '+(i+1)+' 页');
+}
+function next(){
+  const p=PAGES[pi];
+  if(si<p.s){ si++; applyStep(); afterNav(); return; }
+  if(pi<PAGES.length-1){ pi++; si=1; render(); afterNav(); return; }
+  showToast('全部讲完了。想回头看，点左侧进度或目录。');
+}
+function prev(){
+  if(si>1){ si--; applyStep(); afterNav(); return; }
+  if(pi>0){ pi--; si=PAGES[pi].s; render(); afterNav(); }
+}
+/* ===== 讲课视频模式：一条完整音轨 + 时间点驱动画面 ===== */
+const HAS_FULL=!!(AUDIO && AUDIO.full && AUDIO.cuts && AUDIO.steps && AUDIO.steps.length);
+const CUTS=HAS_FULL?AUDIO.cuts:null;
+let autoPlay=false, autoT=null, rafId=null, lastFlat=-1;
+const autoBtn=document.getElementById('auto');
+const lecture=new Audio();
+if(HAS_FULL){ lecture.preload='auto'; lecture.src=AUDIO.full; lecture.volume=1.0; }
+function autoDelay(){
+  const rows=[...document.querySelectorAll('.side .nrow')].filter(e=>e.classList.contains('show'));
+  const chars=rows.reduce((a,e)=>a+e.textContent.length,0);
+  return Math.min(8600, Math.max(3300, 1700 + chars*11));
+}
+function paintAuto(){
+  autoBtn.classList.toggle('on',autoPlay);
+  autoBtn.querySelector('span').textContent = autoPlay ? '暂停讲解' : '播放讲解';
+  autoBtn.querySelector('svg').innerHTML = autoPlay
+    ? '<rect x="7" y="5.5" width="3.4" height="13"/><rect x="13.6" y="5.5" width="3.4" height="13"/>'
+    : '<path d="M8 5.5v13l11-6.5z"/>';
+}
+/* 时间点 ↔ 扁平步骤（含 pi 0 基、si 1 基） */
+function flatAt(t){ let i=0; while(i<CUTS.length-1 && CUTS[i+1]<=t) i++; return i; }
+function flatOf(p,s){
+  for(let i=0;i<AUDIO.steps.length;i++){ if(AUDIO.steps[i].pi===p && AUDIO.steps[i].si===s) return i; }
+  return -1;
+}
+/* 底部字幕：按当前步构建逐词 span（切换淡入），并随朗读追随高亮 */
+let capFlat=-1, capSpans=[];
+function buildCaption(i){
+  capFlat=i;
+  const st=AUDIO.steps[i];
+  const ws=(st&&st.words)||[];
+  captionEl.textContent='';
+  capSpans=[];
+  if(!ws.length){                       // 无词时间戳：退化为整句文本，向后兼容
+    captionEl.textContent=st?(st.text||''):'';
+    return;
+  }
+  // 以原始 text 为基准逐词定位，词间字符（如英文空格）按原文插入，保证 textContent 与原文严格一致
+  const full=st.text||'';
+  let cursor=0, ok=true;
+  for(let k=0;k<ws.length;k++){
+    const wd=ws[k].w, pos=full.indexOf(wd,cursor);
+    if(pos<0){ ok=false; break; }
+    if(pos>cursor) captionEl.appendChild(document.createTextNode(full.slice(cursor,pos)));
+    const sp=document.createElement('span');
+    sp.className='cap-w'; sp.textContent=wd;
+    captionEl.appendChild(sp); capSpans.push(sp);
+    cursor=pos+wd.length;
+  }
+  if(!ok){                               // 万一无法对齐：安全退化为整句纯文本
+    captionEl.textContent=full; capSpans=[]; return;
+  }
+  if(cursor<full.length) captionEl.appendChild(document.createTextNode(full.slice(cursor)));
+}
+function updateCaptionHL(t){
+  if(!capSpans.length) return;
+  const ws=AUDIO.steps[capFlat].words;
+  for(let k=0;k<capSpans.length;k++){
+    let cls='cap-w';
+    if(t>=ws[k].e) cls+=' done';
+    else if(t>=ws[k].s) cls+=' cur';
+    if(capSpans[k].className!==cls) capSpans[k].className=cls;
+  }
+}
+function setCaptionByFlat(i){
+  if(capFlat===i) return;
+  captionEl.classList.add('swap');
+  setTimeout(()=>{ buildCaption(i); captionEl.classList.remove('swap'); },180);
+}
+function setCaptionByView(){
+  if(!HAS_FULL){ if(captionEl.textContent) captionEl.textContent=''; return; }
+  setCaptionByFlat(flatOf(pi,si));
+}
+function showFlat(i){
+  const s=AUDIO.steps[i];
+  if(s.pi!==pi){ pi=s.pi; si=s.si; clearMarker(); render(); }
+  else if(s.si!==si){ si=s.si; applyStep(); }
+  setCaptionByFlat(i);
+}
+/* 重点圈画引擎：稀疏标记，currentTime 驱动，同时刻只显示当前重点，推进即取消 */
+const MARKERS=(HAS_FULL&&AUDIO.markers)?AUDIO.markers:[];
+/* 指示提前量：标记在词开始发音前 0.08s 就出现，配合短动画，词念到标记已就位而非追声音 */
+const MK_LEAD=0.08;
+const MK_NS='http://www.w3.org/2000/svg';
+let mkLayer=null, mkEl=null, mkIndex=-1, mkRect=null;
+function ensureMkLayer(){
+  if(mkLayer) return mkLayer;
+  mkLayer=document.createElementNS(MK_NS,'svg');
+  mkLayer.setAttribute('class','mk-layer');
+  stage.appendChild(mkLayer);
+  return mkLayer;
+}
+function normText(s){ return (s==null?'':String(s)).replace(/[\s\W_]+/g,'').toLowerCase(); }
+function findTarget(m){
+  let pool=[...sheet.querySelectorAll('*')];
+  if(m.scope){ pool=pool.filter(el=>el.matches(m.scope)||el.closest(m.scope)); }
+  // 只在可见元素里找，隐藏的 data-s 元素不参与，避免选错
+  pool=pool.filter(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0;});
+  const target=normText(m.text), occ=m.occ||1;
+  let exact=pool.filter(el=>normText(el.textContent)===target);
+  if(exact.length){
+    exact.sort((a,b)=>a.textContent.length-b.textContent.length);
+    return exact[occ-1]||exact[0];
+  }
+  let incl=pool.filter(el=>normText(el.textContent).includes(target));
+  if(incl.length){
+    incl.sort((a,b)=>a.textContent.length-b.textContent.length);
+    return incl[occ-1]||incl[0];
+  }
+  return null;
+}
+function mkColor(m){ return m.color||(m.kind==='under'?'#C93B2C':'#D98100'); }
+function drawPen(m,el,instant){
+  const sr=stage.getBoundingClientRect(), r=el.getBoundingClientRect();
+  const x=r.left-sr.left, y=r.top-sr.top, ww=r.width, hh=r.height;
+  const p=document.createElementNS(MK_NS,'path');
+  p.setAttribute('stroke',mkColor(m));
+  p.setAttribute('stroke-width',m.kind==='under'?2.6:2.2);
+  let d;
+  if(m.kind==='circle'){
+    const cx=x+ww/2, cy=y+hh/2, rx=ww/2+7, ry=hh/2+6;
+    d='M'+(cx-rx)+' '+cy+
+      ' C'+(cx-rx)+' '+(cy-ry)+' '+(cx+rx)+' '+(cy-ry-1.5)+' '+(cx+rx)+' '+cy+
+      ' C'+(cx+rx+1.5)+' '+(cy+ry)+' '+(cx-rx)+' '+(cy+ry+1.5)+' '+(cx-rx-1)+' '+cy;
+  }else{
+    const x1=x+1, x2=x+ww-1, yy=y+hh-2;
+    d='M'+x1+' '+yy+' Q'+(x+ww/2)+' '+(yy+3)+' '+x2+' '+(yy-0.5);
+  }
+  p.setAttribute('d',d);
+  const len=p.getTotalLength();
+  if(instant){
+    // 布局重排后的重定位：直接完整就位，不重播手绘过程
+    p.style.strokeDasharray=len;
+    p.style.strokeDashoffset=0;
+  }else{
+    p.style.setProperty('--len',len);
+    p.setAttribute('class','mk-draw');
+  }
+  ensureMkLayer().appendChild(p);
+  return {l:Math.round(x), t:Math.round(y)};
+}
+function clearMarker(){
+  if(mkEl){ mkEl.classList.remove('mk-hl','mk-violet','mk-green'); mkEl=null; }
+  if(mkLayer) mkLayer.innerHTML='';
+  mkIndex=-1; mkRect=null;
+}
+function showMarker(idx){
+  if(idx<0||idx>=MARKERS.length){ if(mkIndex!==-1) clearMarker(); return; }
+  const m=MARKERS[idx];
+  if(idx!==mkIndex){
+    clearMarker();
+    const el=findTarget(m);
+    if(!el){ console.warn('重点目标未找到：',m.text); mkIndex=idx; return; }
+    mkIndex=idx; mkEl=el;
+    if(m.kind==='hl') el.classList.add('mk-hl');
+    else mkRect=drawPen(m,el,false);
+    return;
+  }
+  // 同一 marker：荧光笔背景自动跟随元素无需处理；手绘圈在布局重排后按新坐标重定位
+  if(m.kind!=='hl'){
+    const el=findTarget(m);
+    if(!el) return;
+    const sr=stage.getBoundingClientRect(), r=el.getBoundingClientRect();
+    const cur={l:Math.round(r.left-sr.left), t:Math.round(r.top-sr.top)};
+    if(el!==mkEl || !mkRect || Math.abs(cur.l-mkRect.l)>1 || Math.abs(cur.t-mkRect.t)>1){
+      if(mkLayer) mkLayer.innerHTML='';
+      mkEl=el;
+      mkRect=drawPen(m,el,true);
+    }
+  }
+}
+/* 二分定位当前 marker：有效显示区间为 [t-MK_LEAD, te]——提前 MK_LEAD 触发，词念完(te)即消失。
+   进入端带提前量、退出端用真实 te，避免极短词把提前量误算进结束端而在发音时就消失 */
+function markerAt(t){
+  if(!MARKERS.length) return -1;
+  let lo=0, hi=MARKERS.length-1, ans=-1;
+  while(lo<=hi){
+    const mid=(lo+hi)>>1;
+    if(MARKERS[mid].t-MK_LEAD<=t){ ans=mid; lo=mid+1; }
+    else hi=mid-1;
+  }
+  if(ans>=0 && t<=MARKERS[ans].te) return ans;
+  return -1;
+}
+function refreshMarker(){ showMarker(markerAt(lecture.currentTime)); }
+/* 手动导航后，把同一条音频定位到对应时间点（播放中连续不中断，暂停时只移位） */
+function syncAudioToView(){
+  if(!HAS_FULL) return;
+  const i=flatOf(pi,si);
+  if(i>=0 && Math.abs(lecture.currentTime-CUTS[i])>0.05) lecture.currentTime=CUTS[i];
+}
+function afterNav(){ if(HAS_FULL){syncAudioToView();setCaptionByView();refreshMarker();updateCaptionHL(lecture.currentTime);} else if(autoPlay) autoSchedule(); }
+/* rAF 以音频 currentTime 为主时钟，画面在 cut 点切换 */
+function tick(){
+  try{
+    const t=lecture.currentTime;
+    const i=flatAt(t);
+    if(i!==lastFlat){ lastFlat=i; showFlat(i); }
+    showMarker(markerAt(t));
+    updateCaptionHL(t);
+  }catch(e){ console.error('tick 渲染异常：',e); }
+  rafId=requestAnimationFrame(tick);
+}
+function startTick(){ cancelAnimationFrame(rafId); lastFlat=flatOf(pi,si); rafId=requestAnimationFrame(tick); }
+function stopTick(){ if(rafId) cancelAnimationFrame(rafId); rafId=null; }
+function finishLecture(){
+  if(!autoPlay) return;
+  autoPlay=false; stopTick(); paintAuto();
+  showFlat(CUTS.length-1);   // 字幕停在最后、按钮变"完成"，不再弹冗余 toast
+  refreshMarker();
+}
+lecture.addEventListener('ended', finishLecture);
+/* 无音频（空 AUDIO）时的定时连播兜底 */
+function advance(){
+  const p=PAGES[pi];
+  if(si<p.s){ si++; applyStep(); }
+  else if(pi<PAGES.length-1){ pi++; si=1; render(); }
+  else { autoPlay=false; paintAuto(); showToast('全课讲完了。'); return; }
+  autoSchedule();
+}
+function autoSchedule(){
+  clearTimeout(autoT); if(!autoPlay) return;
+  autoT=setTimeout(()=>{ if(autoPlay) advance(); }, autoDelay());
+}
+function autoToggle(){
+  autoPlay=!autoPlay; paintAuto();
+  if(HAS_FULL){
+    if(autoPlay){
+      if(lecture.ended || lecture.currentTime>=AUDIO.duration-0.2){
+        lecture.currentTime=0; pi=0; si=1; clearMarker(); render();
+      }
+      const pr=lecture.play(); if(pr&&pr.catch) pr.catch(()=>{});
+      startTick();
+    } else { lecture.pause(); stopTick(); }
+  }else if(autoPlay){
+    if(pi===PAGES.length-1 && si>=PAGES[pi].s){ pi=0; si=1; render(); }
+    autoSchedule();
+  } else { clearTimeout(autoT); }
+}
+autoBtn.onclick=autoToggle;
+if(!HAS_FULL){ autoBtn.querySelector('span').textContent='自动播放'; }
+
+let toastTimer=null;
+function showToast(m){toast.textContent=m;toast.classList.add('on');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.classList.remove('on'),1600);}
+function openDrawer(){drawer.classList.add('open');scrim.classList.add('on');}
+function closeDrawer(){drawer.classList.remove('open');scrim.classList.remove('on');}
+btnNext.onclick=()=>{next();};
+btnPrev.onclick=()=>{prev();};
+document.getElementById('replay').onclick=()=>{si=1;render();afterNav();showToast('本页已重播');};
+document.getElementById('tToc').onclick=()=>{drawer.classList.contains('open')?closeDrawer():openDrawer();};
+scrim.onclick=closeDrawer;
+/* 事件委托：标签页 / 折叠 / 可关闭，模型只写 data-*，无需写任何 JS */
+sheet.addEventListener('click', function(e){
+  var tab = e.target.closest('.tabbt');
+  if(tab){
+    var box = tab.closest('.tabs');
+    if(box){
+      var idx = tab.getAttribute('data-tab');
+      box.querySelectorAll('.tabbt').forEach(function(b){ b.classList.toggle('on', b===tab); });
+      box.querySelectorAll('.tab-panel').forEach(function(pn){
+        pn.style.display = pn.getAttribute('data-panel')===idx ? '' : 'none';
+      });
+      return;
+    }
+  }
+  var head = e.target.closest('.acc-head');
+  if(head){ head.parentElement.classList.toggle('open'); return; }
+  var dis = e.target.closest('[data-dismiss]');
+  if(dis){
+    var tg = dis.closest('.tagclose') || dis;
+    tg.style.display = 'none';
+  }
+});
+document.getElementById('tFont').onclick=()=>{
+  const p=PAGES[pi];
+  if(si<p.s){si=p.s;applyStep();afterNav();showToast('已展开本页全部内容');}
+  else{si=1;applyStep();afterNav();showToast('已退回引导第一层');}
+};
+document.getElementById('tAsk').onclick=()=>showToast('练习入口：把句子发给我，我按三步拆给你看');
+document.getElementById('tFull').onclick=()=>{
+  if(document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(()=>showToast('当前环境不支持全屏'));
+};
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'){e.preventDefault();next();}
+  if(e.key==='ArrowLeft'){e.preventDefault();prev();}
+  if(e.key==='Escape') closeDrawer();
+});
+let tx=0;
+document.addEventListener('touchstart',e=>{tx=e.touches[0].clientX;},{passive:true});
+document.addEventListener('touchend',e=>{
+  const dx=e.changedTouches[0].clientX-tx;
+  if(Math.abs(dx)>60){ dx<0?next():prev(); }
+},{passive:true});
+
+/* 固定画布等比缩放：1280×720 contain 居中到 stage */
+const DW=1280,DH=720;
+function fitCanvas(){
+  const r=stage.getBoundingClientRect();
+  const s=Math.min(r.width/DW,r.height/DH);
+  const x=(r.width-DW*s)/2, y=(r.height-DH*s)/2;
+  sheet.style.transform="translate("+x+"px,"+y+"px) scale("+s+")";
+}
+if(window.ResizeObserver){new ResizeObserver(fitCanvas).observe(stage);}
+window.addEventListener("orientationchange",fitCanvas);
+fitCanvas();
+
+render();
+ensureMkLayer();
+setCaptionByView();
+</script>
+</body>
+</html>

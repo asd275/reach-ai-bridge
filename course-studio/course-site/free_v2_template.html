@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%239B7EDE'/%3E%3Ccircle cx='16' cy='13' r='6' fill='%23f0dcc4'/%3E%3Cpath d='M9 13a7 0 0 1 14 0 q0 8-7 8 t-7-8z' fill='%23e8e4de' stroke='%232b2622' stroke-width='1.5'/%3E%3C/svg%3E">
+<title>__TITLE__ · V2 自由画布课件</title>
+<style>
+:root{
+  --paper:#F3EFE7; --card:#FFFDF7; --ink:#2b2622;
+  --green:#7CB342; --orange:#F4A259; --blue:#7FC8E8; --red:#E8604C;
+  --violet:#9B7EDE; --yellow:#F6D860; --brown:#A9744F; --steel:#5b6470;
+  --line:3px solid var(--ink);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:"Comic Sans MS","华文琥珀","STHupo","幼圆","YouYuan","Microsoft YaHei",sans-serif;
+  background:var(--paper);color:var(--ink);
+  background-image:radial-gradient(#d9cfbc 1.6px,transparent 1.6px);
+  background-size:22px 22px;
+  display:flex;align-items:center;justify-content:center;padding:14px;
+}
+
+/* ===== 统一播放器外壳（与标准版一致，引擎固定） ===== */
+.player{position:relative;display:flex;flex-direction:column;gap:10px;
+  width:min(97vw,1480px);height:min(94vh,920px)}
+.stagewrap{flex:1;min-height:0;display:flex;gap:10px;position:relative}
+.rail{display:flex;flex-direction:column;justify-content:center;gap:7px;padding:0 2px}
+.rail i{display:block;width:9px;height:24px;border-radius:5px;background:#E2E0F2;
+  cursor:pointer;transition:background .25s,height .25}
+.rail i.on{background:var(--violet);height:34px}
+.rail i:hover{background:var(--violet);opacity:.7}
+.stage{position:relative;flex:1;min-width:0;background:var(--paper);border-radius:18px;
+  box-shadow:0 10px 30px rgba(30,34,52,.12);overflow:hidden;border:1px solid #e7e1d6}
+.tools{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px}
+.tbtn{width:42px;height:42px;border-radius:11px;background:#fff;border:1px solid #E7E8EC;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  box-shadow:0 4px 12px rgba(30,34,52,.08);transition:all .2}
+.tbtn:hover{background:#FAFAFF;border-color:#D6D3F0;transform:translateY(-1px)}
+.tbtn svg{width:19px;height:19px;stroke:#4A4D57;stroke-width:1.9;fill:none}
+
+.drawer{position:absolute;top:0;right:0;bottom:0;width:min(340px,46%);background:#fff;z-index:20;
+  box-shadow:-16px 0 40px rgba(24,28,42,.14);transform:translateX(100%);
+  transition:transform .36s cubic-bezier(.22,.7,.3,1);display:flex;flex-direction:column}
+.drawer.open{transform:none}
+.dhead{padding:18px 22px 13px;border-bottom:1px solid #F0F0EE;font-size:13px;
+  color:#8a8a8a;letter-spacing:.14em;font-weight:bold}
+.dlist{overflow:auto;padding:8px;flex:1}
+.ditem{display:flex;gap:12px;align-items:center;padding:12px 22px;cursor:pointer;
+  font-size:1.7cqh;color:#3A3D46;line-height:1.4;transition:background .2}
+.ditem:hover{background:#f6f4fe}
+.ditem.on{background:#efe9fc;color:var(--violet);font-weight:bold}
+.ditem b{color:#a8a6a0;font-weight:bold;flex:none;width:22px}
+.scrim{position:absolute;inset:0;background:rgba(24,28,42,.2);opacity:0;pointer-events:none;
+  transition:opacity .3;z-index:19}
+.scrim.on{opacity:1;pointer-events:auto}
+
+.subbar{display:flex;align-items:center;gap:12px;flex:0 0 auto}
+.dots{display:flex;gap:7px;align-items:center}
+.dots s{width:9px;height:9px;border-radius:50%;background:#d8d4cc;transition:all .25s;cursor:pointer}
+.dots s.on{background:var(--violet);transform:scale(1.4)}
+.bar{display:flex;align-items:center;gap:9px;margin-left:auto}
+.btn{font-family:inherit;border:1px solid #E4E5EA;background:#fff;border-radius:10px;
+  padding:9px 18px;font-size:14px;color:#3A3D46;cursor:pointer;transition:all .18}
+.btn:hover{background:#FAFAFE;border-color:#CFCBE8}
+.btn.main{background:var(--violet);border-color:var(--violet);color:#fff;font-weight:bold}
+.btn[disabled]{opacity:.36;cursor:not-allowed}
+
+/* ===== 舞台：顶部标题条 + 自由画布 ===== */
+/* 固定设计画布：模型在 1280×720 的确定坐标系里写 px，引擎整体等比缩放到实际舞台 */
+.sheet{position:absolute;left:0;top:0;width:1280px;height:720px;padding:22px 28px;
+  display:flex;flex-direction:column;overflow:hidden;transform-origin:0 0;background:var(--paper)}
+.pagebadge{position:absolute;top:14px;right:18px;z-index:20;background:var(--ink);color:#fff;
+  border:var(--line);border-radius:10px;padding:6px 12px;font-size:15px;font-variant-numeric:tabular-nums;
+  box-shadow:3px 3px 0 rgba(43,38,34,.25)}
+.pcontent{flex:1;min-height:0;position:relative}
+
+.page{display:none;position:absolute;inset:0}
+.page.active{display:block}
+
+/* ===== 自由画布：模型自由布局，不强制左右两栏（坐标固定 1280×720） ===== */
+.freecanvas{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;min-height:0}
+/* 灵活工具类（模型可自由选用，也可用内联 style 自由发挥） */
+.fwrap{display:flex;gap:13px;flex:1;min-height:0}
+.fcol{display:flex;flex-direction:column;gap:12px;flex:1;min-width:0;min-height:0}
+.fcard{background:var(--card);border:var(--line);border-radius:16px;
+  box-shadow:5px 5px 0 var(--ink);padding:14px 18px;min-width:0;
+  height:auto;overflow:visible !important;
+  overflow-wrap:break-word;word-break:break-word}
+.fcard>*{min-width:0}
+.fcard.g{background:#eaf6dd}.fcard.b{background:#e2f1f8}.fcard.o{background:#ffe2c4}
+.fcard.v{background:#efe9fc}.fcard.y{background:#fff1b8}
+.ftag{display:inline-flex;align-items:center;background:#fff;border:var(--line);
+  border-radius:999px;padding:6px 14px;font-weight:bold;box-shadow:3px 3px 0 var(--ink)}
+.fcenter{display:flex;align-items:center;justify-content:center}
+.fgrow{flex:1;min-height:0}
+.fkicker{color:var(--violet);font-weight:bold;font-size:14px;border-bottom:3px dotted var(--violet);
+  padding-bottom:6px;align-self:flex-start}
+.ftitle{font-size:26px;line-height:1.18;font-weight:bold}
+.ftitle em{font-style:normal;color:var(--red);background:linear-gradient(transparent 62%,#ffe08a 62%)}
+.ftext{font-size:15px;line-height:1.55;color:#4a433b}
+.fscene{width:100%;height:100%;display:block}
+
+/* 分步揭示：引擎统一处理 data-s。
+   隐藏规则只在无 .show 时生效；加 .show 后元素回退到自身原始 display（grid/flex/block），
+   引擎绝不写内联 display，避免破坏布局类型。*/
+[data-s]:not(.show){display:none;opacity:0}
+[data-s].show{opacity:1}
+
+@media (max-aspect-ratio:1/1){
+  body{padding:0}
+  .player{width:100vw;height:100vh;gap:0}
+  .rail,.tools{display:none}
+  .stage{border-radius:0;border:none}
+  .sheet{position:static;width:100%;height:auto;transform:none;padding:16px;
+    overflow:visible;display:block}
+  .pagebadge{position:static;float:right;margin:0 0 10px}
+  .pcontent{position:static;clear:both}
+  .page{position:static;display:none}
+  .page.active{display:block}
+  .freecanvas{position:static;gap:14px;height:auto}
+  .fwrap{flex-direction:column}
+  /* 内联多列 grid（模型自由布局）在窄屏统一单列堆叠，防止左右卡片被挤出屏幕；
+     属性选择器精准命中内联 grid，不影响模板类与横屏。*/
+  .freecanvas [style*="grid-template-columns"]{grid-template-columns:1fr !important}
+  .freecanvas [style*="grid-template-columns"]>[class*="fcard"]{width:100%;min-height:0 !important}
+  .freecanvas .fcard{min-height:0 !important}
+  .subbar{padding:10px 12px;gap:8}
+  .bar .btn{flex:1;padding:10px 8px}
+  [data-s],[data-s]:not(.show){display:block;opacity:1;transform:none}
+  /* 通用窄屏保护：约束写死的内联 px 宽度、横向 flex 强制堆叠，防止被静默裁切（任何主题通用）。
+     不强制改 position:absolute 与 writing-mode，避免破坏主题刻意的竖排/定位设计。*/
+  .freecanvas,.freecanvas *{max-width:100% !important}
+  .freecanvas [style*="width"]{width:auto !important}
+  .freecanvas [style*="display:flex"],.freecanvas .fwrap{flex-direction:column !important}
+  /* 写死的固定高度（如内层 676px 容器）在窄屏重置为 auto，flex:1 不再被压缩、grid 行高放开，
+     让单列堆叠的内容自然撑开，避免在锁死高度内重叠（任何主题通用）。*/
+  .freecanvas [style*="height:"]{height:auto !important}
+  .freecanvas [style*="flex:1"],.freecanvas [style*="flex: 1"]{flex:0 0 auto !important}
+  .freecanvas [style*="grid-template-rows"]{grid-template-rows:none !important}
+  .freecanvas [style*="grid-column"]{grid-column:auto !important}
+  .freecanvas [style*="grid-row"]{grid-row:auto !important}
+  /* 写死的大水平内边距（如标题 padding:0 112px）在窄屏收窄，避免标题被压成逐字换行；
+     卡片常规 padding(约15-17) 收到 14，视觉几乎无差。*/
+  .freecanvas [style*="padding"]{padding-left:14px !important;padding-right:14px !important}
+  /* SVG 写死 height 属性（如 height="290"）在窄屏改 auto，按 viewBox 比例随宽度缩放，
+     避免 slice 模式按固定高度放大、把场景图边缘内容裁出卡片。*/
+  .freecanvas svg{height:auto !important;width:100% !important}
+  /* 图文并排卡片改 column 后，写死 flex:0 0 Npx 的图片容器（内部为百分比宽 SVG）
+     因 align-items:center 不拉伸、宽度依赖内容而塌缩到 0、配图消失。
+     让这类容器占满并拉伸（:not 排除 flex:0 0 auto 的小图标），SVG 获得确定宽度。*/
+  .freecanvas [aria-hidden="true"][style*="flex:0 0"]:not([style*="flex:0 0 auto"]){
+    flex:0 0 auto !important;width:100% !important;align-self:stretch !important}
+}
+</style>
+</head>
+<body>
+<div class="player">
+  <div class="stagewrap">
+    <div class="rail" id="rail"></div>
+    <div class="stage">
+      <div class="sheet">
+        <div class="pagebadge" id="topPg">1 / 1</div>
+        <div class="pcontent">
+__PAGES_HTML__
+        </div>
+      </div>
+      <div class="scrim" id="scrim"></div>
+      <div class="drawer" id="drawer">
+        <div class="dhead">课程目录</div>
+        <div class="dlist" id="dlist"></div>
+      </div>
+    </div>
+    <div class="tools">
+      <div class="tbtn" id="tToc" title="目录">
+        <svg viewBox="0 0 24 24" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
+      <div class="tbtn" id="tFull" title="全屏">
+        <svg viewBox="0 0 24 24" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h5M4 15v5h5M20 15v5h5"/></svg></div>
+    </div>
+  </div>
+  <div class="subbar">
+    <div class="dots" id="dots"></div>
+    <div class="bar">
+      <button class="btn" id="prev">上一页</button>
+      <button class="btn main" id="next">下一页</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const PAGES = /*__PAGES_META__*/;
+const N=PAGES.length;
+const secs=[...document.querySelectorAll(".page")];
+const rail=document.getElementById("rail"),dots=document.getElementById("dots");
+const dlist=document.getElementById("dlist"),topPg=document.getElementById("topPg");
+const btnPrev=document.getElementById("prev"),btnNext=document.getElementById("next");
+let pi=0,si=1;
+secs.forEach((_,i)=>{
+  const ri=document.createElement("i");ri.onclick=()=>goPage(i);rail.appendChild(ri);
+  const d=document.createElement("div");d.className="ditem";
+  d.innerHTML="<b>"+String(i+1).padStart(2,"0")+"</b>"+PAGES[i].t;
+  d.onclick=()=>{goPage(i);closeDrawer();};dlist.appendChild(d);
+});
+function buildDots(){
+  const s=PAGES[pi].s;
+  dots.innerHTML="";
+  for(let k=1;k<=s;k++){const el=document.createElement("s");
+    if(k<=si)el.className="on";el.onclick=()=>{si=k;applyStep(true);};dots.appendChild(el);}
+}
+function playIn(el,idx){
+  // 只加 .show，display 由 CSS 的 :not(.show) 机制自动恢复为元素原始类型，不写内联 display
+  el.classList.add("show");
+  if(el._an)el._an.cancel();
+  el._an=el.animate(
+    [{opacity:0,transform:"translateY(16px)"},{opacity:1,transform:"translateY(0)"}],
+    {duration:520,easing:"cubic-bezier(.22,.7,.3,1)",delay:idx*90,fill:"both"});
+}
+function applyStep(instant){
+  const sec=secs[pi],incoming=[];
+  sec.querySelectorAll("[data-s]").forEach(el=>{
+    const on=(+el.dataset.s)<=si,has=el.classList.contains("show");
+    if(instant){
+      // 即时模式：取消残留动画，仅切换 .show；display 由 CSS 恢复，不写内联 display
+      if(el._an){el._an.cancel();el._an=null;}
+      el.classList.toggle("show",on);
+    }else if(on&&!has){incoming.push(el);}
+    else if(!on&&has){
+      if(el._an){el._an.cancel();el._an=null;}
+      el.classList.remove("show");}
+  });
+  incoming.forEach((el,idx)=>playIn(el,idx));
+  buildDots();updateNav();
+}
+function updateNav(){
+  const p=PAGES[pi];
+  btnPrev.disabled=(pi===0&&si===1);
+  btnNext.textContent=(pi===N-1&&si===p.s)?"完成":"下一页";
+  topPg.textContent=(pi+1)+" / "+N;
+  [...rail.children].forEach((el,i)=>el.classList.toggle("on",i===pi));
+  [...dlist.children].forEach((el,i)=>el.classList.toggle("on",i===pi));
+}
+function goPage(i){
+  if(i<0||i>=N)return;
+  pi=i;si=1;
+  secs.forEach((p,k)=>p.classList.toggle("active",k===i));
+  applyStep(true);
+}
+function next(){
+  const p=PAGES[pi];
+  if(si<p.s){si++;applyStep(false);return;}
+  if(pi<N-1){goPage(pi+1);return;}
+}
+function prev(){
+  if(si>1){si--;applyStep(false);return;}
+  if(pi>0){pi--;si=PAGES[pi].s;
+    secs.forEach((p,k)=>p.classList.toggle("active",k===pi));applyStep(true);}
+}
+btnNext.onclick=next;btnPrev.onclick=prev;
+document.addEventListener("keydown",e=>{
+  if(e.key==="ArrowRight")next();if(e.key==="ArrowLeft")prev();});
+const drawer=document.getElementById("drawer"),scrim=document.getElementById("scrim");
+function openDrawer(){drawer.classList.add("open");scrim.classList.add("on");}
+function closeDrawer(){drawer.classList.remove("open");scrim.classList.remove("on");}
+document.getElementById("tToc").onclick=openDrawer;scrim.onclick=closeDrawer;
+document.getElementById("tFull").onclick=()=>{
+  if(!document.fullscreenElement){document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();}
+  else{document.exitFullscreen&&document.exitFullscreen();}};
+/* ===== 固定画布等比缩放：把 1280×720 设计画布 contain 居中到实际舞台 ===== */
+const stageEl=document.querySelector(".stage"),sheets=[...document.querySelectorAll(".sheet")];
+const DW=1280,DH=720;
+function fitCanvas(){
+  const r=stageEl.getBoundingClientRect();
+  if(r.width<=r.height){sheets.forEach(sh=>{sh.style.transform="none";});return;} // 竖屏走 CSS 流式
+  const s=Math.min(r.width/DW,r.height/DH);
+  const x=(r.width-DW*s)/2,y=(r.height-DH*s)/2;
+  sheets.forEach(sh=>{sh.style.transform="translate("+x+"px,"+y+"px) scale("+s+")";});
+}
+if(window.ResizeObserver){new ResizeObserver(fitCanvas).observe(stageEl);}
+window.addEventListener("orientationchange",fitCanvas);
+fitCanvas();
+goPage(0);
+</script>
+</body>
+</html>

@@ -1,0 +1,1073 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分步课件生成器</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236D4AE0'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white' font-family='Arial'%3EA%3C/text%3E%3C/svg%3E">
+<style>
+  :root{
+    --paper:#F7F7F4; --stage:#FFFFFF; --ink:#191919; --muted:#8E8E93;
+    --line:#E7E7E2; --violet:#6D4AE0; --violet-soft:#EFEAFD;
+    --orange:#D98100; --red:#C93B2C; --green:#2E7D45;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--paper); color:var(--ink);
+    font-family:"SimSun","宋体","Songti SC","Noto Serif CJK SC","STSong","Times New Roman",serif;
+    line-height:1.6; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:880px; margin:0 auto; padding:0 22px; min-height:100vh;
+    display:flex; flex-direction:column}
+
+  /* 顶部条 */
+  .topbar{display:flex; align-items:center; justify-content:space-between;
+    padding:20px 0; border-bottom:1px solid var(--line)}
+  .brand{display:flex; align-items:center; gap:10px; font-weight:700; font-size:17px}
+  .brand .dot{width:10px;height:10px;border-radius:50%;background:var(--violet)}
+  .mode{font-size:13px; color:var(--muted); background:var(--violet-soft);
+    padding:6px 12px; border-radius:999px; white-space:nowrap}
+  .mode b{color:var(--violet)}
+  /* 供应商选择器：右上角徽章点击展开 */
+  .mode-wrap{position:relative}
+  button.mode{display:inline-flex; align-items:center; gap:7px; border:1px solid transparent;
+    font-family:inherit; cursor:pointer; transition:border-color .15s, background .15s}
+  button.mode:hover{border-color:var(--violet); background:#fff}
+  button.mode .caret{width:7px; height:7px; border-right:1.5px solid var(--muted);
+    border-bottom:1.5px solid var(--muted); transform:rotate(45deg) translateY(-1px); flex:none}
+  .prov-pop{position:absolute; right:0; top:calc(100% + 8px); width:290px; z-index:60;
+    display:none; padding:7px; background:#fff; border:1px solid var(--line);
+    border-radius:14px; box-shadow:0 14px 34px rgba(25,25,25,.12)}
+  .prov-pop.on{display:block}
+  .prov-item{display:flex; align-items:center; gap:9px; width:100%; padding:10px 11px;
+    border:0; background:none; border-radius:10px; cursor:pointer; font-family:inherit;
+    text-align:left; transition:background .12s}
+  .prov-item:hover{background:var(--violet-soft)}
+  .prov-item .pn{display:block; font-weight:700; font-size:13.5px; color:var(--ink); line-height:1.35}
+  .prov-item .pm{display:block; font-size:12px; color:var(--muted); margin-top:1px; line-height:1.3}
+  .prov-item .ptick{margin-left:auto; color:var(--violet); font-weight:700; flex:none; opacity:0}
+  .prov-item .ptick.on{opacity:1}
+  .prov-item .pb{width:6px; height:6px; border-radius:50%; background:var(--violet); flex:none}
+  .prov-item .pb.off{background:var(--line)}
+  .prov-pop .ptitle{font-size:11.5px; color:var(--muted); padding:5px 11px 7px;
+    letter-spacing:.04em}
+
+  /* Hero */
+  .hero{padding:46px 0 26px}
+  .hero h1{font-size:34px; line-height:1.25; margin:0 0 14px; letter-spacing:-.5px}
+  .hero p{font-size:16px; color:var(--muted); margin:0; max-width:640px}
+
+  /* 卡片与视图 */
+  .card{flex:1; background:var(--stage); border:1px solid var(--line); border-radius:18px;
+    padding:30px; margin-bottom:30px; box-shadow:0 8px 30px rgba(20,20,30,.04)}
+  .view{display:none}
+  .view.active{display:block}
+  .view h2{font-size:21px; margin:0 0 18px}
+
+  label{display:block; font-size:13px; font-weight:600; color:var(--muted);
+    margin:16px 0 7px}
+  textarea,input,select{width:100%; font-family:inherit; font-size:16px; color:var(--ink);
+    background:var(--paper); border:1px solid var(--line); border-radius:11px;
+    padding:12px 13px; outline:none; transition:border-color .2s,box-shadow .2s}
+  textarea{min-height:96px; resize:vertical; line-height:1.55}
+  textarea:focus,input:focus,select:focus{border-color:var(--violet);
+    box-shadow:0 0 0 3px var(--violet-soft)}
+
+  button{font-family:inherit; cursor:pointer; border:none; border-radius:11px;
+    font-size:15px; font-weight:600; padding:13px 22px; transition:transform .15s,background .2s,opacity .2s}
+  button:active{transform:scale(.98)}
+  button.primary{background:var(--violet); color:#fff; width:100%; margin-top:22px}
+  button.ghost{background:transparent; color:var(--violet); border:1px solid var(--line)}
+  button:disabled{opacity:.4; cursor:not-allowed}
+  .row{display:flex; gap:12px; margin-top:20px; flex-wrap:wrap}
+  .row button{flex:1}
+
+  /* 加载 */
+  .spinner{width:38px;height:38px;border:3px solid var(--line);border-top-color:var(--violet);
+    border-radius:50%;animation:spin .8s linear infinite;margin:8px auto 18px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .center{text-align:center;color:var(--muted)}
+
+  /* 澄清选项 */
+  .qblock{border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:14px}
+  .qblock .q{font-weight:600; margin:0 0 12px}
+  .opts{display:flex; gap:10px; flex-wrap:wrap}
+  .opt{background:var(--paper); color:var(--ink); border:1px solid var(--line);
+    padding:9px 16px; font-size:14px; font-weight:500}
+  .opt.sel{background:var(--violet); color:#fff; border-color:var(--violet)}
+
+  /* 大纲卡片 */
+  .ocard{border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:14px}
+  .ocard-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:6px}
+  .oidx{font-weight:700}
+  .mini{display:flex; gap:8px}
+  .mini button{padding:6px 12px; font-size:13px; margin:0}
+  .mini .danger{color:var(--red); border:1px solid var(--line); background:transparent}
+  .ocard label{margin-top:11px}
+  .ocard input,.ocard textarea,.ocard select{font-size:15px; padding:10px 11px}
+  .ocard textarea{min-height:64px}
+
+  /* 进度条 */
+  .bar{height:12px; background:var(--violet-soft); border-radius:999px; overflow:hidden; margin:18px 0}
+  #bar-fill{height:100%; width:0; background:var(--violet); border-radius:999px;
+    transition:width .4s ease}
+  #progress-text{color:var(--muted); text-align:center; font-size:15px}
+
+  /* 完成 */
+  .open{display:inline-block; background:var(--violet); color:#fff; text-decoration:none;
+    border-radius:11px; padding:13px 26px; font-weight:600; margin:8px 0 16px}
+  pre{background:var(--paper); border:1px solid var(--line); border-radius:11px;
+    padding:14px; white-space:pre-wrap; word-break:break-word; font-size:13px;
+    color:var(--red); max-height:260px; overflow:auto}
+
+  /* 已生成课件（首页留存） */
+  .history{margin-top:26px; border-top:1px solid var(--line); padding-top:20px}
+  .history h3{font-size:15px; margin:0 0 6px; display:flex; align-items:center; gap:8px}
+  .history .hsub{font-size:12.5px; color:var(--muted); margin:0 0 12px}
+  .hitem{display:flex; align-items:center; gap:12px; width:100%; text-align:left;
+    background:var(--paper); border:1px solid var(--line); border-radius:12px;
+    padding:13px 15px; margin-bottom:10px; font-weight:400;
+    transition:border-color .18s,background .18s}
+  .hitem:hover{border-color:var(--violet); background:var(--violet-soft)}
+  .hitem .hmeta{flex:1; min-width:0}
+  .hitem .htitle{font-size:14.5px; font-weight:700; color:var(--ink);
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .hitem .hinfo{font-size:12px; color:var(--muted); margin-top:2px}
+  .hitem .hgo{flex:none; color:var(--violet); font-size:18px; font-weight:700}
+  .hempty{font-size:13px; color:var(--muted); padding:6px 0}
+  /* 精选展览：紫色描边 + 淡紫底，配"精选"小标签（不显示名次数字） */
+  .hgroup-title{font-size:12.5px; font-weight:700; color:var(--muted);
+    letter-spacing:.06em; margin:14px 0 9px}
+  .hgroup-title:first-child{margin-top:2px}
+  .hitem.feat{border-color:var(--violet); background:var(--violet-soft)}
+  .hitem.feat .htitle{color:var(--violet)}
+  .ftag{display:inline-block; flex:none; font-size:11px; font-weight:700; color:#fff;
+    background:var(--violet); border-radius:6px; padding:2px 7px; margin-right:8px}
+  .hitem.feat .htitle{display:flex; align-items:center}
+  /* 成品：绿色（已完成）；草稿：灰色（未完成、待打磨） */
+  .hitem.fin{border-color:var(--green); background:#EDF5EF}
+  .hitem.fin .htitle{color:var(--green); display:flex; align-items:center}
+  .ftag.成品{background:var(--green)}
+  .hitem.draft{border-color:var(--line); background:#F2F2F0}
+  .hitem.draft .htitle{color:var(--muted); display:flex; align-items:center}
+  .ftag.草稿{background:var(--muted)}
+  /* 杂志拼贴：红色（与拼贴引擎 RED 一致），独立分区 */
+  .hitem.col{border-color:#b8483a; background:#f7ecea}
+  .hitem.col .htitle{color:#b8483a; display:flex; align-items:center}
+  .ftag.拼贴{background:#b8483a}
+  /* 杂志拼贴上传卡片（D56） */
+  .collage-box{margin-top:22px;border:1.5px solid #b8483a;border-radius:12px;
+    padding:14px 14px 12px;background:#fbf4f2}
+  .cb-title{font-size:14px;font-weight:700;color:#b8483a;margin-bottom:10px}
+  .cb-label{display:block;font-size:12.5px;font-weight:600;color:var(--muted);margin:10px 0 5px}
+  .collage-box textarea{min-height:52px}
+  .collage-box input[type=text]{padding:10px 11px}
+  .collage-box input[type=file]{padding:8px 0;font-size:14px}
+  .cb-status{margin-top:10px;font-size:13px;font-weight:600;color:var(--ink)}
+  .cb-log{margin-top:8px;max-height:140px;overflow:auto;background:var(--paper);
+    border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;
+    line-height:1.6;white-space:pre-wrap;color:var(--muted)}
+
+  .toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(16px);
+    background:var(--ink);color:#fff;padding:11px 20px;border-radius:999px;font-size:14px;
+    opacity:0;pointer-events:none;transition:all .25s;z-index:50}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  /* 工作流：模式切换 + 开关 + 阶段 + 日志 */
+  .seg{display:flex; gap:8px}
+  .seg button{flex:1; background:var(--paper); color:var(--ink); border:1px solid var(--line);
+    padding:11px; font-size:14px}
+  .seg button.sel{background:var(--violet); color:#fff; border-color:var(--violet)}
+  .seg button:disabled{opacity:.45; cursor:not-allowed; background:var(--paper)}
+  .switch{display:flex; align-items:center; gap:10px; margin-top:16px; font-size:14px;
+    color:var(--ink); cursor:pointer}
+  .switch .track{width:44px; height:25px; border-radius:999px; background:var(--line);
+    position:relative; transition:background .2s; flex:none}
+  .switch .track::after{content:""; position:absolute; top:3px; left:3px; width:19px; height:19px;
+    border-radius:50%; background:#fff; transition:transform .2s}
+  .switch.on .track{background:var(--violet)}
+  .switch.on .track::after{transform:translateX(19px)}
+  /* 高级设置：默认折叠，收纳自动分发与大纲确认，主界面保持一键直出 */
+  .adv-toggle{width:100%;background:transparent;border:1px dashed var(--line);color:var(--muted);
+    padding:10px;font-size:13px;margin-top:16px;cursor:pointer;border-radius:8px;font-family:inherit}
+  .adv-toggle:hover{color:var(--violet);border-color:var(--violet)}
+  .adv-box{margin-top:4px}
+  .adv-box .switch:first-child{margin-top:10px}
+  .wf-stages{margin:0 0 16px; padding:0; list-style:none}
+  .wf-stage{display:flex; align-items:center; gap:11px; padding:9px 4px; font-size:14px;
+    color:var(--muted); border-bottom:1px dashed var(--line)}
+  .wf-stage .bullet{width:20px;height:20px;border-radius:50%;flex:none;display:flex;
+    align-items:center;justify-content:center;font-size:12px;background:var(--line);color:var(--muted)}
+  .wf-stage.done{color:var(--ink)}
+  .wf-stage.done .bullet{background:var(--green); color:#fff}
+  .wf-stage.cur{color:var(--violet); font-weight:700}
+  .wf-stage.cur .bullet{background:var(--violet); color:#fff}
+  .wf-log{background:#1f1d24; color:#d7d4de; font-family:Consolas,"Courier New",monospace;
+    font-size:12.5px; line-height:1.55; border-radius:11px; padding:14px; max-height:300px;
+    overflow:auto; white-space:pre-wrap; word-break:break-word; text-align:left}
+  .wf-actions{margin-top:18px}
+  .wf-actions .open{display:block; text-align:center}
+  /* 黑框内的确认交互（终端风格，与 wf-log 同一视觉） */
+  .term-box{background:#1f1d24; border-radius:11px; padding:14px; margin-top:14px;
+    font-family:Consolas,"Courier New",monospace; font-size:12.5px; line-height:1.55;
+    color:#d7d4de; text-align:left}
+  .term-q{margin:0 0 7px; color:#9fe0b0}
+  .term-opts{display:flex; flex-wrap:wrap; gap:8px; margin:0 0 15px}
+  .term-opt{background:transparent; color:#cfc9e8; border:1px solid #4a4558;
+    border-radius:7px; padding:7px 11px; font-family:inherit; font-size:12.5px; font-weight:400}
+  .term-opt.sel{background:var(--violet); color:#fff; border-color:var(--violet)}
+  .term-outline{white-space:pre-wrap; word-break:break-word; max-height:220px;
+    overflow:auto; margin:0 0 8px}
+  .term-edit{width:100%; box-sizing:border-box; background:#15131a; color:#d7d4de;
+    border:1px solid #4a4558; border-radius:8px; padding:11px; font-family:inherit;
+    font-size:12.5px; line-height:1.5; min-height:210px; resize:vertical}
+  .term-hint{color:#8e8e93; margin:8px 0 0}
+  .term-box button.primary{margin-top:12px}
+  .term-box button.ghost{margin-top:10px; color:#cfc9e8; border-color:#4a4558}
+
+  footer{padding:24px 0; border-top:1px solid var(--line); color:var(--muted);
+    font-size:13px; text-align:center}
+
+  @media (max-width:640px){
+    .hero h1{font-size:27px}
+    .card{padding:22px 18px}
+    .topbar{flex-direction:column; gap:12px; align-items:flex-start}
+    .mini{flex-wrap:wrap}
+    /* 窄屏徽章靠左，浮层改为左对齐并限宽，避免右侧溢出被裁 */
+    .prov-pop{left:0; right:auto; width:min(290px, calc(100vw - 44px))}
+    /* 三个风格/模式按钮在窄屏纵向堆叠，避免挤压换行错乱 */
+    .seg{flex-direction:column}
+  }
+/* 运行中任务恢复横幅（误触返回/刷新后找回）*/
+.wf-resume{display:none;border:3px solid #2b2622;border-radius:14px;background:#F6D860;
+  padding:6px 14px;margin-bottom:18px;box-shadow:0 5px 0 #2b2622}
+.wf-resume.show{display:block}
+.wf-resume .rrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 4px}
+.wf-resume .rrow+.rrow{border-top:2px dashed rgba(43,38,34,.35)}
+.wf-resume .rinfo{display:flex;align-items:center;gap:12px;min-width:0}
+.wf-resume .rdot{flex:0 0 auto;width:16px;height:16px;border-radius:50%;background:#E8604C;border:2px solid #2b2622;animation:rpulse 1s infinite}
+@keyframes rpulse{0%,100%{opacity:1}50%{opacity:.3}}
+.wf-resume .rtitle{font-weight:bold;font-size:16px}
+.wf-resume .rtopic{font-size:13px;color:#5b6470;max-width:430px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wf-resume .btn-resume{flex:0 0 auto;font-family:inherit;font-weight:bold;font-size:15px;cursor:pointer;
+  border:3px solid #2b2622;border-radius:11px;background:#7FC8E8;padding:9px 16px;box-shadow:0 4px 0 #2b2622}
+.wf-resume .btn-resume:active{transform:translateY(3px);box-shadow:0 1px 0 #2b2622}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand"><span class="dot"></span>分步课件生成器</div>
+    <div class="mode-wrap">
+      <button class="mode" id="modeEl" type="button">准备中…</button>
+      <div class="prov-pop" id="provPop"></div>
+    </div>
+  </div>
+
+  <div class="hero">
+    <h1>把一个知识点，做成可交互的分步课件</h1>
+    <p>输入主题，先澄清需求、再编辑确认大纲，最后逐页生成带元素级过渡的网页课件，可上一步、下一步、自动播放。</p>
+  </div>
+
+  <main class="card">
+    <!-- 视图：输入 -->
+    <section class="view active" id="view-form">
+      <div id="wf-resume" class="wf-resume"></div>
+
+      <label>课件主题</label>
+      <textarea id="topic" placeholder="例如：自由意志 / 什么是比喻 / 非谓语动词怎么选"></textarea>
+      <label>补充要求（可选）</label>
+      <textarea id="method" placeholder="没有可留空，将按所选内容模式自动组织"></textarea>
+
+      <label>课件风格</label>
+      <div class="seg" id="wf-style">
+        <button type="button" data-style="v1" class="sel">V1 经典版：稳重组件风</button>
+        <button type="button" data-style="v2">V2 卡通版：手绘卡通风</button>
+        <button type="button" data-style="free">自由画布：版式全放开</button>
+        <button type="button" data-style="beta">Beta 实验室：完全自由（实验）</button>
+        <button type="button" data-style="story">叙事版：滚动分幕（实验）</button>
+      </div>
+      <div id="beta-hint" style="display:none;font-size:12.5px;color:#b3541e;margin-top:6px;
+        border:2px dashed #b3541e;border-radius:8px;padding:8px 10px">
+        Beta 为独立实验链路：只写死两条底线（物理视口约束、以人为本），呈现形式、交互、按钮全部由模型自由决定，
+        经真实浏览器客观门多轮校验。下方"内容模式/生成模式/高级设置"对 Beta 不适用。</div>
+      <div id="beta-history" style="display:none;margin-top:8px"></div>
+      <div id="story-hint" style="display:none;font-size:12.5px;color:#1d5a8a;margin-top:6px;
+        border:2px dashed #1d5a8a;border-radius:8px;padding:8px 10px">
+        叙事版只负责让你"看清楚"：滚动驱动的分幕叙事，类似视频但节奏由你掌控（能停、能回看）；
+        一幕只给一个焦点，配一句旁白字幕（为以后 TTS 预留），不做需要动手操作的实验台。
+        客观门在 1280 和 375 两个视口都做校验。下方"内容模式/生成模式/高级设置"不适用。</div>
+      <div id="story-history" style="display:none;margin-top:8px"></div>
+
+      <label>内容模式</label>
+      <div class="seg" id="wf-content">
+        <button type="button" data-content="auto" class="sel">智能自动：按主题判断，默认</button>
+        <button type="button" data-content="teach">教学：系统讲解、带练习</button>
+        <button type="button" data-content="science">科普：客观叙述、不讲课</button>
+      </div>
+
+      <label>生成模式</label>
+      <div class="seg" id="wf-mode">
+        <button type="button" data-mode="draft" class="sel">草稿档：生成讲稿、不做语音、零成本</button>
+        <button type="button" data-mode="final" class="">正式档：含 TTS 语音 + 质量门，出成品</button>
+      </div>
+
+      <button type="button" class="adv-toggle" id="adv-toggle">高级设置（自动分发 / 大纲确认）</button>
+      <div class="adv-box" id="adv-box" style="display:none">
+        <div class="switch" id="wf-deploy">
+          <span class="track"></span>
+          <span>完成后自动分发到 COS + Pages（外网可访问）</span>
+        </div>
+        <div class="switch" id="wf-confirm">
+          <span class="track"></span>
+          <span>生成前先确认大纲（默认关闭，直接一键生成）</span>
+        </div>
+      </div>
+
+      <button class="primary" id="btn-wf">一键生成完整课件</button>
+      <button class="ghost" id="btn-start" style="width:100%;margin-top:12px">分步网页流程（澄清/大纲/逐页，无语音）</button>
+
+      <!-- 杂志拼贴：上传教材 + 一句话 → 现有 GPT 编排生成（D56） -->
+      <div class="collage-box" id="collage-box">
+        <div class="cb-title">杂志拼贴课件 · 上传教材自动编排</div>
+        <label class="cb-label">教材文档（PDF / TXT，可选；不上传则填下方主题）</label>
+        <input type="file" id="collage-file" accept=".pdf,.txt,.docx">
+        <label class="cb-label">一句话要求（必填）</label>
+        <textarea id="collage-brief" rows="2" placeholder="例如：给基础薄弱的高一学生讲，突出改革家的精神品质"></textarea>
+        <label class="cb-label">主题（未上传文档时必填）</label>
+        <input type="text" id="collage-topic" placeholder="例如：中国历代变法和改革">
+        <button class="primary" id="btn-collage">生成拼贴课件</button>
+        <div id="collage-status" class="cb-status" style="display:none"></div>
+        <div id="collage-log" class="cb-log" style="display:none"></div>
+      </div>
+
+      <div class="history">
+        <h3>已生成课件</h3>
+        <p class="hsub">产物保存在服务器，回到首页即可再次打开</p>
+        <div id="history-list"><div class="hempty">正在加载…</div></div>
+      </div>
+    </section>
+
+    <!-- 视图：加载 -->
+    <section class="view" id="view-loading">
+      <div class="spinner"></div>
+      <p class="center" id="loading-text">正在处理…</p>
+    </section>
+
+    <!-- 视图：澄清 -->
+    <section class="view" id="view-intake">
+      <h2>先确认几个点，让大纲更贴合你</h2>
+      <div id="intake-list"></div>
+      <div class="row">
+        <button class="primary" id="btn-intake-submit" style="margin-top:0">提交并继续</button>
+        <button class="ghost" id="btn-intake-skip">跳过，用默认</button>
+      </div>
+    </section>
+
+    <!-- 视图：大纲 -->
+    <section class="view" id="view-outline">
+      <h2>大纲已生成，可编辑后确认</h2>
+      <div id="outline-list"></div>
+      <button class="ghost" id="btn-add-page" style="width:100%">+ 新增一页</button>
+      <div class="row">
+        <button class="ghost" id="btn-save-outline">保存修改</button>
+        <button class="primary" id="btn-approve" style="margin-top:0">确认并开始生成</button>
+      </div>
+    </section>
+
+    <!-- 视图：进度 -->
+    <section class="view" id="view-progress">
+      <h2 id="progress-title" style="text-align:center">正在逐页生成课件</h2>
+      <div class="bar"><div id="bar-fill"></div></div>
+      <p id="progress-text">准备中…</p>
+    </section>
+
+    <!-- 视图：完整工作流进度 -->
+    <section class="view" id="view-wf">
+      <h2 style="text-align:center" id="wf-title">正在生成完整课件</h2>
+      <ul class="wf-stages" id="wf-stages"></ul>
+      <div class="wf-log" id="wf-log"></div>
+      <div class="wf-actions" id="wf-actions"></div>
+    </section>
+
+    <!-- 视图：Beta 实验室（独立链路） -->
+    <section class="view" id="view-beta">
+      <h2 style="text-align:center">Beta 实验室生成中</h2>
+      <p class="center" style="color:var(--muted);font-size:13px">模型自由创作，真实浏览器客观门多轮校验，全程不干预</p>
+      <div class="wf-log" id="beta-log"></div>
+      <div class="wf-actions" id="beta-actions"></div>
+    </section>
+
+    <!-- 视图：叙事版（滚动分幕，独立链路） -->
+    <section class="view" id="view-story">
+      <h2 style="text-align:center">叙事版生成中</h2>
+      <p class="center" style="color:var(--muted);font-size:13px">滚动分幕、单焦点，1280 与 375 双视口客观门校验，全程不干预</p>
+      <div class="wf-log" id="story-log"></div>
+      <div class="wf-actions" id="story-actions"></div>
+    </section>
+
+    <!-- 视图：完成 -->
+    <section class="view" id="view-done">
+      <h2>课件已生成</h2>
+      <a class="open" id="done-link" target="_blank" rel="noopener">打开课件</a>
+      <button class="ghost" id="btn-again" style="display:block">再做一个</button>
+    </section>
+
+    <!-- 视图：错误 -->
+    <section class="view" id="view-error">
+      <h2>生成失败</h2>
+      <pre id="error-detail"></pre>
+      <button class="ghost" id="btn-retry" style="width:100%">返回重新开始</button>
+    </section>
+  </main>
+
+  <footer>分步生成 · 单进程 · 无数据库 · 支持教学与科普多主题</footer>
+</div>
+<div class="toast" id="toastEl"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const modeEl=$('#modeEl'), loadingText=$('#loading-text'), toastEl=$('#toastEl');
+let curId=null, poll=null, intakeSel={}, editDoc=null, editOutline=[];
+
+function showView(id){
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===id));
+}
+function esc(s){
+  return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;')
+    .replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+let toastT;
+function toast(m){
+  toastEl.textContent=m; toastEl.classList.add('on');
+  clearTimeout(toastT); toastT=setTimeout(()=>toastEl.classList.remove('on'),2200);
+}
+async function post(path,body){
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)});
+  return r.json();
+}
+function showError(e){
+  $('#error-detail').textContent=Array.isArray(e)?e.join('\n'):String(e);
+  showView('view-error');
+}
+
+/* 启动 */
+$('#btn-start').onclick=async()=>{
+  const topic=$('#topic').value.trim();
+  if(!topic){ toast('请先输入主题'); return; }
+  loadingText.textContent='正在分析需求…'; showView('view-loading');
+  const r=await post('/api/jobs',{topic,method:$('#method').value});
+  if(!r.ok){ showError(r.error); return; }
+  curId=r.id; startPoll();
+};
+
+/* 轮询 */
+let pollStart=0;
+function waitElapsed(){ return (Date.now()-pollStart)/1000; }
+function startPoll(){ clearInterval(poll); pollStart=Date.now(); poll=setInterval(tick,1200); tick(); }
+async function tick(){
+  let j;
+  try{ j=await (await fetch('/api/jobs/'+curId)).json(); }
+  catch(e){ return; }  // 网络抖动，等下一轮重试，不静默卡死
+  if(!j.status){ if(j.error) toast('任务异常：'+j.error); return; }
+  switch(j.status){
+    case 'queued':
+      loadingText.textContent= waitElapsed()>15 ? '仍在处理，首次调用可能稍慢…' : '正在排队…';
+      showView('view-loading'); break;
+    case 'outline_generating':
+      loadingText.textContent='正在生成大纲…'; showView('view-loading'); break;
+    case 'intake_pending':
+      clearInterval(poll); renderIntake(j.intake.questions||[]); showView('view-intake'); break;
+    case 'outline_ready':
+      clearInterval(poll); loadOutline(j.outline_doc); showView('view-outline'); break;
+    case 'page_generating':
+      updateProgress(j); showView('view-progress'); break;
+    case 'rendering':
+      $('#progress-title').textContent='正在渲染课件…';
+      $('#progress-text').textContent='马上就好'; break;
+    case 'done':
+      clearInterval(poll); $('#done-link').href=j.url; showView('view-done'); break;
+    case 'error':
+      clearInterval(poll); showError(j.errors); break;
+  }
+}
+
+/* 澄清视图 */
+function renderIntake(questions){
+  intakeSel={};
+  $('#intake-list').innerHTML=questions.map((q,qi)=>
+    '<div class="qblock"><p class="q">'+(qi+1)+'. '+esc(q.q)+'</p><div class="opts">'+
+    (q.options||[]).map(op=>'<button type="button" class="opt" data-q="'+qi+'">'+esc(op)+'</button>').join('')+
+    '</div></div>').join('');
+  $('#intake-list').querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
+    const qi=b.dataset.q; intakeSel[qi]=b.textContent;
+    $('#intake-list').querySelectorAll('.opt[data-q="'+qi+'"]').forEach(x=>x.classList.toggle('sel',x===b));
+  });
+}
+async function resyncOrError(err){
+  // 后端状态可能已漂移（如无需澄清已直接生成大纲）：先尝试按真实状态自愈，再决定是否报错
+  try{
+    const j=await (await fetch('/api/jobs/'+curId)).json();
+    if(['outline_generating','outline_ready','page_generating','rendering','done'].includes(j.status)){
+      await tick(); return;
+    }
+  }catch(e){}
+  showError(err);
+}
+$('#btn-intake-submit').onclick=async()=>{
+  const n=document.querySelectorAll('#intake-list .qblock').length;
+  for(let i=0;i<n;i++){ if(intakeSel[i]==null){ toast('请先回答第 '+(i+1)+' 个问题'); return; } }
+  loadingText.textContent='正在生成大纲…'; showView('view-loading');
+  const r=await post('/api/jobs/'+curId+'/intake',{answers:intakeSel,skipped:false});
+  if(r.ok) startPoll(); else resyncOrError(r.error);
+};
+$('#btn-intake-skip').onclick=async()=>{
+  loadingText.textContent='正在生成大纲…'; showView('view-loading');
+  const r=await post('/api/jobs/'+curId+'/intake',{skipped:true});
+  if(r.ok) startPoll(); else resyncOrError(r.error);
+};
+
+/* 大纲视图 */
+function loadOutline(doc){
+  editDoc=doc; editOutline=JSON.parse(JSON.stringify(doc.outline||[]));
+  editOutline.forEach(p=>{ if(p.s!==3&&p.s!==4) p.s=3; });
+  renderOutline();
+}
+function renderOutline(){
+  $('#outline-list').innerHTML=editOutline.map((p,i)=>
+    '<div class="ocard"><div class="ocard-head"><span class="oidx">第 '+(i+1)+' 页</span>'+
+    '<div class="mini">'+
+      '<button type="button" data-up="'+i+'" '+(i===0?'disabled':'')+'>上移</button>'+
+      '<button type="button" data-down="'+i+'" '+(i===editOutline.length-1?'disabled':'')+'>下移</button>'+
+      '<button type="button" class="danger" data-del="'+i+'">删除</button>'+
+    '</div></div>'+
+    '<label>小标 k</label><input data-f="k" data-i="'+i+'" value="'+esc(p.k)+'">'+
+    '<label>标题 t</label><input data-f="t" data-i="'+i+'" value="'+esc(p.t)+'">'+
+    '<label>副标题 sub</label><textarea data-f="sub" data-i="'+i+'">'+esc(p.sub)+'</textarea>'+
+    '<label>底部提示 tip</label><input data-f="tip" data-i="'+i+'" value="'+esc(p.tip)+'">'+
+    '<label>步数 s</label><input type="number" min="1" step="1" data-f="s" data-i="'+i+'" value="'+p.s+'">'+
+    '</div>').join('');
+
+  $('#outline-list').querySelectorAll('[data-f]').forEach(el=>el.oninput=()=>{
+    const i=+el.dataset.i,f=el.dataset.f;
+    editOutline[i][f]=(f==='s')?+el.value:el.value;
+  });
+  $('#outline-list').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
+    editOutline.splice(+b.dataset.del,1); renderOutline();
+  });
+  $('#outline-list').querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.up; [editOutline[i-1],editOutline[i]]=[editOutline[i],editOutline[i-1]]; renderOutline();
+  });
+  $('#outline-list').querySelectorAll('[data-down]').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.down; [editOutline[i],editOutline[i+1]]=[editOutline[i+1],editOutline[i]]; renderOutline();
+  });
+}
+$('#btn-add-page').onclick=()=>{
+  editOutline.push({k:'NEW',t:'新页面标题',sub:'',tip:'',s:3,goal:'',example:'',points:[]});
+  renderOutline();
+};
+function currentDoc(){
+  editOutline.forEach((p,i)=>p.id=i+1);
+  return Object.assign({},editDoc,{outline:editOutline});
+}
+$('#btn-save-outline').onclick=async()=>{
+  const r=await post('/api/jobs/'+curId+'/outline',{outline_doc:currentDoc()});
+  toast(r.ok?'已保存':'保存失败');
+};
+$('#btn-approve').onclick=async()=>{
+  loadingText.textContent='正在开始逐页生成…'; showView('view-loading');
+  const r=await post('/api/jobs/'+curId+'/approve',{outline_doc:currentDoc()});
+  if(r.ok) startPoll(); else showError(r.details||r.error);
+};
+
+/* 进度视图 */
+function updateProgress(j){
+  const total=j.total_pages||0,cur=j.cur_page||0;
+  $('#progress-title').textContent='正在逐页生成课件';
+  $('#bar-fill').style.width=total?Math.round(cur/total*100)+'%':'0%';
+  $('#progress-text').textContent='第 '+cur+' / '+total+' 页';
+}
+
+/* 重置 */
+function reset(){
+  clearInterval(poll); curId=null;
+  clearInterval(betaPoll); betaCurId=null;
+  clearInterval(storyPoll); storyCurId=null;
+  clearInterval(collagePoll); collageCurId=null;
+  $('#topic').value=''; $('#method').value=''; showView('view-form');
+  syncBetaUI();
+  syncStoryUI();
+  loadHistory();
+}
+$('#btn-again').onclick=reset;
+$('#btn-retry').onclick=reset;
+
+/* 已生成课件：首页留存，拉取持久化产物列表 */
+async function loadHistory(){
+  const box=$('#history-list');
+  try{
+    const list=await (await fetch('/api/courses')).json();
+    if(!list.length){ box.innerHTML='<div class="hempty">还没有课件，生成一个试试</div>'; return; }
+    const card=c=>{
+      const feat=!!c.featured, audio=!!c.has_audio, col=c.kind==='collage';
+      let tag='', cls='';
+      if(col){ tag='拼贴'; cls=' col'; }
+      else if(feat){ tag='精选'; cls=' feat'; }
+      else if(audio){ tag='成品'; cls=' fin'; }
+      else { tag='草稿'; cls=' draft'; }
+      return '<a class="hitem'+cls+'" href="'+esc(c.url)+'" target="_blank" rel="noopener">'+
+        '<div class="hmeta"><div class="htitle"><span class="ftag '+tag+'">'+tag+'</span>'+
+          esc(c.title||c.name)+'</div>'+
+        '<div class="hinfo">'+(c.pages?c.pages+' 页 · ':'')+esc(c.time)+'</div></div>'+
+        '<span class="hgo">›</span></a>';
+    };
+    // 杂志拼贴独立一类（kind=collage）；其余按 精选/成品 + 草稿箱 两分区。
+    const collages=list.filter(c=>c.kind==='collage');
+    const rest=list.filter(c=>c.kind!=='collage');
+    const finals=rest.filter(c=>c.featured || c.has_audio);
+    const drafts=rest.filter(c=>!c.featured && !c.has_audio);
+    let html='';
+    if(finals.length){ html+='<div class="hgroup-title">精选与成品</div>'+finals.map(card).join(''); }
+    if(collages.length){ html+='<div class="hgroup-title">杂志拼贴</div>'+collages.map(card).join(''); }
+    if(drafts.length){ html+='<div class="hgroup-title">草稿箱</div>'+drafts.map(card).join(''); }
+    box.innerHTML=html;
+  }catch(e){ box.innerHTML='<div class="hempty">历史加载失败，请刷新</div>'; }
+}
+/* ===== 完整工作流：一键生成，实时进度 ===== */
+let wfStyle='v1', wfContentMode='auto', wfMode='draft', wfDeploy=false, wfConfirm=false,
+  wfCurId=null, wfPoll=null, wfCurTopic=null;
+$('#wf-style').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  wfStyle=b.dataset.style;
+  $('#wf-style').querySelectorAll('button').forEach(x=>x.classList.toggle('sel',x===b));
+  syncContentModeUI();
+  syncBetaUI();
+  syncStoryUI();
+});
+/* Beta 独立链路：选中后隐藏对其不适用的控件，并给出独立提示，避免"选了不生效"的假控件。*/
+function syncBetaUI(){
+  const isBeta=wfStyle==='beta';
+  $('#beta-hint').style.display=isBeta?'block':'none';
+  $('#beta-history').style.display=isBeta?'block':'none';
+  ['#wf-content','#wf-mode','#adv-box','#adv-toggle','#btn-start'].forEach(s=>{
+    const el=$(s); if(el) el.style.display=isBeta?'none':'';
+  });
+  $('#btn-wf').textContent=isBeta?'启动 Beta 实验室生成':'一键生成完整课件';
+  if(isBeta){ loadBetaHistory(); }
+}
+/* 叙事版独立链路：与 Beta 对称，选中后隐藏不适用控件、显示叙事提示与历史。*/
+function syncStoryUI(){
+  const isStory=wfStyle==='story';
+  $('#story-hint').style.display=isStory?'block':'none';
+  $('#story-history').style.display=isStory?'block':'none';
+  ['#wf-content','#wf-mode','#adv-box','#adv-toggle','#btn-start'].forEach(s=>{
+    const el=$(s); if(el) el.style.display=isStory?'none':'';
+  });
+  $('#btn-wf').textContent=isStory?'启动叙事版生成':'一键生成完整课件';
+  if(isStory){ loadStoryHistory(); }
+}
+$('#wf-content').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  if(b.disabled)return;
+  wfContentMode=b.dataset.content;
+  $('#wf-content').querySelectorAll('button').forEach(x=>x.classList.toggle('sel',x===b));
+});
+/* 内容模式仅自由画布支持：V1/V2 为固定教学风格，置灰并提示，避免“选了不生效”的假控件。*/
+function syncContentModeUI(){
+  const enabled=wfStyle==='free';
+  const wrap=$('#wf-content');
+  wrap.querySelectorAll('button').forEach(x=>{ x.disabled=!enabled; });
+  wrap.classList.toggle('disabled',!enabled);
+  let hint=$('#wf-content-hint');
+  if(!enabled){
+    if(!hint){ hint=document.createElement('div'); hint.id='wf-content-hint';
+      hint.style.cssText='font-size:12px;color:var(--muted);margin-top:6px';
+      wrap.parentNode.insertBefore(hint,wrap.nextSibling); }
+    hint.textContent='教学/科普切换仅自由画布支持；V1/V2 为教学风格';
+  } else if(hint){ hint.remove(); }
+}
+$('#wf-mode').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  wfMode=b.dataset.mode;
+  $('#wf-mode').querySelectorAll('button').forEach(x=>x.classList.toggle('sel',x===b));
+});
+$('#adv-toggle').onclick=()=>{
+  const box=$('#adv-box'),open=box.style.display==='none';
+  box.style.display=open?'block':'none';
+  $('#adv-toggle').textContent=open?'收起高级设置':'高级设置（自动分发 / 大纲确认）';
+};
+$('#wf-deploy').onclick=()=>{
+  wfDeploy=!wfDeploy;
+  $('#wf-deploy').classList.toggle('on',wfDeploy);
+};
+$('#wf-confirm').onclick=()=>{
+  wfConfirm=!wfConfirm;
+  $('#wf-confirm').classList.toggle('on',wfConfirm);
+};
+$('#btn-wf').onclick=async()=>{
+  const topic=$('#topic').value.trim();
+  if(!topic){ toast('请先输入主题'); return; }
+  if(wfStyle==='beta'){ await startBeta(topic); return; }
+  if(wfStyle==='story'){ await startStory(topic); return; }
+  wfCurTopic=topic;
+  await startWf(null);
+};
+
+/* ===== Beta 实验室独立生成与轮询 ===== */
+let betaCurId=null, betaPoll=null;
+async function loadBetaHistory(){
+  let list;
+  try{ list=await (await fetch('/api/beta')).json(); }catch(e){ return; }
+  const box=$('#beta-history');
+  if(!box){ return; }
+  if(!list.length){ box.innerHTML='<div style="font-size:12.5px;color:var(--muted)">暂无历史 Beta 产物，启动后会出现在这里。</div>'; return; }
+  box.innerHTML='<div style="font-size:12.5px;font-weight:bold;margin-bottom:6px">历史 Beta 产物（独立于下方课件清单）</div>'+
+    list.map(j=>{
+      const link=j.stem?('/beta/'+j.stem+'.html'):'';
+      const badge=j.passed===true?'<span style="color:#1a7f5a">客观门通过</span>':
+        (j.passed===false?'<span style="color:#b3541e">客观门未过</span>':'<span style="color:var(--muted)">状态未知</span>');
+      return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;'+
+        'border:1px solid var(--line,#ddd);border-radius:8px;padding:7px 10px;margin-bottom:6px">'+
+        '<span style="font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+
+        escapeHtml(j.topic||j.stem)+' &nbsp;'+badge+'</span>'+
+        (link?'<a class="open" style="flex:0 0 auto" href="'+link+'" target="_blank" rel="noopener">打开</a>':'')+'</div>';
+    }).join('');
+}
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+async function startBeta(topic){
+  const r=await post('/api/beta',{topic});
+  if(!r.ok){ showError(r.error); return; }
+  betaCurId=r.id;
+  $('#beta-actions').innerHTML='';
+  showView('view-beta');
+  clearInterval(betaPoll);
+  betaPoll=setInterval(betaTick,1500); betaTick();
+}
+async function betaTick(){
+  let j;
+  try{ j=await (await fetch('/api/beta/'+betaCurId)).json(); }catch(e){ return; }
+  $('#beta-log').textContent=j.log||'';
+  $('#beta-log').scrollTop=$('#beta-log').scrollHeight;
+  if(j.status==='running'){ return; }
+  clearInterval(betaPoll);
+  if(j.status==='error'){ showError('Beta 子进程异常退出，详见日志'); return; }
+  const link=j.stem?('/beta/'+j.stem+'.html'):'';
+  $('#beta-actions').innerHTML=
+    '<div style="text-align:center;margin:10px 0;font-weight:bold">客观门结果：'+
+      (j.passed?'通过':'未通过（已达最大轮次，如实保留）')+'</div>'+
+    (link?'<a class="open" href="'+link+'" target="_blank" rel="noopener">打开 Beta 课件</a>':'')+
+    '<button class="ghost" style="width:100%;margin-top:12px" id="btn-beta-again">再做一个</button>';
+  const a=$('#btn-beta-again'); if(a){ a.onclick=reset; }
+}
+
+/* ===== 叙事版独立生成、轮询与历史 ===== */
+let storyCurId=null, storyPoll=null;
+async function startStory(topic){
+  const r=await post('/api/story',{topic});
+  if(!r.ok){ showError(r.error); return; }
+  storyCurId=r.id;
+  $('#story-actions').innerHTML='';
+  showView('view-story');
+  clearInterval(storyPoll);
+  storyPoll=setInterval(storyTick,1500); storyTick();
+}
+async function storyTick(){
+  let j;
+  try{ j=await (await fetch('/api/story/'+storyCurId)).json(); }catch(e){ return; }
+  $('#story-log').textContent=j.log||'';
+  $('#story-log').scrollTop=$('#story-log').scrollHeight;
+  if(j.status==='running'){ return; }
+  clearInterval(storyPoll);
+  if(j.status==='error'){ showError('叙事版子进程异常退出，详见日志'); return; }
+  const link=j.stem?('/story/'+j.stem+'.html'):'';
+  $('#story-actions').innerHTML=
+    '<div style="text-align:center;margin:10px 0;font-weight:bold">客观门结果：'+
+      (j.passed?'通过（1280 与 375 双视口）':'未通过（已达最大轮次，如实保留）')+'</div>'+
+    (link?'<a class="open" href="'+link+'" target="_blank" rel="noopener">打开叙事作品</a>':'')+
+    '<button class="ghost" style="width:100%;margin-top:12px" id="btn-story-again">再做一个</button>';
+  const a=$('#btn-story-again'); if(a){ a.onclick=reset; }
+}
+async function loadStoryHistory(){
+  let list;
+  try{ list=await (await fetch('/api/story')).json(); }catch(e){ return; }
+  const box=$('#story-history');
+  if(!box){ return; }
+  if(!list.length){ box.innerHTML='<div style="font-size:12.5px;color:var(--muted)">暂无历史叙事作品，启动后会出现在这里。</div>'; return; }
+  box.innerHTML='<div style="font-size:12.5px;font-weight:bold;margin-bottom:6px">历史叙事作品（独立于下方课件清单）</div>'+
+    list.map(j=>{
+      const link=j.stem?('/story/'+j.stem+'.html'):'';
+      const badge=j.passed===true?'<span style="color:#1a7f5a">客观门通过</span>':
+        (j.passed===false?'<span style="color:#b3541e">客观门未过</span>':'<span style="color:var(--muted)">状态未知</span>');
+      return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;'+
+        'border:1px solid var(--line,#ddd);border-radius:8px;padding:7px 10px;margin-bottom:6px">'+
+        '<span style="font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+
+        escapeHtml(j.topic||j.stem)+' &nbsp;'+badge+'</span>'+
+        (link?'<a class="open" style="flex:0 0 auto" href="'+link+'" target="_blank" rel="noopener">打开</a>':'')+'</div>';
+    }).join('');
+}
+
+/* ===== 杂志拼贴：上传教材 + 一句话 → GPT 编排生成（D56） ===== */
+let collageCurId=null, collagePoll=null;
+$('#btn-collage').onclick=async()=>{
+  const brief=$('#collage-brief').value.trim();
+  const topic=$('#collage-topic').value.trim();
+  const file=$('#collage-file').files[0];
+  if(!brief){ toast('一句话要求必填'); return; }
+  if(!file && !topic){ toast('未上传文档时请填写主题'); return; }
+  const fd=new FormData();
+  if(file) fd.append('file', file);
+  fd.append('brief', brief);
+  if(topic) fd.append('topic', topic);
+  const btn=$('#btn-collage'); btn.disabled=true;
+  $('#collage-status').style.display='block';
+  $('#collage-log').style.display='block';
+  $('#collage-status').textContent='已提交，正在生成…';
+  $('#collage-log').textContent='';
+  let r;
+  try{
+    r=await (await fetch('/api/collage/generate',{method:'POST',body:fd})).json();
+  }catch(e){ btn.disabled=false; toast('提交失败，请重试'); return; }
+  if(!r.ok){ btn.disabled=false; $('#collage-status').textContent=r.error||'提交失败'; return; }
+  collageCurId=r.id;
+  clearInterval(collagePoll);
+  collagePoll=setInterval(collageTick,1500); collageTick();
+};
+async function collageTick(){
+  let j;
+  try{ j=await (await fetch('/api/collage/'+collageCurId)).json(); }catch(e){ return; }
+  const stage=(j.stages&&j.stages.length)?j.stages[j.stages.length-1]:'';
+  $('#collage-status').textContent=j.status==='running'
+    ?('生成中…'+(stage?'（'+stage+'）':'')):'处理完成';
+  $('#collage-log').textContent=j.log||'';
+  $('#collage-log').scrollTop=$('#collage-log').scrollHeight;
+  if(j.status==='running'){ return; }
+  clearInterval(collagePoll);
+  $('#btn-collage').disabled=false;
+  if(j.status==='failed'){
+    $('#collage-status').textContent='生成失败：'+(j.errors&&j.errors[0]||'详见日志');
+    return;
+  }
+  let doneHtml='完成';
+  if(j.course_url){
+    doneHtml+=' · <a class="open" href="'+j.course_url+'" target="_blank" rel="noopener">打开拼贴课件</a>';
+  }
+  if(j.script_url){
+    doneHtml+=' · <a class="open" href="'+j.script_url+'" target="_blank" rel="noopener">查看讲稿</a>';
+  }
+  $('#collage-status').innerHTML=doneHtml;
+  loadHistory();
+}
+
+async function startWf(reply){
+  if(!wfCurTopic){ return false; }
+  const r=await post('/api/workflow',{topic:wfCurTopic,style:wfStyle,content_mode:wfContentMode,
+                                     mode:wfMode,deploy:wfDeploy,confirm:wfConfirm,reply:reply||null});
+  if(!r.ok){ showError(r.error); return false; }
+  wfCurId=r.id;
+  $('#wf-actions').innerHTML='';
+  showView('view-wf');
+  clearInterval(wfPoll);
+  wfPoll=setInterval(wfTick,1000); wfTick();
+  return true;
+}
+async function wfTick(){
+  let j;
+  try{ j=await (await fetch('/api/workflow/'+wfCurId)).json(); }catch(e){ return; }
+  renderWf(j);
+  if(j.status!=='running'){ clearInterval(wfPoll); }
+}
+function renderWf(j){
+  const running=j.status==='running';
+  $('#wf-title').textContent = j.status==='done' ? '课件已生成' :
+    j.status==='failed' ? '工作流失败（见日志）' :
+    j.status==='intake_pending' ? '需要先确认几个问题' :
+    j.status==='outline_pending' ? '请确认大纲' : '正在生成完整课件';
+  const stages=j.stages||[];
+  $('#wf-stages').innerHTML=stages.map((s,i)=>{
+    let cls='';
+    if(running){ cls = i===stages.length-1 ? 'cur':'done'; }
+    else if(j.status==='done'){ cls='done'; }
+    const mark = cls==='done'?'✓':(cls==='cur'?'…':(i+1));
+    return '<li class="wf-stage '+cls+'"><span class="bullet">'+mark+'</span>'+esc(s)+'</li>';
+  }).join('');
+  const log=$('#wf-log');
+  const atBottom=log.scrollTop+log.clientHeight>=log.scrollHeight-30;
+  log.textContent=j.log||'';
+  if(atBottom){ log.scrollTop=log.scrollHeight; }
+  if(j.status==='intake_pending'){
+    const qs=j.questions||[];
+    const sel={};
+    let html='<div class="term-box"><div class="term-hint" style="margin-top:0">// 回答后据此生成大纲，可返回重来</div>';
+    qs.forEach((q,qi)=>{
+      html+='<p class="term-q">&gt; '+esc(q.q||'')+'</p><div class="term-opts">';
+      (q.options||[]).forEach(op=>{
+        html+='<button class="term-opt" data-qi="'+qi+'" data-op="'+esc(op)+'">'+esc(op)+'</button>';
+      });
+      html+='</div>';
+    });
+    html+='<button class="primary" id="btn-intake-go" style="width:100%">提交并生成大纲</button></div>';
+    $('#wf-actions').innerHTML=html;
+    $('#wf-actions').querySelectorAll('.term-opt').forEach(b=>b.onclick=()=>{
+      const qi=b.dataset.qi; sel[qi]=b.dataset.op;
+      $('#wf-actions').querySelectorAll('.term-opt[data-qi="'+qi+'"]').forEach(x=>
+        x.classList.toggle('sel',x===b));
+    });
+    $('#btn-intake-go').onclick=async()=>{
+      for(let i=0;i<qs.length;i++){ if(sel[i]==null){ toast('请先回答第 '+(i+1)+' 个问题'); return; } }
+      const answers=qs.map((q,i)=>sel[i]);
+      await startWf({kind:'answers',answers:answers});
+    };
+  }else if(j.status==='outline_pending'){
+    const od=j.outline_doc||{};
+    const items=od.outline||[];
+    let txt='';
+    items.forEach((it,i)=>{
+      txt+='['+(i+1)+'] '+(it.t||'')+'\n';
+      if(it.goal){ txt+='    目标：'+it.goal+'\n'; }
+      if(it.example){ txt+='    例句：'+it.example+'\n'; }
+      (it.points||[]).forEach(p=>{ txt+='    · '+p+'\n'; });
+    });
+    let html='<div class="term-box"><pre class="term-outline" id="term-outline-txt">'+esc(txt)+'</pre>';
+    html+='<textarea class="term-edit" id="term-outline-edit" style="display:none"></textarea>';
+    html+='<button class="primary" id="btn-approve-go" style="width:100%">确认大纲，开始生成</button>';
+    html+='<button class="ghost" id="btn-outline-edit" style="width:100%">编辑大纲 JSON</button>';
+    html+='<p class="term-hint">// 确认后自动跑逐页、TTS、验收；草稿档不产生 TTS 费用</p></div>';
+    $('#wf-actions').innerHTML=html;
+    let editing=false;
+    const tEl=$('#term-outline-txt'), eEl=$('#term-outline-edit'), editBtn=$('#btn-outline-edit');
+    editBtn.onclick=()=>{
+      editing=!editing;
+      if(editing){ eEl.value=JSON.stringify(od,null,1); tEl.style.display='none';
+        eEl.style.display='block'; editBtn.textContent='收起编辑'; }
+      else{ tEl.style.display='block'; eEl.style.display='none'; editBtn.textContent='编辑大纲 JSON'; }
+    };
+    $('#btn-approve-go').onclick=async()=>{
+      if(editing){
+        let parsed;
+        try{ parsed=JSON.parse(eEl.value); }catch(e){ toast('JSON 不合法，请检查'); return; }
+        if(!parsed.outline||!parsed.outline.length){ toast('大纲不能为空'); return; }
+        await startWf({kind:'outline',outline_doc:parsed});
+      }else{
+        await startWf({kind:'approve'});
+      }
+    };
+  }else if(j.status==='done'){
+    const link=j.course_url||'';
+    $('#wf-actions').innerHTML = link ?
+      '<a class="open" href="'+link+'" target="_blank" rel="noopener">打开课件</a>'+
+      '<button class="ghost" id="btn-wf-again" style="width:100%;margin-top:12px">再做一个</button>' : '';
+    const a=$('#btn-wf-again'); if(a){ a.onclick=reset; }
+  }else if(j.status==='failed'){
+    const rs=j.resume;
+    let goLabel='从断点继续';
+    if(rs&&rs.total){ goLabel='从第 '+(rs.cur+1)+' 页继续（已完成 '+rs.cur+'/'+rs.total+'）'; }
+    const html='<button class="primary" id="btn-wf-resume" style="width:100%">'+goLabel+'</button>'+
+      '<button class="ghost" id="btn-wf-retry" style="width:100%;margin-top:10px">返回重新开始</button>';
+    $('#wf-actions').innerHTML=html;
+    $('#btn-wf-resume').onclick=resumeWf;
+    $('#btn-wf-retry').onclick=reset;
+  }
+}
+
+async function resumeWf(){
+  await startWf(null);  // 复用确认模式，由后端检测断点续跑
+}
+
+/* 启动恢复：若后端有运行中/待确认任务，首页顶部显示横幅，点击接回原进度 */
+const RESUME_STATES=['running','intake_pending','outline_pending'];
+function resumeLabel(s){
+  return s==='running'?'课件正在生成中':s==='intake_pending'?'需要先确认几个问题':'请确认大纲';
+}
+function attachWf(job){
+  wfCurId=job.id; wfCurTopic=job.topic;
+  $('#wf-actions').innerHTML='';
+  showView('view-wf');
+  clearInterval(wfPoll); wfPoll=setInterval(wfTick,1000); wfTick();
+}
+async function checkResume(){
+  let list;
+  try{ list=await (await fetch('/api/workflow')).json(); }catch(e){ return; }
+  const jobs=list.filter(j=>RESUME_STATES.includes(j.status));
+  const box=$('#wf-resume');
+  box.classList.toggle('show',jobs.length>0);
+  box.innerHTML='';
+  jobs.forEach(job=>{
+    const row=document.createElement('div'); row.className='rrow';
+    const info=document.createElement('div'); info.className='rinfo';
+    const dot=document.createElement('span'); dot.className='rdot';
+    const txt=document.createElement('div'); txt.style.minWidth='0';
+    const t1=document.createElement('div'); t1.className='rtitle'; t1.textContent=resumeLabel(job.status);
+    const t2=document.createElement('div'); t2.className='rtopic'; t2.textContent=job.topic;
+    txt.append(t1,t2); info.append(dot,txt);
+    const btn=document.createElement('button'); btn.type='button'; btn.className='btn-resume';
+    btn.textContent='继续查看进度'; btn.onclick=()=>attachWf(job);
+    row.append(info,btn); box.appendChild(row);
+  });
+}
+checkResume();
+loadHistory();
+syncContentModeUI();   // 初始默认 V1，内容模式选择器置灰
+
+/* 配置徽章 + 供应商选择器（点击右上角徽章展开，点选即切换） */
+const provPop=$('#provPop');
+let provData=null, provBusy=false;
+
+function renderProv(c){
+  provData=c||{};
+  const list=provData.providers||[];
+  const cur=list.find(p=>p.active)||{label:provData.provider||'',model:provData.model||''};
+  // 只剩一个可选项时不展示选择器：徽章只作状态说明，不给下拉箭头，点了也不弹
+  const single=list.length<=1;
+  if(!provData.has_key && !cur.label){ modeEl.innerHTML='未配置 API Key'; }
+  else { modeEl.innerHTML='已接入 <b>'+esc(cur.label||cur.name||'')+'</b>'+(single?'':'<span class="caret"></span>'); }
+  if(!list.length || single){ provPop.innerHTML=''; return; }
+  provPop.innerHTML='<div class="ptitle">选择生成用的大模型</div>'+list.map(p=>
+    '<button class="prov-item" type="button" data-prov="'+esc(p.name)+'"'+(provBusy?' disabled':'')+'>'+
+      '<span class="pb'+(p.has_key?'':' off')+'"></span>'+
+      '<span><span class="pn">'+esc(p.label)+'</span><span class="pm">'+esc(p.model||'')+'</span></span>'+
+      (p.active?'<span class="ptick on">✓</span>':'')+
+    '</button>').join('');
+}
+
+async function switchProv(name){
+  if(provBusy) return;
+  const prev=provData||{};
+  provBusy=true; renderProv(Object.assign({},prev,{providers:(prev.providers||[])}));
+  try{
+    const r=await post('/api/provider',{provider:name});
+    if(!r || r.ok===false){ toast('切换失败：'+((r&&r.error)||'未知错误')); renderProv(prev); return; }
+    renderProv(r);
+    provPop.classList.remove('on');
+    toast('已切换到 '+(r.model||name));
+  }catch(e){
+    toast('切换失败，请重试'); renderProv(prev);
+  }finally{
+    provBusy=false;
+    if(provData) renderProv(provData);
+  }
+}
+
+modeEl.addEventListener('click',(e)=>{
+  e.stopPropagation();
+  if(!provPop.innerHTML) return;               // 无可选项（未配置/异常）时点了不弹
+  provPop.classList.toggle('on');
+});
+provPop.addEventListener('click',(e)=>{
+  e.stopPropagation();
+  const btn=e.target.closest('.prov-item');
+  if(btn && btn.dataset.prov) switchProv(btn.dataset.prov);
+});
+document.addEventListener('click',()=>provPop.classList.remove('on'));
+document.addEventListener('keydown',(e)=>{ if(e.key==='Escape') provPop.classList.remove('on'); });
+
+(function loadConfig(tries){
+  fetch('/api/config').then(r=>r.json()).then(c=>renderProv(c)).catch(()=>{
+    if(tries>=6){ modeEl.textContent='连接异常，请刷新页面'; return; }
+    modeEl.textContent='准备中…';
+    setTimeout(()=>loadConfig(tries+1), 2000);
+  });
+})(0);
+</script>
+</body>
+</html>

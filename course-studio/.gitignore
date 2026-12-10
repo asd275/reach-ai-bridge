@@ -1,0 +1,124 @@
+# ============ 依赖与环境（不提交） ============
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# ============ 密钥与凭证（绝不提交） ============
+course-site/config.json
+course-site/tts_config.json
+course-site/cos_config.json
+.env
+.env.*
+cf-tunnel/secrets/*.txt
+!cf-tunnel/secrets/*.txt.example
+*.pem
+*.key
+
+# ============ 运行时状态与日志 ============
+course-site/_wf_checkpoint/
+course-site/_wf_logs/
+course-site/_collage_logs/
+course-site/beta_logs/
+course-site/story_logs/
+course-site/jobs.json
+course-site/wf_tasks.json
+course-site/collage_tasks.json
+course-site/beta_tasks.json
+course-site/story_tasks.json
+course-site/*.log
+course-site/*_log.txt
+*.log
+
+# ============ 可重建的产物与中间目录 ============
+course-site/_wf_deploy/
+course-site/_pages_build/
+course-site/_fixed_build/
+course-site/_backup/
+course-site/test_records/
+course-site/_accept_shots/
+course-site/_verify_shots/
+course-site/_verify_d62/
+course-site/.wrangler/
+.wrangler/
+node_modules/
+
+# ============ 大体积媒体（音频/视频不进仓库） ============
+*.mp3
+*.wav
+*.m4a
+*.mp4
+course-site/static/courses/audio/
+
+# 例外：精选示例课件自带讲解音频，必须入库（否则示例只能依赖外部云存储）
+!examples/english-with-audio/audio/**/*.mp3
+
+# ============ 系统杂项 ============
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# 原开发机的改前脚本备份（含旧 token，不移植）
+cf-tunnel/_backup/
+
+# ============ 运行产物与一次性脚本（不进库） ============
+course-site/static/courses/*.html
+course-site/static/courses/*.json
+course-site/static/collage/
+course-site/static/beta/
+course-site/static/story/
+course-site/theme-samples/
+course-site/beta_runs/
+course-site/story_runs/
+course-site/drama-samples/
+course-site/_scale_demo/
+course-site/*样张*.html
+style-preview/
+重点圈画样张.html
+course-site/_diag_*.py
+course-site/_shot_*.py
+course-site/_probe_*.py
+course-site/_check_*.py
+course-site/_sim_*.py
+course-site/_rerender*.py
+course-site/repro*.py
+course-site/verify_*.py
+course-site/_verify_*.py
+!course-site/_verify_structure.py
+!course-site/_verify_structure_v2.py
+# 隧道排障留下的配置转储（含凭据风险，永不提交）
+cf-tunnel/_t__*.txt
+cf-tunnel/_localdev_api.txt
+cf-tunnel/_w__*.txt
+cf-tunnel/_apicfg*.bin
+cf-tunnel/_extapiconfig.bin
+cf-tunnel/_new3_token.txt
+cf-tunnel/_t4_token.txt
+
+# ============ 平台 native slide 产物（运行态，不进库） ============
+course-site/static/native/*
+# --emit-slide 的产物同样是运行态，跟着课件一起重建
+course-site/static/slides/
+# 例外：保留一版最佳产物作为平台通道的参考输出
+!course-site/static/native/native_1209082418601.json
+!course-site/static/native/native_1209082418601.pages.json
+!course-site/static/native/native_1209082418601.lecture.json
+
+# 探针运行时产物（不进版本库）
+_probe*.out
+_probe*.err
+_probe.pid
+_probe_logs/
+_s2.*
+
+tools/cloudflared.exe
+tools/bin/
+_t.out
+_t.err
+
+
+# 一次性 DOM 测量文件（不进库）
+course-site/_tmp_*.html
+

@@ -1,0 +1,1321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%239B7EDE'/%3E%3Ccircle cx='16' cy='13' r='6' fill='%23f0dcc4'/%3E%3Cpath d='M9 13a7 0 0 1 14 0 q0 8-7 8 t-7-8z' fill='%23e8e4de' stroke='%232b2622' stroke-width='1.5'/%3E%3C/svg%3E">
+<title>为什么天空是蓝色的 · V2 自由画布课件</title>
+<style>
+:root{
+  --paper:#F3EFE7; --card:#FFFDF7; --ink:#2b2622;
+  --green:#7CB342; --orange:#F4A259; --blue:#7FC8E8; --red:#E8604C;
+  --violet:#9B7EDE; --yellow:#F6D860; --brown:#A9744F; --steel:#5b6470;
+  --line:3px solid var(--ink);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:"Comic Sans MS","华文琥珀","STHupo","幼圆","YouYuan","Microsoft YaHei",sans-serif;
+  background:var(--paper);color:var(--ink);
+  background-image:radial-gradient(#d9cfbc 1.6px,transparent 1.6px);
+  background-size:22px 22px;
+  display:flex;align-items:center;justify-content:center;padding:14px;
+}
+
+/* ===== 统一播放器外壳（与标准版一致，引擎固定） ===== */
+.player{position:relative;display:flex;flex-direction:column;gap:10px;
+  width:min(97vw,1480px);height:min(94vh,920px)}
+.stagewrap{flex:1;min-height:0;display:flex;gap:10px;position:relative}
+.rail{display:flex;flex-direction:column;justify-content:center;gap:7px;padding:0 2px}
+.rail i{display:block;width:9px;height:24px;border-radius:5px;background:#E2E0F2;
+  cursor:pointer;transition:background .25s,height .25}
+.rail i.on{background:var(--violet);height:34px}
+.rail i:hover{background:var(--violet);opacity:.7}
+.stage{position:relative;flex:1;min-width:0;background:var(--paper);border-radius:18px;
+  box-shadow:0 10px 30px rgba(30,34,52,.12);overflow:hidden;border:1px solid #e7e1d6}
+.tools{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px}
+.tbtn{width:42px;height:42px;border-radius:11px;background:#fff;border:1px solid #E7E8EC;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  box-shadow:0 4px 12px rgba(30,34,52,.08);transition:all .2}
+.tbtn:hover{background:#FAFAFF;border-color:#D6D3F0;transform:translateY(-1px)}
+.tbtn svg{width:19px;height:19px;stroke:#4A4D57;stroke-width:1.9;fill:none}
+
+.drawer{position:absolute;top:0;right:0;bottom:0;width:min(340px,46%);background:#fff;z-index:20;
+  box-shadow:-16px 0 40px rgba(24,28,42,.14);transform:translateX(100%);
+  transition:transform .36s cubic-bezier(.22,.7,.3,1);display:flex;flex-direction:column}
+.drawer.open{transform:none}
+.dhead{padding:18px 22px 13px;border-bottom:1px solid #F0F0EE;font-size:13px;
+  color:#8a8a8a;letter-spacing:.14em;font-weight:bold}
+.dlist{overflow:auto;padding:8px;flex:1}
+.ditem{display:flex;gap:12px;align-items:center;padding:12px 22px;cursor:pointer;
+  font-size:1.7cqh;color:#3A3D46;line-height:1.4;transition:background .2}
+.ditem:hover{background:#f6f4fe}
+.ditem.on{background:#efe9fc;color:var(--violet);font-weight:bold}
+.ditem b{color:#a8a6a0;font-weight:bold;flex:none;width:22px}
+.scrim{position:absolute;inset:0;background:rgba(24,28,42,.2);opacity:0;pointer-events:none;
+  transition:opacity .3;z-index:19}
+.scrim.on{opacity:1;pointer-events:auto}
+
+.subbar{display:flex;align-items:center;gap:12px;flex:0 0 auto}
+.dots{display:flex;gap:7px;align-items:center}
+.dots s{width:9px;height:9px;border-radius:50%;background:#d8d4cc;transition:all .25s;cursor:pointer}
+.dots s.on{background:var(--violet);transform:scale(1.4)}
+.bar{display:flex;align-items:center;gap:9px;margin-left:auto}
+.btn{font-family:inherit;border:1px solid #E4E5EA;background:#fff;border-radius:10px;
+  padding:9px 18px;font-size:14px;color:#3A3D46;cursor:pointer;transition:all .18}
+.btn:hover{background:#FAFAFE;border-color:#CFCBE8}
+.btn.main{background:var(--violet);border-color:var(--violet);color:#fff;font-weight:bold}
+.btn[disabled]{opacity:.36;cursor:not-allowed}
+
+/* ===== 舞台：顶部标题条 + 自由画布 ===== */
+/* 固定设计画布：模型在 1280×720 的确定坐标系里写 px，引擎整体等比缩放到实际舞台 */
+.sheet{position:absolute;left:0;top:0;width:1280px;height:720px;padding:22px 28px;
+  display:flex;flex-direction:column;overflow:hidden;transform-origin:0 0;background:var(--paper)}
+.pagebadge{position:absolute;top:14px;right:18px;z-index:20;background:var(--ink);color:#fff;
+  border:var(--line);border-radius:10px;padding:6px 12px;font-size:15px;font-variant-numeric:tabular-nums;
+  box-shadow:3px 3px 0 rgba(43,38,34,.25)}
+.pcontent{flex:1;min-height:0;position:relative}
+
+.page{display:none;position:absolute;inset:0}
+.page.active{display:block}
+
+/* ===== 自由画布：模型自由布局，不强制左右两栏（坐标固定 1280×720） ===== */
+.freecanvas{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;min-height:0}
+/* 灵活工具类（模型可自由选用，也可用内联 style 自由发挥） */
+.fwrap{display:flex;gap:13px;flex:1;min-height:0}
+.fcol{display:flex;flex-direction:column;gap:12px;flex:1;min-width:0;min-height:0}
+.fcard{background:var(--card);border:var(--line);border-radius:16px;
+  box-shadow:5px 5px 0 var(--ink);padding:14px 18px;min-width:0;
+  height:auto;overflow:visible !important;
+  overflow-wrap:break-word;word-break:break-word}
+.fcard>*{min-width:0}
+.fcard.g{background:#eaf6dd}.fcard.b{background:#e2f1f8}.fcard.o{background:#ffe2c4}
+.fcard.v{background:#efe9fc}.fcard.y{background:#fff1b8}
+.ftag{display:inline-flex;align-items:center;background:#fff;border:var(--line);
+  border-radius:999px;padding:6px 14px;font-weight:bold;box-shadow:3px 3px 0 var(--ink)}
+.fcenter{display:flex;align-items:center;justify-content:center}
+.fgrow{flex:1;min-height:0}
+.fkicker{color:var(--violet);font-weight:bold;font-size:14px;border-bottom:3px dotted var(--violet);
+  padding-bottom:6px;align-self:flex-start}
+.ftitle{font-size:26px;line-height:1.18;font-weight:bold}
+.ftitle em{font-style:normal;color:var(--red);background:linear-gradient(transparent 62%,#ffe08a 62%)}
+.ftext{font-size:15px;line-height:1.55;color:#4a433b}
+.fscene{width:100%;height:100%;display:block}
+
+/* 分步揭示：引擎统一处理 data-s。
+   隐藏规则只在无 .show 时生效；加 .show 后元素回退到自身原始 display（grid/flex/block），
+   引擎绝不写内联 display，避免破坏布局类型。*/
+[data-s]:not(.show){display:none;opacity:0}
+[data-s].show{opacity:1}
+
+@media (max-aspect-ratio:1/1){
+  body{padding:0}
+  .player{width:100vw;height:100vh;gap:0}
+  .rail,.tools{display:none}
+  .stage{border-radius:0;border:none}
+  .sheet{position:static;width:100%;height:auto;transform:none;padding:16px;
+    overflow:visible;display:block}
+  .pagebadge{position:static;float:right;margin:0 0 10px}
+  .pcontent{position:static;clear:both}
+  .page{position:static;display:none}
+  .page.active{display:block}
+  .freecanvas{position:static;gap:14px;height:auto}
+  .fwrap{flex-direction:column}
+  /* 内联多列 grid（模型自由布局）在窄屏统一单列堆叠，防止左右卡片被挤出屏幕；
+     属性选择器精准命中内联 grid，不影响模板类与横屏。*/
+  .freecanvas [style*="grid-template-columns"]{grid-template-columns:1fr !important}
+  .freecanvas [style*="grid-template-columns"]>[class*="fcard"]{width:100%;min-height:0 !important}
+  .freecanvas .fcard{min-height:0 !important}
+  .subbar{padding:10px 12px;gap:8}
+  .bar .btn{flex:1;padding:10px 8px}
+  [data-s],[data-s]:not(.show){display:block;opacity:1;transform:none}
+  /* 通用窄屏保护：约束写死的内联 px 宽度、横向 flex 强制堆叠，防止被静默裁切（任何主题通用）。
+     不强制改 position:absolute 与 writing-mode，避免破坏主题刻意的竖排/定位设计。*/
+  .freecanvas,.freecanvas *{max-width:100% !important}
+  .freecanvas [style*="width"]{width:auto !important}
+  .freecanvas [style*="display:flex"],.freecanvas .fwrap{flex-direction:column !important}
+  .freecanvas [style*="height:"]{height:auto !important}
+  .freecanvas [style*="flex:1"],.freecanvas [style*="flex: 1"]{flex:0 0 auto !important}
+  .freecanvas [style*="grid-template-rows"]{grid-template-rows:none !important}
+  .freecanvas [style*="grid-column"]{grid-column:auto !important}
+  .freecanvas [style*="grid-row"]{grid-row:auto !important}
+  .freecanvas [style*="padding"]{padding-left:14px !important;padding-right:14px !important}
+}
+</style>
+</head>
+<body>
+<div class="player">
+  <div class="stagewrap">
+    <div class="rail" id="rail"></div>
+    <div class="stage">
+      <div class="sheet">
+        <div class="pagebadge" id="topPg">1 / 1</div>
+        <div class="pcontent">
+<section class="page active"><div class="freecanvas"><div style="height:676px;display:flex;flex-direction:column;gap:18px;padding:8px 4px 10px;box-sizing:border-box;min-width:0;">
+  <header data-s="1" style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;min-width:0;">
+    <div style="min-width:0;">
+      <div class="fkicker">抬头一问 · 从熟悉的天空开始</div>
+      <div class="ftitle" style="max-width:800px;line-height:1.08;">蓝天不是一块<em>蓝色背景</em></div>
+    </div>
+    <div class="ftag" style="margin-right:96px;white-space:nowrap;">追踪光，而不是寻找蓝色物体</div>
+  </header>
+
+  <div class="fwrap" style="gap:22px;align-items:stretch;min-height:0;flex:1;">
+    <div data-s="1" style="flex:1.12;min-width:0;display:flex;align-items:stretch;">
+      <div style="width:100%;border:3px solid #2b2622;border-radius:28px;background:#7FC8E8;padding:12px 18px 0;box-sizing:border-box;display:flex;align-items:flex-end;justify-content:center;" aria-hidden="true">
+        <svg viewBox="0 0 520 480" style="width:100%;height:100%;max-height:500px;display:block;" aria-hidden="true">
+          <circle cx="82" cy="82" r="42" fill="#F6D860" stroke="#2b2622" stroke-width="4"/>
+          <g stroke="#2b2622" stroke-width="4" stroke-linecap="round">
+            <path d="M82 21V4"/><path d="M82 160v-18"/><path d="M21 82H4"/><path d="M160 82h-18"/>
+            <path d="M39 39L26 26"/><path d="M125 125l13 13"/><path d="M125 39l13-13"/><path d="M39 125l-13 13"/>
+          </g>
+          <g fill="none" stroke="#FFFDF7" stroke-width="8" stroke-linecap="round">
+            <path d="M123 100C205 126 254 160 302 216"/>
+            <path d="M126 78C222 88 322 118 404 186"/>
+          </g>
+          <g fill="#FFFDF7" stroke="#2b2622" stroke-width="3">
+            <circle cx="219" cy="142" r="8"/><circle cx="272" cy="185" r="8"/><circle cx="351" cy="145" r="8"/><circle cx="416" cy="226" r="8"/><circle cx="172" cy="228" r="8"/>
+          </g>
+          <g fill="none" stroke="#FFFDF7" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M272 185C325 225 358 266 397 314"/>
+            <path d="M351 145C370 205 400 243 438 274"/>
+          </g>
+          <path d="M-20 425Q258 324 540 425V500H-20Z" fill="#7CB342" stroke="#2b2622" stroke-width="4"/>
+          <g transform="translate(382 300)">
+            <circle cx="48" cy="42" r="31" fill="#F4A259" stroke="#2b2622" stroke-width="4"/>
+            <path d="M28 38Q48 22 69 38" fill="#A9744F" stroke="#2b2622" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="39" cy="44" r="3.5" fill="#2b2622"/><circle cx="58" cy="44" r="3.5" fill="#2b2622"/>
+            <path d="M41 56Q49 63 57 56" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"/>
+            <path d="M23 76Q48 65 74 76L88 145H8Z" fill="#9B7EDE" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"/>
+            <path d="M27 89L3 111M70 89l25-21" fill="none" stroke="#2b2622" stroke-width="5" stroke-linecap="round"/>
+          </g>
+          <path d="M411 310Q422 294 437 306Q424 319 411 310Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"/>
+          <path d="M12 340Q105 301 196 326" fill="none" stroke="#FFFDF7" stroke-width="3" stroke-dasharray="8 10"/>
+        </svg>
+      </div>
+    </div>
+
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;justify-content:center;min-height:500px;">
+      <article class="fcard y" data-card data-s="1" style="padding:22px 24px;min-width:0;height:auto;">
+        <div class="fkicker">看起来像蓝色穹顶</div>
+        <div style="font-size:28px;font-weight:800;line-height:1.25;margin-top:8px;overflow-wrap:break-word;">那里真的覆盖着一层蓝色外壳吗？</div>
+        <div class="ftext" style="margin-top:10px;">没有。无云天空没有可触摸的蓝色表面。</div>
+      </article>
+
+      <div data-s="2" style="display:flex;gap:12px;align-items:stretch;min-width:0;">
+        <article class="fcard b" data-card style="flex:1;min-width:0;padding:17px 18px;height:auto;">
+          <div class="fkicker">真正发生的事</div>
+          <div style="font-size:20px;font-weight:800;line-height:1.25;margin-top:6px;overflow-wrap:break-word;">阳光进入大气</div>
+          <div class="ftext" style="margin-top:7px;">其中一部分被空气转向，从天空各处进入眼睛。</div>
+        </article>
+        <article class="fcard o" data-card style="flex:1;min-width:0;padding:17px 18px;height:auto;">
+          <div class="fkicker">观察线索</div>
+          <div style="font-size:20px;font-weight:800;line-height:1.25;margin-top:6px;overflow-wrap:break-word;">不直视太阳</div>
+          <div class="ftext" style="margin-top:7px;">眼睛仍能收到来自四面天空的光。</div>
+        </article>
+      </div>
+
+      <article class="fcard g" data-card data-s="2" style="padding:18px 22px;height:auto;min-width:0;border-width:3px;">
+        <div style="display:flex;align-items:center;gap:14px;min-width:0;">
+          <span style="font-size:32px;font-weight:900;line-height:1;">因此</span>
+          <div style="font-size:22px;font-weight:800;line-height:1.3;min-width:0;overflow-wrap:break-word;">解释蓝天的关键，是追踪阳光如何经过大气、最后进入眼睛。</div>
+        </div>
+      </article>
+    </div>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:676px;display:flex;flex-direction:column;gap:14px;padding:8px 4px 10px;box-sizing:border-box;min-width:0;">
+  <header data-s="1" style="text-align:center;padding:0 110px;min-width:0;">
+    <div class="fkicker">先看阳光 · 蓝光从哪里来？</div>
+    <div class="ftitle" style="line-height:1.08;margin-top:4px;">看似白色的阳光，其实包含<em>许多颜色</em></div>
+  </header>
+
+  <article class="fcard b" data-card data-s="1" style="height:auto;min-height:312px;padding:17px 24px 15px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;min-width:0;">
+    <div style="text-align:center;font-size:20px;font-weight:800;line-height:1.25;">一束白光穿过三棱镜，会发生什么？</div>
+    <div style="position:relative;height:206px;margin-top:7px;" aria-hidden="true">
+      <svg viewBox="0 0 1120 220" style="width:100%;height:100%;display:block;" aria-hidden="true">
+        <circle cx="82" cy="110" r="48" fill="#F6D860" stroke="#2b2622" stroke-width="4"/>
+        <g stroke="#2b2622" stroke-width="4" stroke-linecap="round">
+          <path d="M82 45V20"/><path d="M82 200v-25"/><path d="M17 110H2"/><path d="M162 110h-15"/>
+          <path d="M36 64L19 47"/><path d="M128 64l17-17"/><path d="M36 156l-17 17"/><path d="M128 156l17 17"/>
+        </g>
+        <path d="M136 110H470" fill="none" stroke="#FFFDF7" stroke-width="24" stroke-linecap="round"/>
+        <path d="M136 110H470" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"/>
+        <path d="M505 25L600 192H410Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M455 110H553" fill="none" stroke="#7FC8E8" stroke-width="7" stroke-linecap="round" opacity="0.8"/>
+        <g data-s="2" fill="none" stroke-width="13" stroke-linecap="round">
+          <path d="M553 106L1038 45" stroke="#E8604C"/>
+          <path d="M553 108L1038 69" stroke="#F4A259"/>
+          <path d="M553 110L1038 94" stroke="#F6D860"/>
+          <path d="M553 112L1038 119" stroke="#7CB342"/>
+          <path d="M553 114L1038 145" stroke="#7FC8E8"/>
+          <path d="M553 116L1038 174" stroke="#9B7EDE"/>
+        </g>
+        <g data-s="2" fill="#2b2622">
+          <path d="M1060 34h38v22h-38z" fill="#E8604C" stroke="#2b2622" stroke-width="3"/>
+          <path d="M1060 58h38v22h-38z" fill="#F4A259" stroke="#2b2622" stroke-width="3"/>
+          <path d="M1060 82h38v22h-38z" fill="#F6D860" stroke="#2b2622" stroke-width="3"/>
+          <path d="M1060 106h38v22h-38z" fill="#7CB342" stroke="#2b2622" stroke-width="3"/>
+          <path d="M1060 130h38v22h-38z" fill="#7FC8E8" stroke="#2b2622" stroke-width="3"/>
+          <path d="M1060 154h38v22h-38z" fill="#9B7EDE" stroke="#2b2622" stroke-width="3"/>
+        </g>
+      </svg>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;min-width:0;">
+      <span class="ftag">混合在一起：接近白色</span>
+      <span data-s="2" style="font-size:24px;font-weight:900;">→</span>
+      <span class="ftag" data-s="2">分开后：从红到紫的彩色光带</span>
+      <span class="ftag" data-s="2">雨滴形成彩虹，也是相似的分光现象</span>
+    </div>
+  </article>
+
+  <div data-s="2" style="display:grid;grid-template-columns:0.9fr 1.25fr;gap:14px;min-width:0;">
+    <article class="fcard y" data-card style="height:auto;padding:15px 20px;min-width:0;">
+      <div class="fkicker">人眼只看见其中一小段</div>
+      <div style="font-size:20px;font-weight:800;line-height:1.28;margin-top:5px;overflow-wrap:break-word;">可见光只是电磁波谱的一部分</div>
+    </article>
+    <article class="fcard v" data-card style="height:auto;padding:15px 20px;min-width:0;">
+      <div class="fkicker">颜色对应不同波长</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:15px;margin-top:7px;min-width:0;">
+        <span style="font-size:19px;font-weight:800;color:#E8604C;">红光 · 波长较长</span>
+        <span style="flex:1;border-top:3px dashed #5b6470;min-width:24px;" aria-hidden="true"></span>
+        <span style="font-size:19px;font-weight:800;color:#5b6470;text-align:right;">蓝光、紫光 · 波长较短</span>
+      </div>
+    </article>
+  </div>
+
+  <article class="fcard g" data-card data-s="3" style="height:auto;padding:16px 24px;min-width:0;">
+    <div style="display:flex;align-items:center;justify-content:center;gap:16px;min-width:0;">
+      <span style="font-size:30px;line-height:1;" aria-hidden="true">☀</span>
+      <div style="font-size:21px;font-weight:800;line-height:1.32;text-align:center;overflow-wrap:break-word;">蓝光不是大气凭空制造的：<span style="color:#5b6470;">阳光本来就含有蓝光</span>，大气主要改变不同颜色光的传播方向。</div>
+    </div>
+  </article>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:676px;display:flex;flex-direction:column;gap:14px;padding:8px 4px 10px;box-sizing:border-box;min-width:0;">
+  <header data-s="1" style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding-right:96px;min-width:0;">
+    <div style="min-width:0;">
+      <div class="fkicker">进入大气 · 为什么远离太阳的天空也会发光？</div>
+      <div class="ftitle" style="line-height:1.08;margin-top:4px;">空气分子把阳光<em>转向各处</em></div>
+    </div>
+    <div class="ftag" style="white-space:nowrap;">关键词：散射</div>
+  </header>
+
+  <div style="display:grid;grid-template-columns:0.82fr 1.42fr 0.82fr;gap:16px;align-items:center;flex:1;min-height:0;min-width:0;">
+    <article class="fcard y" data-card data-s="2" style="grid-column:1;height:auto;padding:20px 19px;min-width:0;">
+      <div class="fkicker">发生了什么？</div>
+      <div style="font-size:24px;font-weight:900;line-height:1.18;margin-top:7px;">光改变方向</div>
+      <div class="ftext" style="margin-top:9px;overflow-wrap:break-word;">光与氮气、氧气等微小分子相互作用，一部分光偏离原来的路线。</div>
+      <div style="margin-top:14px;padding-top:12px;border-top:2px dashed #2b2622;font-size:19px;font-weight:800;line-height:1.3;">这个过程称为“散射”</div>
+      <div class="ftag" style="margin-top:11px;display:inline-block;">分子远小于可见光波长</div>
+      <div class="ftext" style="margin-top:8px;">这种情形主要对应瑞利散射。</div>
+    </article>
+
+    <article class="fcard b" data-card data-s="1" style="grid-column:2;grid-row:1;height:auto;padding:18px 20px 17px;min-width:0;border-width:3px;">
+      <div style="text-align:center;">
+        <div class="fkicker">阳光不再只沿一条直线前进</div>
+        <div style="font-size:24px;font-weight:900;line-height:1.22;margin-top:5px;">遇到空气分子，一部分光“改道”</div>
+      </div>
+      <div style="height:272px;margin-top:5px;" aria-hidden="true">
+        <svg viewBox="0 0 520 310" style="width:100%;height:100%;display:block;" aria-hidden="true">
+          <circle cx="58" cy="155" r="39" fill="#F6D860" stroke="#2b2622" stroke-width="4"/>
+          <g stroke="#2b2622" stroke-width="4" stroke-linecap="round">
+            <path d="M58 101V83"/><path d="M58 227v-18"/><path d="M4 155H-8"/><path d="M124 155h-14"/>
+            <path d="M20 117L7 104"/><path d="M96 117l13-13"/><path d="M20 193L7 206"/><path d="M96 193l13 13"/>
+          </g>
+          <path d="M105 155H257" fill="none" stroke="#FFFDF7" stroke-width="18" stroke-linecap="round"/>
+          <path d="M105 155H257" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"/>
+          <g transform="translate(280 155)">
+            <circle cx="0" cy="0" r="27" fill="#9B7EDE" stroke="#2b2622" stroke-width="4"/>
+            <circle cx="-36" cy="-20" r="17" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"/>
+            <circle cx="34" cy="-24" r="18" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"/>
+            <circle cx="31" cy="27" r="16" fill="#9B7EDE" stroke="#2b2622" stroke-width="4"/>
+            <circle cx="-31" cy="29" r="15" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"/>
+          </g>
+          <g fill="none" stroke="#FFFDF7" stroke-width="13" stroke-linecap="round">
+            <path d="M307 151L478 151"/>
+            <path d="M298 133L422 48"/>
+            <path d="M301 176L430 257"/>
+            <path d="M274 126L249 60"/>
+          </g>
+          <g fill="#FFFDF7" stroke="#2b2622" stroke-width="3">
+            <path d="M478 151l-20-10v20z"/>
+            <path d="M422 48l-22 2 11 17z"/>
+            <path d="M430 257l-12-18-10 17z"/>
+            <path d="M249 60l-7 21 19-7z"/>
+          </g>
+          <g fill="#FFFDF7" stroke="#2b2622" stroke-width="3">
+            <circle cx="170" cy="70" r="6"/><circle cx="376" cy="99" r="6"/><circle cx="353" cy="219" r="6"/><circle cx="456" cy="196" r="6"/>
+          </g>
+        </svg>
+      </div>
+      <div style="display:flex;justify-content:center;gap:9px;flex-wrap:wrap;">
+        <span class="ftag">原来的方向</span>
+        <span style="font-weight:900;">＋</span>
+        <span class="ftag">许多新的方向</span>
+      </div>
+    </article>
+
+    <article class="fcard o" data-card data-s="3" style="grid-column:3;grid-row:1;height:auto;padding:20px 19px;min-width:0;">
+      <div style="display:flex;justify-content:center;margin-bottom:10px;" aria-hidden="true">
+        <svg viewBox="0 0 180 100" style="width:150px;height:84px;display:block;" aria-hidden="true">
+          <path d="M12 51Q46 13 90 13Q134 13 168 51Q134 89 90 89Q46 89 12 51Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"/>
+          <circle cx="90" cy="51" r="27" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"/>
+          <circle cx="90" cy="51" r="10" fill="#2b2622"/>
+          <circle cx="80" cy="41" r="5" fill="#FFFDF7"/>
+        </svg>
+      </div>
+      <div class="fkicker">眼睛看到的天空光</div>
+      <div style="font-size:23px;font-weight:900;line-height:1.2;margin-top:7px;">是被转向视线的阳光</div>
+      <div class="ftext" style="margin-top:10px;overflow-wrap:break-word;">即使视线远离太阳，空气仍能把部分阳光送进眼睛，于是整片天空都有亮度。</div>
+      <div style="margin-top:13px;padding:10px 12px;border:2px solid #2b2622;border-radius:14px;background:#FFFDF7;font-weight:800;line-height:1.3;">就像薄雾让手电筒的光路能从侧面被看见。</div>
+    </article>
+  </div>
+
+  <article class="fcard v" data-card data-s="4" style="height:auto;padding:14px 18px;min-width:0;">
+    <div style="display:grid;grid-template-columns:1fr 58px 1fr;gap:12px;align-items:stretch;min-width:0;">
+      <article data-card style="height:auto;padding:11px 15px;border:2px solid #2b2622;border-radius:16px;background:#7FC8E8;min-width:0;">
+        <div class="fkicker">有大气散射</div>
+        <div style="font-size:19px;font-weight:900;line-height:1.28;margin-top:4px;">阳光被转向视线 → 天空发亮</div>
+      </article>
+      <div style="display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;" aria-hidden="true">对照</div>
+      <article data-card style="height:auto;padding:11px 15px;border:2px solid #2b2622;border-radius:16px;background:#5b6470;color:#FFFDF7;min-width:0;">
+        <div class="fkicker" style="color:#FFFDF7;">若没有大气散射</div>
+        <div style="font-size:19px;font-weight:900;line-height:1.28;margin-top:4px;">除太阳与被照亮物体外，天空背景会接近黑色</div>
+      </article>
+    </div>
+  </article>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:676px;display:flex;flex-direction:column;gap:12px;padding:8px 4px 10px;box-sizing:border-box;min-width:0;">
+  <header data-s="1" style="text-align:center;padding:0 112px;min-width:0;">
+    <div class="fkicker">颜色关键 · 为什么散射光偏蓝？</div>
+    <div class="ftitle" style="line-height:1.06;margin-top:3px;">波长越短，瑞利散射通常<em>越强</em></div>
+  </header>
+
+  <div data-s="1" style="position:relative;flex:1;min-height:0;padding:14px 18px;border:3px solid #2b2622;border-radius:28px;background:#FFFDF7;box-sizing:border-box;display:grid;grid-template-columns:270px minmax(310px,1fr) 270px;grid-template-rows:1fr 1fr;gap:12px 18px;align-items:center;min-width:0;">
+    <svg viewBox="0 0 1120 420" style="position:absolute;inset:12px 18px;width:calc(100% - 36px);height:calc(100% - 24px);z-index:0;pointer-events:none;" aria-hidden="true">
+      <g fill="none" stroke="#5b6470" stroke-width="3" stroke-dasharray="8 9" opacity="0.65">
+        <path d="M418 184C350 150 315 110 260 94"/>
+        <path d="M702 184C770 150 805 110 860 94"/>
+        <path d="M418 236C350 270 315 310 260 326"/>
+        <path d="M702 236C770 270 805 310 860 326"/>
+      </g>
+      <g fill="#5b6470">
+        <circle cx="418" cy="184" r="5"/><circle cx="702" cy="184" r="5"/>
+        <circle cx="418" cy="236" r="5"/><circle cx="702" cy="236" r="5"/>
+      </g>
+    </svg>
+
+    <article class="fcard y" data-card data-s="2" style="grid-column:1;grid-row:1;height:auto;padding:15px 17px;min-width:0;position:relative;z-index:1;">
+      <div class="fkicker">瑞利散射规律</div>
+      <div style="font-size:20px;font-weight:900;line-height:1.23;margin-top:5px;">散射强度近似与波长的四次方成反比</div>
+      <div class="ftext" style="margin-top:7px;">波长只差一些，散射强弱就可能相差明显。</div>
+    </article>
+
+    <article class="fcard o" data-card data-s="3" style="grid-column:3;grid-row:1;height:auto;padding:15px 17px;min-width:0;position:relative;z-index:1;">
+      <div style="display:flex;align-items:center;gap:11px;">
+        <span style="width:42px;height:42px;border:3px solid #2b2622;border-radius:50%;background:#E8604C;flex:none;" aria-hidden="true"></span>
+        <div style="min-width:0;">
+          <div class="fkicker">红光 · 波长较长</div>
+          <div style="font-size:21px;font-weight:900;line-height:1.2;margin-top:4px;">较少被转向</div>
+        </div>
+      </div>
+      <div class="ftext" style="margin-top:8px;">更多光继续留在接近原直射方向上。</div>
+    </article>
+
+    <article class="fcard b" data-card data-s="3" style="grid-column:1;grid-row:2;height:auto;padding:15px 17px;min-width:0;position:relative;z-index:1;">
+      <div style="display:flex;align-items:center;gap:11px;">
+        <span style="width:42px;height:42px;border:3px solid #2b2622;border-radius:50%;background:#7FC8E8;flex:none;" aria-hidden="true"></span>
+        <div style="min-width:0;">
+          <div class="fkicker">蓝光 · 波长较短</div>
+          <div style="font-size:21px;font-weight:900;line-height:1.2;margin-top:4px;">更容易被转向</div>
+        </div>
+      </div>
+      <div class="ftext" style="margin-top:8px;">更容易离开直射光束，散布到天空各处。</div>
+    </article>
+
+    <article class="fcard g" data-card data-s="4" style="grid-column:3;grid-row:2;height:auto;padding:15px 17px;min-width:0;position:relative;z-index:1;">
+      <div style="display:flex;align-items:center;gap:11px;">
+        <div style="width:62px;flex:none;" aria-hidden="true">
+          <svg viewBox="0 0 90 60" style="width:62px;height:44px;display:block;" aria-hidden="true">
+            <path d="M5 30Q22 7 45 7Q68 7 85 30Q68 53 45 53Q22 53 5 30Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"/>
+            <circle cx="45" cy="30" r="15" fill="#7FC8E8" stroke="#2b2622" stroke-width="3"/>
+            <circle cx="45" cy="30" r="6" fill="#2b2622"/>
+          </svg>
+        </div>
+        <div style="font-size:20px;font-weight:900;line-height:1.23;min-width:0;">从太阳之外的方向望去</div>
+      </div>
+      <div class="ftext" style="margin-top:8px;">进入眼睛的散射光里，蓝色成分更突出。</div>
+    </article>
+
+    <article class="fcard v" data-card data-s="1" style="grid-column:2;grid-row:1 / span 2;align-self:center;justify-self:center;width:310px;height:auto;padding:22px 24px;border-radius:50%;aspect-ratio:1/1;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;position:relative;z-index:2;min-width:0;">
+      <div class="fkicker">空气分子不会平均对待所有颜色</div>
+      <div style="font-size:25px;font-weight:900;line-height:1.18;margin-top:8px;">短波长光<br/>更容易改变方向</div>
+      <div data-s="2" style="margin-top:14px;padding:10px 15px;border:3px solid #2b2622;border-radius:16px;background:#FFFDF7;font-size:24px;font-weight:900;line-height:1.12;">
+        散射强度 ∝ 1 / λ⁴
+      </div>
+      <div data-s="2" class="ftext" style="margin-top:10px;">λ 表示波长</div>
+    </article>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1.12fr 0.88fr;gap:12px;min-width:0;">
+    <article class="fcard o" data-card data-s="5" style="height:auto;padding:13px 18px;min-width:0;">
+      <div style="display:flex;align-items:center;gap:13px;min-width:0;">
+        <span style="font-size:25px;font-weight:900;white-space:nowrap;">不是</span>
+        <div style="font-size:19px;font-weight:800;line-height:1.28;overflow-wrap:break-word;">蓝光传播得最直；恰恰相反，它更容易被空气分子转向。</div>
+      </div>
+    </article>
+    <article class="fcard" data-card data-s="6" style="height:auto;padding:13px 18px;min-width:0;">
+      <div class="fkicker">真实天空并非固定色板</div>
+      <div style="font-size:17px;font-weight:800;line-height:1.3;margin-top:4px;overflow-wrap:break-word;">太阳高度、大气状况和观察方向，也会改变蓝色的深浅与亮度。</div>
+    </article>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:676px;display:flex;flex-direction:column;gap:12px;padding:8px 4px 10px;box-sizing:border-box;min-width:0;">
+  <header data-s="1" style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding-right:96px;min-width:0;">
+    <div style="min-width:0;">
+      <div class="fkicker">一个追问 · 散射最强，未必看起来最强</div>
+      <div class="ftitle" style="line-height:1.06;margin-top:3px;">天空为什么不是<em>紫色</em>？</div>
+    </div>
+    <div class="ftag" style="white-space:nowrap;">光谱 × 大气 × 人眼</div>
+  </header>
+
+  <article class="fcard v" data-card data-s="1" style="height:auto;padding:15px 22px;min-width:0;">
+    <div style="display:flex;align-items:center;justify-content:center;gap:18px;min-width:0;">
+      <span style="width:48px;height:48px;border:3px solid #2b2622;border-radius:50%;background:#9B7EDE;flex:none;" aria-hidden="true"></span>
+      <div style="font-size:22px;font-weight:900;line-height:1.3;text-align:center;overflow-wrap:break-word;">紫光波长比蓝光更短，按瑞利散射规律应散射得更强——但颜色感觉并不只由散射强度决定。</div>
+    </div>
+  </article>
+
+  <div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 42px minmax(0,1fr) 42px minmax(0,1fr) 42px minmax(0,1fr);align-items:stretch;gap:8px;padding:4px 0;">
+    <div style="min-width:0;display:flex;align-items:stretch;">
+      <article class="fcard y" data-card data-s="2" style="width:100%;height:auto;padding:17px 16px;min-width:0;display:flex;flex-direction:column;">
+        <div style="height:84px;display:flex;align-items:center;justify-content:center;" aria-hidden="true">
+          <svg viewBox="0 0 180 90" style="width:170px;height:84px;display:block;" aria-hidden="true">
+            <circle cx="39" cy="45" r="27" fill="#F6D860" stroke="#2b2622" stroke-width="4"/>
+            <g stroke="#2b2622" stroke-width="3" stroke-linecap="round">
+              <path d="M39 9V1"/><path d="M39 89v-8"/><path d="M3 45h-8"/><path d="M83 45h-8"/>
+            </g>
+            <path d="M72 45H165" stroke="#FFFDF7" stroke-width="18" stroke-linecap="round"/>
+            <path d="M72 45H165" stroke="#2b2622" stroke-width="3" stroke-linecap="round"/>
+            <path d="M105 36h14v18h-14z" fill="#E8604C"/>
+            <path d="M119 36h14v18h-14z" fill="#7CB342"/>
+            <path d="M133 36h14v18h-14z" fill="#7FC8E8"/>
+            <path d="M147 36h14v18h-14z" fill="#9B7EDE"/>
+          </svg>
+        </div>
+        <div class="fkicker">① 到达大气的阳光</div>
+        <div style="font-size:20px;font-weight:900;line-height:1.22;margin-top:6px;">各波长的能量并不相同</div>
+        <div class="ftext" style="margin-top:8px;">阳光含有蓝光和紫光，但可见光谱并非每种颜色都同样强。</div>
+      </article>
+    </div>
+
+    <div data-s="3" style="display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;" aria-hidden="true">→</div>
+
+    <div style="min-width:0;display:flex;align-items:stretch;">
+      <article class="fcard b" data-card data-s="3" style="width:100%;height:auto;padding:17px 16px;min-width:0;display:flex;flex-direction:column;">
+        <div style="height:84px;display:flex;align-items:center;justify-content:center;" aria-hidden="true">
+          <svg viewBox="0 0 180 90" style="width:170px;height:84px;display:block;" aria-hidden="true">
+            <path d="M8 75Q90 8 172 75Z" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"/>
+            <path d="M38 66Q90 25 142 66" fill="none" stroke="#FFFDF7" stroke-width="8" stroke-linecap="round"/>
+            <g fill="#9B7EDE" stroke="#2b2622" stroke-width="2">
+              <circle cx="60" cy="52" r="6"/><circle cx="91" cy="37" r="6"/><circle cx="121" cy="53" r="6"/>
+            </g>
+            <path d="M42 23L70 48M42 23L54 24M42 23L43 35" fill="none" stroke="#9B7EDE" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="fkicker">② 穿过大气</div>
+        <div style="font-size:20px;font-weight:900;line-height:1.22;margin-top:6px;">部分短波长光被削弱</div>
+        <div class="ftext" style="margin-top:8px;">高层大气会吸收或削弱一部分短波长光；到达眼前的光谱已发生变化。</div>
+      </article>
+    </div>
+
+    <div data-s="4" style="display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;" aria-hidden="true">→</div>
+
+    <div style="min-width:0;display:flex;align-items:stretch;">
+      <article class="fcard o" data-card data-s="4" style="width:100%;height:auto;padding:17px 16px;min-width:0;display:flex;flex-direction:column;">
+        <div style="height:84px;display:flex;align-items:center;justify-content:center;" aria-hidden="true">
+          <svg viewBox="0 0 180 90" style="width:170px;height:84px;display:block;" aria-hidden="true">
+            <path d="M10 45Q44 10 90 10Q136 10 170 45Q136 80 90 80Q44 80 10 45Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"/>
+            <circle cx="90" cy="45" r="25" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"/>
+            <circle cx="90" cy="45" r="10" fill="#2b2622"/>
+            <circle cx="81" cy="36" r="4" fill="#FFFDF7"/>
+          </svg>
+        </div>
+        <div class="fkicker">③ 人眼的响应</div>
+        <div style="font-size:20px;font-weight:900;line-height:1.22;margin-top:6px;">对紫光没有那么敏感</div>
+        <div class="ftext" style="margin-top:8px;">人眼对紫光的敏感度，明显低于对蓝光和蓝绿色光的敏感度。</div>
+        <div style="margin-top:auto;padding-top:9px;font-size:15px;font-weight:800;line-height:1.3;">类似地，同样强度的不同声音，听起来未必同样响。</div>
+      </article>
+    </div>
+
+    <div data-s="5" style="display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;" aria-hidden="true">→</div>
+
+    <div style="min-width:0;display:flex;align-items:stretch;">
+      <article class="fcard g" data-card data-s="5" style="width:100%;height:auto;padding:17px 16px;min-width:0;display:flex;flex-direction:column;">
+        <div style="height:84px;display:flex;align-items:center;justify-content:center;" aria-hidden="true">
+          <svg viewBox="0 0 180 90" style="width:170px;height:84px;display:block;" aria-hidden="true">
+            <path d="M45 68C24 54 29 24 52 18C63 3 91 7 97 23C119 14 143 29 141 50C157 65 137 84 117 76C103 89 76 86 68 72C60 75 52 73 45 68Z" fill="#F4A259" stroke="#2b2622" stroke-width="4"/>
+            <circle cx="75" cy="47" r="9" fill="#7FC8E8" stroke="#2b2622" stroke-width="3"/>
+            <circle cx="101" cy="39" r="9" fill="#9B7EDE" stroke="#2b2622" stroke-width="3"/>
+            <circle cx="111" cy="61" r="9" fill="#7CB342" stroke="#2b2622" stroke-width="3"/>
+            <path d="M82 45L93 41M81 53l22 7M105 47l4 6" stroke="#2b2622" stroke-width="3"/>
+          </svg>
+        </div>
+        <div class="fkicker">④ 大脑形成综合色觉</div>
+        <div style="font-size:20px;font-weight:900;line-height:1.22;margin-top:6px;">多类感光细胞共同响应</div>
+        <div class="ftext" style="margin-top:8px;">大脑综合这些信号，而不是只挑出“散射最强”的单一波长。</div>
+      </article>
+    </div>
+  </div>
+
+  <article class="fcard b" data-card data-s="5" style="height:auto;padding:15px 22px;min-width:0;border-width:3px;">
+    <div style="display:flex;align-items:center;justify-content:center;gap:15px;min-width:0;">
+      <span style="font-size:28px;font-weight:900;white-space:nowrap;">最终感觉</span>
+      <span style="font-size:26px;font-weight:900;" aria-hidden="true">≠</span>
+      <span style="font-size:19px;font-weight:800;line-height:1.3;overflow-wrap:break-word;">单看散射强度。光谱、大气与视觉系统叠加后，晴朗天空通常呈现蓝色或蓝青色。</span>
+    </div>
+  </article>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:676px;display:flex;gap:18px;padding:8px 4px 10px;box-sizing:border-box;min-width:0;">
+  <div style="flex:0 0 286px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;min-width:0;">
+    <header data-s="1" style="padding:8px 6px 0;min-width:0;">
+      <div class="fkicker">颜色会变 · 天空不是固定色板</div>
+      <div class="ftitle" style="font-size:42px;line-height:1.06;margin-top:9px;">同一片天空，为什么<em>蓝得不一样</em>？</div>
+      <div class="ftext" style="margin-top:14px;font-size:18px;line-height:1.45;">方向、天气和空气状况，都在改变光到达眼睛前经历的旅程。</div>
+    </header>
+
+    <article class="fcard y" data-card data-s="1" style="height:auto;padding:19px 20px;min-width:0;">
+      <div class="fkicker">先看最常见的差异</div>
+      <div style="font-size:23px;font-weight:900;line-height:1.25;margin-top:7px;">头顶常更蓝，地平线附近常更白</div>
+      <div class="ftext" style="margin-top:9px;">原因不在于天空被涂成了渐变色，而在于光穿过的大气路径不同。</div>
+    </article>
+
+    <article class="fcard g" data-card data-s="4" style="height:auto;padding:18px 20px;min-width:0;border-width:3px;">
+      <div class="fkicker">把变化合在一起看</div>
+      <div style="font-size:22px;font-weight:900;line-height:1.28;margin-top:6px;">天空的蓝，是不断变化的大气光学现象</div>
+      <div class="ftext" style="margin-top:8px;">路径、微粒、海拔与观察方向共同塑造最终颜色。</div>
+    </article>
+  </div>
+
+  <div style="flex:1;display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0;">
+    <article class="fcard b" data-card data-s="1" style="height:auto;min-height:300px;padding:16px 20px 14px;box-sizing:border-box;min-width:0;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:18px;min-width:0;">
+        <div>
+          <div class="fkicker">从头顶看到地平线</div>
+          <div style="font-size:23px;font-weight:900;line-height:1.2;margin-top:4px;">视线越贴近地平线，光通常穿过越长的大气路径</div>
+        </div>
+        <span class="ftag" style="white-space:nowrap;">路径长度改变颜色</span>
+      </div>
+
+      <div style="height:188px;margin-top:5px;" aria-hidden="true">
+        <svg viewBox="0 0 840 210" style="width:100%;height:100%;display:block;" aria-hidden="true">
+          <defs>
+            <linearGradient id="sky6" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#7FC8E8"/>
+              <stop offset="0.64" stop-color="#7FC8E8"/>
+              <stop offset="1" stop-color="#FFFDF7"/>
+            </linearGradient>
+          </defs>
+          <path d="M12 181Q420 -18 828 181V204H12Z" fill="url(#sky6)" stroke="#2b2622" stroke-width="4"/>
+          <path d="M12 181Q420 145 828 181V210H12Z" fill="#7CB342" stroke="#2b2622" stroke-width="4"/>
+          <circle cx="92" cy="54" r="31" fill="#F6D860" stroke="#2b2622" stroke-width="4"/>
+          <g stroke="#2b2622" stroke-width="3" stroke-linecap="round">
+            <path d="M92 13V2"/><path d="M50 54H38"/><path d="M134 54h12"/><path d="M62 24l-9-9"/><path d="M122 24l9-9"/>
+          </g>
+          <g transform="translate(395 145)">
+            <circle cx="25" cy="17" r="16" fill="#F4A259" stroke="#2b2622" stroke-width="3"/>
+            <circle cx="20" cy="16" r="2" fill="#2b2622"/><circle cx="30" cy="16" r="2" fill="#2b2622"/>
+            <path d="M20 24Q25 28 30 24" fill="none" stroke="#2b2622" stroke-width="2" stroke-linecap="round"/>
+            <path d="M12 36Q25 30 38 36L45 66H5Z" fill="#9B7EDE" stroke="#2b2622" stroke-width="3"/>
+          </g>
+          <g data-s="2" fill="none" stroke-linecap="round">
+            <path d="M420 148Q420 82 420 31" stroke="#FFFDF7" stroke-width="10"/>
+            <path d="M420 148Q545 115 747 143" stroke="#FFFDF7" stroke-width="10"/>
+            <path d="M420 148Q545 115 747 143" stroke="#5b6470" stroke-width="2" stroke-dasharray="8 8"/>
+          </g>
+          <g data-s="2" fill="#FFFDF7" stroke="#2b2622" stroke-width="3">
+            <path d="M420 25l-9 19h18z"/>
+            <path d="M757 145l-19-10-1 20z"/>
+          </g>
+          <g data-s="2" fill="#FFFDF7" stroke="#2b2622" stroke-width="2">
+            <circle cx="505" cy="125" r="5"/><circle cx="572" cy="116" r="5"/><circle cx="641" cy="120" r="5"/><circle cx="701" cy="132" r="5"/>
+          </g>
+        </svg>
+      </div>
+
+      <div data-s="2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;min-width:0;">
+        <article data-card style="height:auto;padding:10px 14px;border:2px solid #2b2622;border-radius:14px;background:#7FC8E8;min-width:0;">
+          <div style="font-size:17px;font-weight:900;line-height:1.25;">看向头顶：路径相对较短</div>
+        </article>
+        <article data-card style="height:auto;padding:10px 14px;border:2px solid #2b2622;border-radius:14px;background:#FFFDF7;min-width:0;">
+          <div style="font-size:17px;font-weight:900;line-height:1.25;">看向地平线：路径更长，经历更多散射</div>
+        </article>
+      </div>
+    </article>
+
+    <article class="fcard o" data-card data-s="3" style="height:auto;padding:14px 16px;min-width:0;">
+      <div style="display:grid;grid-template-columns:145px 1fr 1fr;gap:12px;align-items:stretch;min-width:0;">
+        <div style="display:flex;flex-direction:column;justify-content:center;min-width:0;">
+          <div class="fkicker">空气里有什么？</div>
+          <div style="font-size:20px;font-weight:900;line-height:1.25;margin-top:5px;">微粒会让蓝色变淡</div>
+        </div>
+        <article data-card style="height:auto;padding:11px 13px;border:2px solid #2b2622;border-radius:15px;background:#7FC8E8;min-width:0;">
+          <div style="font-size:18px;font-weight:900;">晴朗、干燥</div>
+          <div class="ftext" style="margin-top:4px;">悬浮微粒较少，天空往往更通透、更蓝。</div>
+        </article>
+        <article data-card style="height:auto;padding:11px 13px;border:2px solid #2b2622;border-radius:15px;background:#FFFDF7;min-width:0;">
+          <div style="font-size:18px;font-weight:900;">潮湿、扬尘或污染</div>
+          <div class="ftext" style="margin-top:4px;">气溶胶、尘埃和小水滴对多种颜色较均匀地散射，使天空发白或发灰。</div>
+        </article>
+      </div>
+    </article>
+
+    <div data-s="4" style="display:grid;grid-template-columns:0.9fr 1.1fr;gap:12px;min-width:0;">
+      <article class="fcard v" data-card style="height:auto;padding:14px 17px;min-width:0;">
+        <div class="fkicker">海拔也在改变背景</div>
+        <div style="font-size:19px;font-weight:900;line-height:1.25;margin-top:5px;">高海拔上方空气较少，天空常显得更深、更暗</div>
+      </article>
+      <article class="fcard y" data-card style="height:auto;padding:14px 17px;min-width:0;">
+        <div class="fkicker">同一时刻，换个方向也不同</div>
+        <div style="font-size:18px;font-weight:900;line-height:1.27;margin-top:5px;">观察方向与太阳位置会改变散射角度，因此亮度、色调和偏振状态也会变化。</div>
+      </article>
+    </div>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:676px;display:flex;flex-direction:column;gap:11px;padding:8px 4px 10px;box-sizing:border-box;min-width:0;">
+  <header data-s="1" style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding-right:96px;min-width:0;">
+    <div style="min-width:0;">
+      <div class="fkicker">日落之谜 · 白天的蓝与傍晚的红</div>
+      <div class="ftitle" style="line-height:1.06;margin-top:3px;">两种颜色，来自<em>同一套散射规律</em></div>
+    </div>
+    <div class="ftag" style="white-space:nowrap;">关键变化：光在大气中的路程</div>
+  </header>
+
+  <article class="fcard" data-card data-s="1" style="height:auto;min-height:312px;padding:14px 20px 15px;box-sizing:border-box;min-width:0;background:#FFFDF7;border-width:3px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:18px;min-width:0;">
+      <div style="font-size:22px;font-weight:900;line-height:1.25;">把太阳从高空“移”向地平线：阳光的路会越来越长</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+        <span class="ftag">太阳较高：短路径</span>
+        <span class="ftag" data-s="3">太阳低垂：长路径</span>
+      </div>
+    </div>
+
+    <div style="height:224px;margin-top:5px;" aria-hidden="true">
+      <svg viewBox="0 0 1140 245" style="width:100%;height:100%;display:block;" aria-hidden="true">
+        <path d="M12 205Q570 -42 1128 205V231H12Z" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"/>
+        <path data-s="3" d="M570 205Q850 83 1128 205V231H570Z" fill="#F4A259" stroke="#2b2622" stroke-width="4" opacity="0.9"/>
+        <path d="M12 205Q570 173 1128 205V249H12Z" fill="#A9744F" stroke="#2b2622" stroke-width="4"/>
+
+        <g data-s="2">
+          <circle cx="238" cy="46" r="33" fill="#F6D860" stroke="#2b2622" stroke-width="4"/>
+          <g stroke="#2b2622" stroke-width="3" stroke-linecap="round">
+            <path d="M238 2V-9"/><path d="M238 101V90"/><path d="M194 46h-12"/><path d="M294 46h-12"/>
+            <path d="M207 15l-9-9"/><path d="M269 15l9-9"/>
+          </g>
+          <path d="M251 78Q318 124 406 182" fill="none" stroke="#FFFDF7" stroke-width="17" stroke-linecap="round"/>
+          <path d="M251 78Q318 124 406 182" fill="none" stroke="#5b6470" stroke-width="2" stroke-dasharray="8 8"/>
+        </g>
+
+        <g data-s="3">
+          <circle cx="930" cy="174" r="38" fill="#E8604C" stroke="#2b2622" stroke-width="4"/>
+          <g stroke="#2b2622" stroke-width="3" stroke-linecap="round">
+            <path d="M930 124v-12"/><path d="M881 174h-13"/><path d="M979 174h13"/>
+            <path d="M895 139l-9-9"/><path d="M965 139l9-9"/>
+          </g>
+          <path d="M893 169C750 133 608 143 436 184" fill="none" stroke="#FFFDF7" stroke-width="18" stroke-linecap="round"/>
+          <path d="M893 169C750 133 608 143 436 184" fill="none" stroke="#E8604C" stroke-width="7" stroke-linecap="round"/>
+          <path d="M831 152Q796 107 746 76" fill="none" stroke="#7FC8E8" stroke-width="9" stroke-linecap="round"/>
+          <path d="M741 141Q700 93 645 60" fill="none" stroke="#9B7EDE" stroke-width="8" stroke-linecap="round"/>
+          <path d="M648 148Q610 109 563 89" fill="none" stroke="#7FC8E8" stroke-width="9" stroke-linecap="round"/>
+          <g fill="#7FC8E8" stroke="#2b2622" stroke-width="2">
+            <path d="M746 76l5 17 13-12z"/>
+            <path d="M563 89l5 17 13-12z"/>
+          </g>
+          <path d="M645 60l5 17 13-12z" fill="#9B7EDE" stroke="#2b2622" stroke-width="2"/>
+        </g>
+
+        <g transform="translate(394 165)">
+          <circle cx="28" cy="17" r="16" fill="#F4A259" stroke="#2b2622" stroke-width="3"/>
+          <circle cx="23" cy="16" r="2" fill="#2b2622"/><circle cx="33" cy="16" r="2" fill="#2b2622"/>
+          <path d="M23 24Q28 28 33 24" fill="none" stroke="#2b2622" stroke-width="2" stroke-linecap="round"/>
+          <path d="M14 36Q28 30 42 36L48 67H8Z" fill="#9B7EDE" stroke="#2b2622" stroke-width="3"/>
+        </g>
+
+        <g fill="#FFFDF7" stroke="#2b2622" stroke-width="2">
+          <circle cx="520" cy="157" r="5"/><circle cx="587" cy="145" r="5"/><circle cx="674" cy="137" r="5"/>
+          <circle cx="759" cy="139" r="5"/><circle cx="824" cy="151" r="5"/>
+        </g>
+      </svg>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1.65fr;gap:11px;min-width:0;">
+      <article data-card data-s="2" style="height:auto;padding:10px 14px;border:2px solid #2b2622;border-radius:15px;background:#7FC8E8;min-width:0;">
+        <div style="font-size:17px;font-weight:900;line-height:1.28;">太阳较高：直射光穿过的大气路径相对较短</div>
+      </article>
+      <article data-card data-s="3" style="height:auto;padding:10px 14px;border:2px solid #2b2622;border-radius:15px;background:#F4A259;min-width:0;">
+        <div style="font-size:17px;font-weight:900;line-height:1.28;">太阳接近地平线：阳光斜穿大气，路程显著增加</div>
+      </article>
+    </div>
+  </article>
+
+  <div style="display:grid;grid-template-columns:1fr 46px 1fr 46px 1fr;gap:8px;align-items:stretch;min-width:0;">
+    <article class="fcard b" data-card data-s="3" style="height:auto;padding:13px 15px;min-width:0;">
+      <div class="fkicker">长路径的沿途</div>
+      <div style="font-size:18px;font-weight:900;line-height:1.25;margin-top:4px;">蓝光、紫光更容易被散射到其他方向</div>
+    </article>
+
+    <div data-s="4" style="display:flex;align-items:center;justify-content:center;font-size:29px;font-weight:900;" aria-hidden="true">→</div>
+
+    <article class="fcard o" data-card data-s="4" style="height:auto;padding:13px 15px;min-width:0;">
+      <div class="fkicker">继续直达眼睛的光</div>
+      <div style="font-size:18px;font-weight:900;line-height:1.25;margin-top:4px;">红光、橙光所占比例逐渐上升</div>
+    </article>
+
+    <div data-s="4" style="display:flex;align-items:center;justify-content:center;font-size:29px;font-weight:900;" aria-hidden="true">→</div>
+
+    <article class="fcard y" data-card data-s="4" style="height:auto;padding:13px 15px;min-width:0;">
+      <div class="fkicker">眼前的落日</div>
+      <div style="font-size:18px;font-weight:900;line-height:1.25;margin-top:4px;">太阳与附近天空呈现暖红、橙黄</div>
+    </article>
+  </div>
+
+  <article class="fcard v" data-card data-s="5" style="height:auto;padding:13px 19px;min-width:0;border-width:3px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:22px;min-width:0;">
+      <div style="font-size:20px;font-weight:900;line-height:1.3;min-width:0;">白天的蓝：看见被散开的短波长光　｜　日落的红：看见长路径后剩余的直射光</div>
+      <div style="font-size:16px;font-weight:800;line-height:1.3;max-width:340px;padding-left:18px;border-left:3px solid #2b2622;">云层、尘埃和气溶胶的分布，还会进一步塑造晚霞的颜色与层次。</div>
+    </div>
+  </article>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:676px;display:flex;flex-direction:column;gap:11px;padding:8px 4px 10px;box-sizing:border-box;min-width:0;">
+  <header data-s="1" style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding-right:96px;min-width:0;">
+    <div style="min-width:0;">
+      <div class="fkicker">辨清误解 · 检查因果方向</div>
+      <div class="ftitle" style="line-height:1.06;margin-top:3px;">蓝天不是海洋<em>倒映上去</em>的</div>
+    </div>
+    <div class="ftag" style="white-space:nowrap;">海洋不是蓝天的必要条件</div>
+  </header>
+
+  <article class="fcard o" data-card data-s="1" style="height:auto;padding:14px 20px;min-width:0;border-width:3px;">
+    <div style="display:grid;grid-template-columns:0.8fr 1.25fr;gap:20px;align-items:center;min-width:0;">
+      <div style="min-width:0;">
+        <div class="fkicker">常见说法</div>
+        <div style="font-size:25px;font-weight:900;line-height:1.22;margin-top:5px;">“海洋是蓝的，所以天空被映成蓝色。”</div>
+        <div style="display:inline-flex;align-items:center;gap:9px;margin-top:11px;padding:8px 12px;border:3px solid #2b2622;border-radius:14px;background:#FFFDF7;font-size:18px;font-weight:900;">
+          <span style="font-size:25px;color:#E8604C;line-height:1;">×</span>
+          <span>这个因果方向站不住脚</span>
+        </div>
+      </div>
+      <div style="height:126px;" aria-hidden="true">
+        <svg viewBox="0 0 600 150" style="width:100%;height:100%;display:block;" aria-hidden="true">
+          <path d="M8 104Q130 58 250 103Q370 145 592 97V150H8Z" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"/>
+          <path d="M8 104Q130 58 250 103Q370 145 592 97" fill="none" stroke="#FFFDF7" stroke-width="5"/>
+          <path d="M88 33Q145 3 203 33Q261 63 320 32Q380 1 438 34Q496 65 558 28" fill="none" stroke="#7FC8E8" stroke-width="18" stroke-linecap="round"/>
+          <path d="M88 33Q145 3 203 33Q261 63 320 32Q380 1 438 34Q496 65 558 28" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"/>
+          <path d="M307 94C307 73 307 58 307 43" fill="none" stroke="#E8604C" stroke-width="8" stroke-linecap="round"/>
+          <path d="M307 36l-11 19h22z" fill="#E8604C" stroke="#2b2622" stroke-width="3"/>
+          <path d="M264 36L350 104" stroke="#E8604C" stroke-width="9" stroke-linecap="round"/>
+          <path d="M350 36L264 104" stroke="#E8604C" stroke-width="9" stroke-linecap="round"/>
+        </svg>
+      </div>
+    </div>
+  </article>
+
+  <div data-s="2" style="display:grid;grid-template-columns:150px 1fr 1fr 1fr;gap:11px;align-items:stretch;min-width:0;">
+    <div style="display:flex;flex-direction:column;justify-content:center;padding:4px 8px;min-width:0;">
+      <div class="fkicker">做一个必要条件检验</div>
+      <div style="font-size:21px;font-weight:900;line-height:1.25;margin-top:6px;">不看海洋，蓝天还在吗？</div>
+    </div>
+
+    <article class="fcard g" data-card style="height:auto;padding:13px 14px;min-width:0;">
+      <div style="height:66px;display:flex;align-items:center;justify-content:center;" aria-hidden="true">
+        <svg viewBox="0 0 180 80" style="width:160px;height:66px;display:block;" aria-hidden="true">
+          <path d="M4 69L45 25L72 49L105 13L176 69Z" fill="#A9744F" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M88 31L105 13L124 32Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"/>
+          <path d="M4 69H176V80H4Z" fill="#7CB342" stroke="#2b2622" stroke-width="4"/>
+          <path d="M21 16Q90 -5 159 16" fill="none" stroke="#7FC8E8" stroke-width="16" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="fkicker">大陆腹地</div>
+      <div style="font-size:18px;font-weight:900;line-height:1.25;margin-top:4px;">远离海洋，头顶仍能看到蓝天</div>
+    </article>
+
+    <article class="fcard b" data-card style="height:auto;padding:13px 14px;min-width:0;">
+      <div style="height:66px;display:flex;align-items:center;justify-content:center;" aria-hidden="true">
+        <svg viewBox="0 0 180 80" style="width:160px;height:66px;display:block;" aria-hidden="true">
+          <path d="M8 66Q90 2 172 66" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"/>
+          <circle cx="90" cy="57" r="13" fill="#F4A259" stroke="#2b2622" stroke-width="3"/>
+          <path d="M90 44V12" stroke="#FFFDF7" stroke-width="7" stroke-linecap="round"/>
+          <path d="M90 7l-9 17h18z" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"/>
+        </svg>
+      </div>
+      <div class="fkicker">只向上看</div>
+      <div style="font-size:18px;font-weight:900;line-height:1.25;margin-top:4px;">海面不在视野里，天空依然呈蓝色</div>
+    </article>
+
+    <article class="fcard y" data-card style="height:auto;padding:13px 14px;min-width:0;">
+      <div style="height:66px;display:flex;align-items:center;justify-content:center;" aria-hidden="true">
+        <svg viewBox="0 0 180 80" style="width:160px;height:66px;display:block;" aria-hidden="true">
+          <circle cx="35" cy="23" r="17" fill="#F6D860" stroke="#2b2622" stroke-width="3"/>
+          <path d="M52 31H115" stroke="#FFFDF7" stroke-width="10" stroke-linecap="round"/>
+          <g fill="#7FC8E8" stroke="#2b2622" stroke-width="2">
+            <circle cx="91" cy="23" r="7"/><circle cx="116" cy="42" r="7"/><circle cx="139" cy="26" r="7"/>
+          </g>
+          <path d="M115 39L151 64" stroke="#7FC8E8" stroke-width="8" stroke-linecap="round"/>
+          <path d="M156 67l-18-3 9-14z" fill="#7FC8E8" stroke="#2b2622" stroke-width="3"/>
+        </svg>
+      </div>
+      <div class="fkicker">真正的来光</div>
+      <div style="font-size:18px;font-weight:900;line-height:1.25;margin-top:4px;">眼睛主要接收空气散射后的阳光</div>
+    </article>
+  </div>
+
+  <article class="fcard v" data-card data-s="2" style="height:auto;padding:13px 18px;min-width:0;">
+    <div style="display:flex;align-items:center;justify-content:center;gap:15px;min-width:0;">
+      <span style="font-size:22px;font-weight:900;white-space:nowrap;">检验结果</span>
+      <span style="font-size:27px;font-weight:900;" aria-hidden="true">→</span>
+      <div style="font-size:19px;font-weight:800;line-height:1.3;overflow-wrap:break-word;">没有海洋参与，蓝天现象仍然存在；因此海洋不是天空变蓝的必要条件。</div>
+    </div>
+  </article>
+
+  <div data-s="3" style="display:grid;grid-template-columns:1fr 70px 1fr;gap:11px;align-items:stretch;min-width:0;">
+    <article class="fcard b" data-card style="height:auto;padding:14px 17px;min-width:0;">
+      <div class="fkicker">天空的主要成色机制</div>
+      <div style="font-size:20px;font-weight:900;line-height:1.25;margin-top:4px;">太阳光在大气中发生选择性散射</div>
+      <div class="ftext" style="margin-top:6px;">短波长光更容易从各个方向进入眼睛。</div>
+    </article>
+
+    <div style="display:flex;align-items:center;justify-content:center;text-align:center;font-size:16px;font-weight:900;line-height:1.2;" aria-hidden="true">机制<br/>不同</div>
+
+    <article class="fcard g" data-card style="height:auto;padding:14px 17px;min-width:0;">
+      <div class="fkicker">海洋的主要成色机制</div>
+      <div style="font-size:20px;font-weight:900;line-height:1.25;margin-top:4px;">水的吸收与散射，加上部分天空反射</div>
+      <div class="ftext" style="margin-top:6px;">海洋会反射天空光，但自身颜色并不只来自倒影。</div>
+    </article>
+  </div>
+
+  <article class="fcard o" data-card data-s="3" style="height:auto;padding:11px 18px;min-width:0;border-width:3px;">
+    <div style="text-align:center;font-size:18px;font-weight:900;line-height:1.3;">天空与海洋会相互影响视觉印象，但蓝天主要源于大气散射，海洋反射只是局部影响。</div>
+  </article>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:676px;display:flex;flex-direction:column;gap:12px;padding:8px 4px 10px;box-sizing:border-box;min-width:0;justify-content:center;">
+  <header data-s="1" style="display:flex;align-items:flex-end;justify-content:space-between;gap:22px;padding-right:96px;min-width:0;">
+    <div style="min-width:0;">
+      <div class="fkicker">对照现象 · 晴空、白云与月球天空</div>
+      <div class="ftitle" style="line-height:1.06;margin-top:3px;">谁在散射光，决定眼前是<em>蓝、白还是黑</em></div>
+    </div>
+    <div class="ftag" style="white-space:nowrap;">关键：散射者的大小与多少</div>
+  </header>
+
+  <article class="fcard" data-card data-s="1" style="height:auto;padding:14px 16px 16px;box-sizing:border-box;min-width:0;border-width:3px;background:#FFFDF7;">
+    <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:11px;min-width:0;">
+      <span style="font-size:21px;font-weight:900;line-height:1.25;text-align:center;overflow-wrap:break-word;">同样有太阳照耀，为什么背景颜色完全不同？</span>
+      <span class="ftag" style="white-space:nowrap;">并排看三个世界</span>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:13px;align-items:start;min-width:0;">
+      <div style="display:flex;flex-direction:column;gap:9px;min-width:0;">
+        <article data-card style="height:auto;padding:10px 12px 12px;border:3px solid #2b2622;border-radius:22px;background:#7FC8E8;box-sizing:border-box;min-width:0;">
+          <div aria-hidden="true" style="width:100%;">
+            <svg viewBox="0 0 340 118" style="width:100%;height:112px;display:block;" aria-hidden="true">
+              <circle cx="48" cy="35" r="23" fill="#F6D860" stroke="#2b2622" stroke-width="4"/>
+              <g stroke="#2b2622" stroke-width="3" stroke-linecap="round"><path d="M48 3V-5"/><path d="M17 35H7"/><path d="M79 35h10"/><path d="M27 14l-7-7"/><path d="M69 14l7-7"/></g>
+              <path d="M78 47H186" stroke="#FFFDF7" stroke-width="11" stroke-linecap="round"/>
+              <g fill="#FFFDF7" stroke="#2b2622" stroke-width="2"><circle cx="135" cy="41" r="5"/><circle cx="163" cy="57" r="5"/><circle cx="190" cy="39" r="5"/></g>
+              <path d="M165 58Q218 78 272 92" fill="none" stroke="#FFFDF7" stroke-width="9" stroke-linecap="round"/>
+              <path d="M165 58Q218 78 272 92" fill="none" stroke="#2b2622" stroke-width="2"/>
+              <path d="M278 94l-17 1 8-14z" fill="#7FC8E8" stroke="#2b2622" stroke-width="3"/>
+              <path d="M-5 105Q170 82 345 105V122H-5Z" fill="#7CB342" stroke="#2b2622" stroke-width="4"/>
+            </svg>
+          </div>
+          <div style="border-top:3px solid #2b2622;padding-top:8px;min-width:0;">
+            <div class="fkicker">晴朗天空</div>
+            <div style="font-size:22px;font-weight:900;line-height:1.2;margin-top:2px;">背景呈蓝色</div>
+          </div>
+        </article>
+
+        <article class="fcard b" data-card data-s="2" style="height:auto;padding:12px 14px;box-sizing:border-box;min-width:0;">
+          <div class="fkicker">散射者：微小空气分子</div>
+          <div style="font-size:18px;font-weight:900;line-height:1.24;margin-top:4px;overflow-wrap:break-word;">对短波长光的散射更强</div>
+          <div class="ftext" style="margin-top:5px;overflow-wrap:break-word;">蓝光更容易被转入视线，于是无云天空偏蓝。</div>
+        </article>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px;min-width:0;">
+        <article data-card style="height:auto;padding:10px 12px 12px;border:3px solid #2b2622;border-radius:22px;background:#FFFDF7;box-sizing:border-box;min-width:0;">
+          <div aria-hidden="true" style="width:100%;background:#7FC8E8;border-radius:13px;">
+            <svg viewBox="0 0 340 118" style="width:100%;height:112px;display:block;" aria-hidden="true">
+              <circle cx="47" cy="32" r="22" fill="#F6D860" stroke="#2b2622" stroke-width="4"/>
+              <path d="M73 39L139 57" stroke="#FFFDF7" stroke-width="11" stroke-linecap="round"/>
+              <g fill="#FFFDF7" stroke="#2b2622" stroke-width="4"><circle cx="139" cy="67" r="24"/><circle cx="173" cy="51" r="33"/><circle cx="211" cy="67" r="29"/><circle cx="246" cy="77" r="23"/><path d="M121 70Q183 53 264 83Q253 103 221 103H146Q124 99 121 70Z"/></g>
+              <g fill="#7FC8E8" stroke="#2b2622" stroke-width="2"><circle cx="157" cy="61" r="6"/><circle cx="184" cy="43" r="7"/><circle cx="210" cy="66" r="6"/><circle cx="235" cy="79" r="7"/></g>
+              <path d="M-5 106Q170 88 345 106V122H-5Z" fill="#7CB342" stroke="#2b2622" stroke-width="4"/>
+            </svg>
+          </div>
+          <div style="border-top:3px solid #2b2622;padding-top:8px;min-width:0;">
+            <div class="fkicker">云层</div>
+            <div style="font-size:22px;font-weight:900;line-height:1.2;margin-top:2px;">常呈白色或灰色</div>
+          </div>
+        </article>
+
+        <article class="fcard y" data-card data-s="3" style="height:auto;padding:11px 14px;box-sizing:border-box;min-width:0;">
+          <div class="fkicker">散射者：较大的云滴</div>
+          <div style="font-size:18px;font-weight:900;line-height:1.24;margin-top:4px;overflow-wrap:break-word;">对各色可见光的差异较小</div>
+          <div class="ftext" style="margin-top:5px;overflow-wrap:break-word;">多种颜色反复散射、重新混合，云通常显得白或灰白。</div>
+        </article>
+
+        <article class="fcard o" data-card data-s="4" style="height:auto;padding:10px 14px;box-sizing:border-box;min-width:0;">
+          <div style="font-size:17px;font-weight:900;line-height:1.28;overflow-wrap:break-word;">云越厚，光越难穿透；背光一侧可能发灰甚至发暗。</div>
+        </article>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px;min-width:0;">
+        <article data-card style="height:auto;padding:10px 12px 12px;border:3px solid #2b2622;border-radius:22px;background:#5b6470;color:#FFFDF7;box-sizing:border-box;min-width:0;">
+          <div aria-hidden="true" style="width:100%;">
+            <svg viewBox="0 0 340 118" style="width:100%;height:112px;display:block;" aria-hidden="true">
+              <circle cx="48" cy="34" r="23" fill="#F6D860" stroke="#2b2622" stroke-width="4"/>
+              <g fill="#FFFDF7"><circle cx="126" cy="20" r="3"/><circle cx="178" cy="39" r="3"/><circle cx="291" cy="22" r="3"/><circle cx="263" cy="62" r="3"/><circle cx="101" cy="69" r="3"/></g>
+              <path d="M-8 108Q66 62 155 98Q235 67 348 106V122H-8Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"/>
+              <g fill="#5b6470" stroke="#2b2622" stroke-width="2"><ellipse cx="68" cy="100" rx="21" ry="7"/><ellipse cx="179" cy="105" rx="16" ry="5"/><ellipse cx="268" cy="97" rx="23" ry="7"/></g>
+              <path d="M75 48L271 87" stroke="#FFFDF7" stroke-width="9" stroke-linecap="round"/><path d="M75 48L271 87" stroke="#2b2622" stroke-width="2"/>
+            </svg>
+          </div>
+          <div style="border-top:3px solid #2b2622;padding-top:8px;min-width:0;">
+            <div class="fkicker" style="color:#FFFDF7;">月球表面</div>
+            <div style="font-size:22px;font-weight:900;line-height:1.2;margin-top:2px;">天空接近黑色</div>
+          </div>
+        </article>
+
+        <article class="fcard v" data-card data-s="5" style="height:auto;padding:12px 14px;box-sizing:border-box;min-width:0;">
+          <div class="fkicker">散射者：几乎没有</div>
+          <div style="font-size:18px;font-weight:900;line-height:1.24;margin-top:4px;overflow-wrap:break-word;">近乎真空，缺少粒子转送阳光</div>
+          <div class="ftext" style="margin-top:5px;overflow-wrap:break-word;">即使太阳很强，视线没有直指太阳或亮物体时，背景仍接近黑色。</div>
+        </article>
+      </div>
+    </div>
+  </article>
+
+  <article class="fcard g" data-card data-s="6" style="height:auto;padding:12px 18px;box-sizing:border-box;min-width:0;border-width:3px;">
+    <div style="display:grid;grid-template-columns:1.12fr 0.88fr;gap:18px;align-items:center;min-width:0;">
+      <div style="font-size:19px;font-weight:900;line-height:1.3;overflow-wrap:break-word;">空气分子 → 偏蓝　｜　较大云滴 → 白或灰　｜　几乎无粒子 → 黑暗背景</div>
+      <div style="padding-left:17px;border-left:3px solid #2b2622;font-size:18px;font-weight:800;line-height:1.3;overflow-wrap:break-word;">因此，蓝天也是地球拥有较厚大气层的一种可见表现。</div>
+    </div>
+  </article>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:676px;display:flex;flex-direction:column;gap:11px;padding:8px 4px 10px;box-sizing:border-box;min-width:0;">
+  <header data-s="1" style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding-right:96px;min-width:0;">
+    <div style="min-width:0;">
+      <div class="fkicker">回到现实 · 从颜色观察大气变化</div>
+      <div class="ftitle" style="line-height:1.06;margin-top:3px;">天空像一张不断变化的<em>大气光学图</em></div>
+    </div>
+    <div class="ftag" style="white-space:nowrap;">颜色是线索，不是精密检测</div>
+  </header>
+
+  <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:10px;min-height:0;min-width:0;">
+    <article class="fcard b" data-card data-s="1" style="width:74%;height:auto;align-self:flex-start;padding:13px 18px;box-sizing:border-box;min-width:0;border-width:3px;">
+      <div style="display:grid;grid-template-columns:128px 1fr 190px;gap:16px;align-items:center;min-width:0;">
+        <div style="height:88px;" aria-hidden="true">
+          <svg viewBox="0 0 160 100" style="width:128px;height:88px;display:block;" aria-hidden="true">
+            <path d="M4 76Q80 24 156 76V98H4Z" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"/>
+            <path d="M4 76Q80 64 156 76V101H4Z" fill="#7CB342" stroke="#2b2622" stroke-width="4"/>
+            <circle cx="38" cy="30" r="18" fill="#F6D860" stroke="#2b2622" stroke-width="3"/>
+            <g fill="#FFFDF7" stroke="#2b2622" stroke-width="2">
+              <path d="M94 24C105 9 129 17 128 34C145 35 148 58 131 64H83C65 59 69 35 86 34C85 30 89 26 94 24Z"/>
+            </g>
+            <g fill="#7FC8E8" stroke="#2b2622" stroke-width="2">
+              <path d="M92 68l-5 12h10z"/><path d="M111 68l-5 12h10z"/><path d="M130 68l-5 12h10z"/>
+            </g>
+          </svg>
+        </div>
+        <div style="min-width:0;">
+          <div class="fkicker">雨后 · 深蓝与通透</div>
+          <div style="font-size:23px;font-weight:900;line-height:1.2;margin-top:4px;">悬浮颗粒常被雨水清除一部分</div>
+          <div class="ftext" style="margin-top:6px;">空气中的烟尘和气溶胶减少后，能见度往往提高，天空也常显得更蓝。</div>
+        </div>
+        <article data-card style="height:auto;padding:10px 12px;border:2px solid #2b2622;border-radius:14px;background:#FFFDF7;min-width:0;">
+          <div class="fkicker">可见线索</div>
+          <div style="font-size:17px;font-weight:900;line-height:1.27;margin-top:3px;">远处轮廓更清晰<br/>蓝色更纯净</div>
+        </article>
+      </div>
+    </article>
+
+    <article class="fcard y" data-card data-s="2" style="width:74%;height:auto;align-self:center;padding:13px 18px;box-sizing:border-box;min-width:0;border-width:3px;">
+      <div style="display:grid;grid-template-columns:190px 1fr 128px;gap:16px;align-items:center;min-width:0;">
+        <article data-card style="height:auto;padding:10px 12px;border:2px solid #2b2622;border-radius:14px;background:#FFFDF7;min-width:0;">
+          <div class="fkicker">可见线索</div>
+          <div style="font-size:17px;font-weight:900;line-height:1.27;margin-top:3px;">地平线泛白或黄灰<br/>远景变模糊</div>
+        </article>
+        <div style="min-width:0;">
+          <div class="fkicker">沙尘、烟霾或污染 · 色彩变灰</div>
+          <div style="font-size:23px;font-weight:900;line-height:1.2;margin-top:4px;">更多微粒改变光的散射与吸收</div>
+          <div class="ftext" style="margin-top:6px;">尘埃、烟霾和污染气溶胶会削弱对比度，并让天空出现灰白、黄灰等色调。</div>
+        </div>
+        <div style="height:88px;" aria-hidden="true">
+          <svg viewBox="0 0 160 100" style="width:128px;height:88px;display:block;" aria-hidden="true">
+            <rect x="4" y="4" width="152" height="92" rx="18" fill="#F4A259" stroke="#2b2622" stroke-width="4"/>
+            <circle cx="42" cy="30" r="18" fill="#F6D860" stroke="#2b2622" stroke-width="3" opacity="0.75"/>
+            <path d="M7 79Q80 50 153 79V98H7Z" fill="#A9744F" stroke="#2b2622" stroke-width="4"/>
+            <g fill="#5b6470" opacity="0.8">
+              <circle cx="84" cy="25" r="5"/><circle cx="111" cy="39" r="7"/><circle cx="137" cy="21" r="4"/>
+              <circle cx="69" cy="50" r="4"/><circle cx="124" cy="61" r="6"/><circle cx="31" cy="59" r="4"/>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </article>
+
+    <article class="fcard o" data-card data-s="3" style="width:74%;height:auto;align-self:flex-end;padding:13px 18px;box-sizing:border-box;min-width:0;border-width:3px;">
+      <div style="display:grid;grid-template-columns:128px 1fr 190px;gap:16px;align-items:center;min-width:0;">
+        <div style="height:88px;" aria-hidden="true">
+          <svg viewBox="0 0 160 100" style="width:128px;height:88px;display:block;" aria-hidden="true">
+            <rect x="4" y="4" width="152" height="92" rx="18" fill="#9B7EDE" stroke="#2b2622" stroke-width="4"/>
+            <circle cx="112" cy="65" r="25" fill="#E8604C" stroke="#2b2622" stroke-width="3"/>
+            <path d="M6 76Q40 58 69 76Q98 91 154 73V98H6Z" fill="#A9744F" stroke="#2b2622" stroke-width="4"/>
+            <path d="M15 46Q45 31 76 45Q105 57 143 36" fill="none" stroke="#F4A259" stroke-width="11" stroke-linecap="round"/>
+            <g fill="#5b6470">
+              <circle cx="35" cy="22" r="4"/><circle cx="63" cy="30" r="5"/><circle cx="91" cy="19" r="4"/>
+            </g>
+          </svg>
+        </div>
+        <div style="min-width:0;">
+          <div class="fkicker">火山喷发或大型野火之后 · 晨昏异常</div>
+          <div style="font-size:23px;font-weight:900;line-height:1.2;margin-top:4px;">高空微粒能在大范围重塑暮色</div>
+          <div class="ftext" style="margin-top:6px;">微粒的大小、高度和分布会改变光的传播，使晨昏颜色更鲜艳或持续更久。</div>
+        </div>
+        <article data-card style="height:auto;padding:10px 12px;border:2px solid #2b2622;border-radius:14px;background:#FFFDF7;min-width:0;">
+          <div class="fkicker">可见线索</div>
+          <div style="font-size:17px;font-weight:900;line-height:1.27;margin-top:3px;">红橙或紫红更突出<br/>影响可能跨越远方</div>
+        </article>
+      </div>
+    </article>
+  </div>
+
+  <article class="fcard v" data-card data-s="4" style="height:auto;padding:13px 19px;min-width:0;border-width:3px;">
+    <div style="display:grid;grid-template-columns:0.72fr 1.28fr;gap:20px;align-items:center;min-width:0;">
+      <div style="font-size:20px;font-weight:900;line-height:1.3;">颜色变化能提示：大气中的粒子与水滴正在变化</div>
+      <div style="padding-left:18px;border-left:3px solid #2b2622;min-width:0;">
+        <div class="fkicker">重要边界</div>
+        <div style="font-size:18px;font-weight:800;line-height:1.32;margin-top:3px;">相似颜色可能由不同原因造成；仅凭肉眼不能准确识别污染物种类，也不能判断具体浓度，仍需仪器监测。</div>
+      </div>
+    </div>
+  </article>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:676px;display:flex;flex-direction:column;gap:11px;padding:8px 4px 10px;box-sizing:border-box;min-width:0;">
+  <header data-s="1" style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding-right:96px;min-width:0;">
+    <div style="min-width:0;">
+      <div class="fkicker">继续追问 · 把地球放回宇宙中</div>
+      <div class="ftitle" style="line-height:1.06;margin-top:3px;">不同世界，可能拥有<em>完全不同的天空</em></div>
+    </div>
+    <div class="ftag" style="white-space:nowrap;">蓝天不是宇宙通则</div>
+  </header>
+
+  <article class="fcard" data-card data-s="1" style="height:auto;padding:14px 17px 16px;min-width:0;background:#5b6470;color:#FFFDF7;border-width:3px;">
+    <div style="display:grid;grid-template-columns:170px 1fr 270px;gap:16px;align-items:center;min-width:0;">
+      <div style="height:86px;" aria-hidden="true">
+        <svg viewBox="0 0 190 100" style="width:170px;height:86px;display:block;" aria-hidden="true">
+          <g fill="#FFFDF7">
+            <circle cx="11" cy="17" r="2.5"/><circle cx="164" cy="13" r="3"/><circle cx="177" cy="72" r="2.5"/><circle cx="21" cy="82" r="3"/>
+          </g>
+          <circle cx="68" cy="50" r="31" fill="#E8604C" stroke="#2b2622" stroke-width="4"/>
+          <g stroke="#E8604C" stroke-width="7" stroke-linecap="round">
+            <path d="M68 7V-1"/><path d="M68 101v-8"/><path d="M25 50H13"/><path d="M111 50h13"/>
+            <path d="M38 20l-9-9"/><path d="M98 20l9-9"/><path d="M38 80l-9 9"/><path d="M98 80l9 9"/>
+          </g>
+          <path d="M107 50H176" stroke="#F4A259" stroke-width="15" stroke-linecap="round"/>
+          <path d="M107 50H176" stroke="#2b2622" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div style="min-width:0;">
+        <div class="fkicker" style="color:#FFFDF7;">第一层 · 恒星提供什么光</div>
+        <div style="font-size:24px;font-weight:900;line-height:1.2;margin-top:4px;">恒星光谱决定“可供散射的颜色原料”</div>
+        <div class="ftext" style="color:#FFFDF7;margin-top:6px;">若恒星比太阳更偏红，各色光的原始比例就会不同，天空未必呈现地球式的蓝色。</div>
+      </div>
+      <article data-card style="height:auto;padding:11px 14px;border:2px solid #2b2622;border-radius:15px;background:#F4A259;color:#2b2622;min-width:0;">
+        <div class="fkicker">假设情境</div>
+        <div style="font-size:17px;font-weight:900;line-height:1.28;margin-top:3px;">一颗行星围绕偏红恒星运行</div>
+        <div style="font-size:15px;font-weight:700;line-height:1.3;margin-top:4px;">它收到的光谱不同，仅凭地球经验不能直接断定天空颜色。</div>
+      </article>
+    </div>
+
+    <article class="fcard b" data-card data-s="2" style="height:auto;margin-top:11px;padding:13px 15px 14px;min-width:0;border-width:3px;color:#2b2622;">
+      <div style="display:grid;grid-template-columns:1fr 235px;gap:16px;align-items:center;min-width:0;">
+        <div style="min-width:0;">
+          <div class="fkicker">第二层 · 大气怎样筛选和转向光</div>
+          <div style="font-size:22px;font-weight:900;line-height:1.22;margin-top:4px;">分子种类、密度、厚度与悬浮颗粒共同改变散射和吸收</div>
+          <div class="ftext" style="margin-top:6px;">即使恒星相同，换一种大气，光抵达观察者前经历的过程也会不同。</div>
+        </div>
+        <div style="height:78px;" aria-hidden="true">
+          <svg viewBox="0 0 260 90" style="width:235px;height:78px;display:block;" aria-hidden="true">
+            <circle cx="187" cy="45" r="32" fill="#A9744F" stroke="#2b2622" stroke-width="4"/>
+            <path d="M151 34Q187 2 223 34" fill="none" stroke="#F4A259" stroke-width="11" stroke-linecap="round"/>
+            <path d="M15 45H142" stroke="#FFFDF7" stroke-width="14" stroke-linecap="round"/>
+            <path d="M15 45H142" stroke="#2b2622" stroke-width="3" stroke-linecap="round"/>
+            <g fill="#5b6470" stroke="#2b2622" stroke-width="2">
+              <circle cx="65" cy="28" r="6"/><circle cx="91" cy="58" r="7"/><circle cx="120" cy="27" r="5"/><circle cx="139" cy="61" r="6"/>
+            </g>
+            <path d="M95 41Q118 18 145 15" fill="none" stroke="#F4A259" stroke-width="7" stroke-linecap="round"/>
+            <path d="M145 15l-14-3 6 13z" fill="#F4A259" stroke="#2b2622" stroke-width="2"/>
+          </svg>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-top:10px;min-width:0;">
+        <article data-card style="height:auto;padding:9px 12px;border:2px solid #2b2622;border-radius:13px;background:#FFFDF7;min-width:0;">
+          <div style="font-size:16px;font-weight:900;line-height:1.25;">分子种类与密度</div>
+          <div style="font-size:14px;font-weight:700;line-height:1.3;margin-top:3px;">影响哪些波长被散射或吸收</div>
+        </article>
+        <article data-card style="height:auto;padding:9px 12px;border:2px solid #2b2622;border-radius:13px;background:#FFFDF7;min-width:0;">
+          <div style="font-size:16px;font-weight:900;line-height:1.25;">大气厚度</div>
+          <div style="font-size:14px;font-weight:700;line-height:1.3;margin-top:3px;">影响光要走多长的路径</div>
+        </article>
+        <article data-card style="height:auto;padding:9px 12px;border:2px solid #2b2622;border-radius:13px;background:#F4A259;min-width:0;">
+          <div style="font-size:16px;font-weight:900;line-height:1.25;">长期漂浮的尘埃</div>
+          <div style="font-size:14px;font-weight:700;line-height:1.3;margin-top:3px;">可能让天空偏黄、偏红或显得浑浊</div>
+        </article>
+      </div>
+
+      <article class="fcard y" data-card data-s="3" style="height:auto;margin-top:10px;padding:11px 14px;min-width:0;border-width:3px;">
+        <div style="display:grid;grid-template-columns:165px 1fr 250px;gap:14px;align-items:center;min-width:0;">
+          <div style="height:65px;" aria-hidden="true">
+            <svg viewBox="0 0 190 75" style="width:165px;height:65px;display:block;" aria-hidden="true">
+              <path d="M7 38Q43 5 94 5Q145 5 183 38Q145 70 94 70Q43 70 7 38Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"/>
+              <circle cx="94" cy="38" r="24" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"/>
+              <circle cx="94" cy="38" r="9" fill="#2b2622"/>
+              <circle cx="85" cy="29" r="4" fill="#FFFDF7"/>
+            </svg>
+          </div>
+          <div style="min-width:0;">
+            <div class="fkicker">第三层 · 谁在观看</div>
+            <div style="font-size:20px;font-weight:900;line-height:1.24;margin-top:3px;">同一束光，不同视觉系统也可能形成不同颜色感受</div>
+          </div>
+          <div style="font-size:16px;font-weight:800;line-height:1.32;padding-left:14px;border-left:3px solid #2b2622;">人类所说的“蓝”，还包含眼睛感光细胞与大脑综合色觉的参与。</div>
+        </div>
+      </article>
+    </article>
+  </article>
+
+  <article class="fcard v" data-card data-s="3" style="height:auto;padding:12px 18px;min-width:0;border-width:3px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:22px;min-width:0;">
+      <div style="font-size:20px;font-weight:900;line-height:1.28;min-width:0;">天空颜色 = 恒星光谱 × 大气的散射与吸收 × 观察者的视觉系统</div>
+      <div style="font-size:16px;font-weight:800;line-height:1.3;max-width:380px;padding-left:17px;border-left:3px solid #2b2622;">火星天空为何与地球不同？系外行星的天空颜色，又能透露哪些大气信息？</div>
+    </div>
+  </article>
+</div></div></section>
+        </div>
+      </div>
+      <div class="scrim" id="scrim"></div>
+      <div class="drawer" id="drawer">
+        <div class="dhead">课程目录</div>
+        <div class="dlist" id="dlist"></div>
+      </div>
+    </div>
+    <div class="tools">
+      <div class="tbtn" id="tToc" title="目录">
+        <svg viewBox="0 0 24 24" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
+      <div class="tbtn" id="tFull" title="全屏">
+        <svg viewBox="0 0 24 24" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h5M4 15v5h5M20 15v5h5"/></svg></div>
+    </div>
+  </div>
+  <div class="subbar">
+    <div class="dots" id="dots"></div>
+    <div class="bar">
+      <button class="btn" id="prev">上一页</button>
+      <button class="btn main" id="next">下一页</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const PAGES = [{"t": "蓝天不是一块蓝色背景", "s": 2}, {"t": "看似白色的阳光其实包含许多颜色", "s": 3}, {"t": "阳光会被空气分子向各个方向散射", "s": 4}, {"t": "短波长的蓝光比长波长的红光更容易被散射", "s": 6}, {"t": "天空没有变成紫色，是光谱与人眼共同作用的结果", "s": 5}, {"t": "天空的蓝色会随方向、天气和空气状况改变", "s": 4}, {"t": "晚霞偏红与蓝天来自同一套散射规律", "s": 5}, {"t": "蓝天不是海洋倒映上去的颜色", "s": 3}, {"t": "白云与黑色太空反衬出蓝天机制", "s": 6}, {"t": "天空颜色还能透露大气中发生了什么", "s": 4}, {"t": "不同世界的天空可能拥有完全不同的颜色", "s": 3}];
+const N=PAGES.length;
+const secs=[...document.querySelectorAll(".page")];
+const rail=document.getElementById("rail"),dots=document.getElementById("dots");
+const dlist=document.getElementById("dlist"),topPg=document.getElementById("topPg");
+const btnPrev=document.getElementById("prev"),btnNext=document.getElementById("next");
+let pi=0,si=1;
+secs.forEach((_,i)=>{
+  const ri=document.createElement("i");ri.onclick=()=>goPage(i);rail.appendChild(ri);
+  const d=document.createElement("div");d.className="ditem";
+  d.innerHTML="<b>"+String(i+1).padStart(2,"0")+"</b>"+PAGES[i].t;
+  d.onclick=()=>{goPage(i);closeDrawer();};dlist.appendChild(d);
+});
+function buildDots(){
+  const s=PAGES[pi].s;
+  dots.innerHTML="";
+  for(let k=1;k<=s;k++){const el=document.createElement("s");
+    if(k<=si)el.className="on";el.onclick=()=>{si=k;applyStep(true);};dots.appendChild(el);}
+}
+function playIn(el,idx){
+  // 只加 .show，display 由 CSS 的 :not(.show) 机制自动恢复为元素原始类型，不写内联 display
+  el.classList.add("show");
+  if(el._an)el._an.cancel();
+  el._an=el.animate(
+    [{opacity:0,transform:"translateY(16px)"},{opacity:1,transform:"translateY(0)"}],
+    {duration:520,easing:"cubic-bezier(.22,.7,.3,1)",delay:idx*90,fill:"both"});
+}
+function applyStep(instant){
+  const sec=secs[pi],incoming=[];
+  sec.querySelectorAll("[data-s]").forEach(el=>{
+    const on=(+el.dataset.s)<=si,has=el.classList.contains("show");
+    if(instant){
+      // 即时模式：取消残留动画，仅切换 .show；display 由 CSS 恢复，不写内联 display
+      if(el._an){el._an.cancel();el._an=null;}
+      el.classList.toggle("show",on);
+    }else if(on&&!has){incoming.push(el);}
+    else if(!on&&has){
+      if(el._an){el._an.cancel();el._an=null;}
+      el.classList.remove("show");}
+  });
+  incoming.forEach((el,idx)=>playIn(el,idx));
+  buildDots();updateNav();
+}
+function updateNav(){
+  const p=PAGES[pi];
+  btnPrev.disabled=(pi===0&&si===1);
+  btnNext.textContent=(pi===N-1&&si===p.s)?"完成":"下一页";
+  topPg.textContent=(pi+1)+" / "+N;
+  [...rail.children].forEach((el,i)=>el.classList.toggle("on",i===pi));
+  [...dlist.children].forEach((el,i)=>el.classList.toggle("on",i===pi));
+}
+function goPage(i){
+  if(i<0||i>=N)return;
+  pi=i;si=1;
+  secs.forEach((p,k)=>p.classList.toggle("active",k===i));
+  applyStep(true);
+}
+function next(){
+  const p=PAGES[pi];
+  if(si<p.s){si++;applyStep(false);return;}
+  if(pi<N-1){goPage(pi+1);return;}
+}
+function prev(){
+  if(si>1){si--;applyStep(false);return;}
+  if(pi>0){pi--;si=PAGES[pi].s;
+    secs.forEach((p,k)=>p.classList.toggle("active",k===pi));applyStep(true);}
+}
+btnNext.onclick=next;btnPrev.onclick=prev;
+document.addEventListener("keydown",e=>{
+  if(e.key==="ArrowRight")next();if(e.key==="ArrowLeft")prev();});
+const drawer=document.getElementById("drawer"),scrim=document.getElementById("scrim");
+function openDrawer(){drawer.classList.add("open");scrim.classList.add("on");}
+function closeDrawer(){drawer.classList.remove("open");scrim.classList.remove("on");}
+document.getElementById("tToc").onclick=openDrawer;scrim.onclick=closeDrawer;
+document.getElementById("tFull").onclick=()=>{
+  if(!document.fullscreenElement){document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();}
+  else{document.exitFullscreen&&document.exitFullscreen();}};
+/* ===== 固定画布等比缩放：把 1280×720 设计画布 contain 居中到实际舞台 ===== */
+const stageEl=document.querySelector(".stage"),sheets=[...document.querySelectorAll(".sheet")];
+const DW=1280,DH=720;
+function fitCanvas(){
+  const r=stageEl.getBoundingClientRect();
+  if(r.width<=r.height){sheets.forEach(sh=>{sh.style.transform="none";});return;} // 竖屏走 CSS 流式
+  const s=Math.min(r.width/DW,r.height/DH);
+  const x=(r.width-DW*s)/2,y=(r.height-DH*s)/2;
+  sheets.forEach(sh=>{sh.style.transform="translate("+x+"px,"+y+"px) scale("+s+")";});
+}
+if(window.ResizeObserver){new ResizeObserver(fitCanvas).observe(stageEl);}
+window.addEventListener("orientationchange",fitCanvas);
+fitCanvas();
+goPage(0);
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "active_provider": "deepseek",
+  "ui_providers": [
+    "deepseek"
+  ],
+  "providers": {
+    "deepseek": {
+      "label": "DeepSeek",
+      "api_key": "",
+      "base_url": "https://api.deepseek.com",
+      "model": "deepseek-flash"
+    },
+    "reachllm": {
+      "label": "ReachLLM",
+      "api_key": "",
+      "base_url": "https://llm-api.reachany.cn/v1",
+      "model": "gpt-5.6-sol"
+    }
+  },
+  "_说明": "复制为 config.json 后填入真实 api_key；config.json 已在 .gitignore 中，不会被提交。"
+}

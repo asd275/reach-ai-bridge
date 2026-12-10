@@ -1,0 +1,12 @@
+{
+  "api_key": "",
+  "resource_id": "seed-tts-2.0",
+  "speaker": "zh_female_yingyujiaoxue_uranus_bigtts",
+  "format": "mp3",
+  "sample_rate": 24000,
+  "speech_rate": 0,
+  "loudness_rate": 0,
+  "emotion": null,
+  "emotion_scale": 4,
+  "_说明": "复制为 tts_config.json 后填入火山 TTS api_key；tts_config.json 已在 .gitignore 中。"
+}

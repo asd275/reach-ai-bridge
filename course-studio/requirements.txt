@@ -1,0 +1,17 @@
+# 服务端与生成链的核心依赖（实测版本，见 docs/DEPLOY.md）
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.34
+pydantic==2.14.4
+
+# 文档提取（拼贴链：PDF 文本）
+pypdf==7.2.0
+
+# 腾讯云 COS 上传（正式档音频托管，可选）
+cos-python-sdk-v5==1.9.46
+
+# 浏览器质量门
+playwright==1.65.2
+
+# 通用
+requests==2.34.2

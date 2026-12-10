@@ -1,0 +1,8 @@
+{
+  "secret_id": "",
+  "secret_key": "",
+  "region": "ap-beijing",
+  "bucket": "awe-1339311273",
+  "appid": "1339311273",
+  "_说明": "复制为 cos_config.json 后填入腾讯云 COS 凭证；cos_config.json 已在 .gitignore 中。"
+}

@@ -1,0 +1,1767 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%239B7EDE'/%3E%3Ccircle cx='16' cy='13' r='6' fill='%23f0dcc4'/%3E%3Cpath d='M9 13a7 0 0 1 14 0 q0 8-7 8 t-7-8z' fill='%23e8e4de' stroke='%232b2622' stroke-width='1.5'/%3E%3C/svg%3E">
+<title>唯心主义和唯物主义 · V2 自由画布课件</title>
+<style>
+:root{
+  --paper:#F3EFE7; --card:#FFFDF7; --ink:#2b2622;
+  --green:#7CB342; --orange:#F4A259; --blue:#7FC8E8; --red:#E8604C;
+  --violet:#9B7EDE; --yellow:#F6D860; --brown:#A9744F; --steel:#5b6470;
+  --line:3px solid var(--ink);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:"Comic Sans MS","华文琥珀","STHupo","幼圆","YouYuan","Microsoft YaHei",sans-serif;
+  background:var(--paper);color:var(--ink);
+  background-image:radial-gradient(#d9cfbc 1.6px,transparent 1.6px);
+  background-size:22px 22px;
+  display:flex;align-items:center;justify-content:center;padding:14px;
+}
+
+/* ===== 统一播放器外壳（与标准版一致，引擎固定） ===== */
+.player{position:relative;display:flex;flex-direction:column;gap:10px;
+  width:min(97vw,1480px);height:min(94vh,920px)}
+.stagewrap{flex:1;min-height:0;display:flex;gap:10px;position:relative}
+.rail{display:flex;flex-direction:column;justify-content:center;gap:7px;padding:0 2px}
+.rail i{display:block;width:9px;height:24px;border-radius:5px;background:#E2E0F2;
+  cursor:pointer;transition:background .25s,height .25}
+.rail i.on{background:var(--violet);height:34px}
+.rail i:hover{background:var(--violet);opacity:.7}
+.stage{position:relative;flex:1;min-width:0;background:var(--paper);border-radius:18px;
+  box-shadow:0 10px 30px rgba(30,34,52,.12);overflow:hidden;border:1px solid #e7e1d6;
+  container-type:size}
+.tools{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px}
+.tbtn{width:42px;height:42px;border-radius:11px;background:#fff;border:1px solid #E7E8EC;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  box-shadow:0 4px 12px rgba(30,34,52,.08);transition:all .2}
+.tbtn:hover{background:#FAFAFF;border-color:#D6D3F0;transform:translateY(-1px)}
+.tbtn svg{width:19px;height:19px;stroke:#4A4D57;stroke-width:1.9;fill:none}
+
+.drawer{position:absolute;top:0;right:0;bottom:0;width:min(340px,46%);background:#fff;z-index:20;
+  box-shadow:-16px 0 40px rgba(24,28,42,.14);transform:translateX(100%);
+  transition:transform .36s cubic-bezier(.22,.7,.3,1);display:flex;flex-direction:column}
+.drawer.open{transform:none}
+.dhead{padding:18px 22px 13px;border-bottom:1px solid #F0F0EE;font-size:13px;
+  color:#8a8a8a;letter-spacing:.14em;font-weight:bold}
+.dlist{overflow:auto;padding:8px;flex:1}
+.ditem{display:flex;gap:12px;align-items:center;padding:12px 22px;cursor:pointer;
+  font-size:1.7cqh;color:#3A3D46;line-height:1.4;transition:background .2}
+.ditem:hover{background:#f6f4fe}
+.ditem.on{background:#efe9fc;color:var(--violet);font-weight:bold}
+.ditem b{color:#a8a6a0;font-weight:bold;flex:none;width:22px}
+.scrim{position:absolute;inset:0;background:rgba(24,28,42,.2);opacity:0;pointer-events:none;
+  transition:opacity .3;z-index:19}
+.scrim.on{opacity:1;pointer-events:auto}
+
+.subbar{display:flex;align-items:center;gap:12px;flex:0 0 auto}
+.dots{display:flex;gap:7px;align-items:center}
+.dots s{width:9px;height:9px;border-radius:50%;background:#d8d4cc;transition:all .25s;cursor:pointer}
+.dots s.on{background:var(--violet);transform:scale(1.4)}
+.bar{display:flex;align-items:center;gap:9px;margin-left:auto}
+.btn{font-family:inherit;border:1px solid #E4E5EA;background:#fff;border-radius:10px;
+  padding:9px 18px;font-size:14px;color:#3A3D46;cursor:pointer;transition:all .18}
+.btn:hover{background:#FAFAFE;border-color:#CFCBE8}
+.btn.main{background:var(--violet);border-color:var(--violet);color:#fff;font-weight:bold}
+.btn[disabled]{opacity:.36;cursor:not-allowed}
+
+/* ===== 舞台：顶部标题条 + 自由画布 ===== */
+.sheet{position:absolute;inset:0;padding:2.8cqh 2.4cqw;display:flex;flex-direction:column;overflow:hidden}
+.topbar2{display:flex;align-items:center;gap:1.4cqw;flex:0 0 auto;
+  background:var(--violet);border:var(--line);border-radius:2.2cqh;
+  box-shadow:5px 5px 0 var(--ink);padding:1.3cqh 1.6cqw;margin-bottom:2cqh}
+.topbar2 .mico{width:4.4cqh;height:4.4cqh;flex:0 0 auto;background:#fff;border:var(--line);
+  border-radius:1.3cqh;display:flex;align-items:center;justify-content:center;
+  color:var(--violet);font-weight:bold;font-size:2.7cqh}
+.topbar2 .tt{flex:1;min-width:0;color:#fff;font-weight:bold;font-size:2.5cqh;letter-spacing:.04em}
+.topbar2 .pg{flex:0 0 auto;background:var(--ink);color:#fff;border-radius:1.2cqh;
+  padding:1cqh 1.4cqw;font-size:2cqh;font-variant-numeric:tabular-nums}
+.pcontent{flex:1;min-height:0;position:relative}
+
+.page{display:none;position:absolute;inset:0}
+.page.active{display:block}
+
+/* ===== 自由画布：模型自由布局，不强制左右两栏 ===== */
+.freecanvas{position:absolute;inset:0;display:flex;flex-direction:column;gap:1.4cqh;min-height:0}
+/* 灵活工具类（模型可自由选用，也可用内联 style 自由发挥） */
+.fwrap{display:flex;gap:1.2cqh;flex:1;min-height:0}
+.fcol{display:flex;flex-direction:column;gap:1.1cqh;flex:1;min-width:0;min-height:0}
+.fcard{background:var(--card);border:var(--line);border-radius:1.8cqh;
+  box-shadow:5px 5px 0 var(--ink);padding:1.6cqh 1.5cqw;min-width:0}
+.fcard.g{background:#eaf6dd}.fcard.b{background:#e2f1f8}.fcard.o{background:#ffe2c4}
+.fcard.v{background:#efe9fc}.fcard.y{background:#fff1b8}
+.ftag{display:inline-flex;align-items:center;background:#fff;border:var(--line);
+  border-radius:999px;padding:.6cqh 1.2cqw;font-weight:bold;box-shadow:3px 3px 0 var(--ink)}
+.fcenter{display:flex;align-items:center;justify-content:center}
+.fgrow{flex:1;min-height:0}
+.fkicker{color:var(--violet);font-weight:bold;border-bottom:3px dotted var(--violet);
+  padding-bottom:.5cqh;align-self:flex-start}
+.ftitle{font-size:3.2cqh;line-height:1.18;font-weight:bold}
+.ftitle em{font-style:normal;color:var(--red);background:linear-gradient(transparent 62%,#ffe08a 62%)}
+.ftext{font-size:1.85cqh;line-height:1.55;color:#4a433b}
+.fscene{width:100%;height:100%;display:block}
+
+/* 分步揭示：引擎统一处理 data-s */
+[data-s]{display:none;opacity:0}
+[data-s].show{opacity:1}
+
+@media (max-aspect-ratio:1/1){
+  body{padding:0}
+  .player{width:100vw;height:100vh;gap:0}
+  .rail,.tools{display:none}
+  .stage{border-radius:0;border:none}
+  .sheet{padding:16px;overflow-y:auto;display:block}
+  .topbar2{margin-bottom:14px}
+  .pcontent{position:static}
+  .page{position:static;display:none}
+  .page.active{display:block}
+  .freecanvas{position:static;gap:14px;height:auto}
+  .fwrap{flex-direction:column}
+  .subbar{padding:10px 12px;gap:8}
+  .bar .btn{flex:1;padding:10px 8px}
+  [data-s]{display:block;opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+<div class="player">
+  <div class="stagewrap">
+    <div class="rail" id="rail"></div>
+    <div class="stage">
+      <div class="sheet">
+        <div class="topbar2">
+          <div class="mico">唯</div>
+          <div class="tt">唯心主义和唯物主义</div>
+          <div class="pg" id="topPg">1 / 1</div>
+        </div>
+        <div class="pcontent">
+<section class="page active"><div class="freecanvas"><div style="height:100%;box-sizing:border-box;padding:24px 30px;display:grid;grid-template-rows:auto minmax(0,1fr);gap:16px;background:#FFFDF7;overflow:hidden;">
+  <header data-s="1" style="display:grid;grid-template-columns:minmax(0,1fr) 220px;align-items:center;gap:20px;">
+    <div>
+      <div class="fkicker">THE BASIC QUESTION · 哲学基础</div>
+      <div class="ftitle" style="margin-top:5px;">哲学基本问题，有<em>两个方面</em></div>
+      <div class="ftext" style="margin-top:6px;">先分清“本原问题”与“可知性问题”，再判断哲学立场。</div>
+    </div>
+    <div style="height:82px;display:flex;align-items:center;justify-content:flex-end;">
+      <svg viewBox="0 0 220 90" style="width:210px;height:82px;" aria-label="物质与意识关系示意图">
+        <path d="M52 45 C75 13 145 13 168 45" fill="none" stroke="#9B7EDE" stroke-width="4" stroke-linecap="round" stroke-dasharray="8 7"></path>
+        <path d="M168 45 C145 77 75 77 52 45" fill="none" stroke="#7FC8E8" stroke-width="4" stroke-linecap="round" stroke-dasharray="8 7"></path>
+        <circle cx="48" cy="45" r="26" fill="#7CB342" stroke="#2b2622" stroke-width="3"></circle>
+        <circle cx="172" cy="45" r="26" fill="#9B7EDE" stroke="#2b2622" stroke-width="3"></circle>
+        <circle cx="41" cy="41" r="2.5" fill="#2b2622"></circle>
+        <circle cx="55" cy="41" r="2.5" fill="#2b2622"></circle>
+        <path d="M40 50 Q48 56 56 50" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"></path>
+        <circle cx="165" cy="41" r="2.5" fill="#2b2622"></circle>
+        <circle cx="179" cy="41" r="2.5" fill="#2b2622"></circle>
+        <path d="M164 50 Q172 56 180 50" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"></path>
+        <rect x="83" y="31" width="54" height="28" rx="14" fill="#F6D860" stroke="#2b2622" stroke-width="3"></rect>
+        <path d="M97 45 H123" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"></path>
+        <path d="M117 39 L124 45 L117 51" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path>
+      </svg>
+    </div>
+  </header>
+
+  <div style="min-height:0;display:grid;grid-template-columns:1.08fr 0.92fr;grid-template-rows:minmax(0,1.08fr) minmax(0,0.82fr);gap:14px;">
+    <article data-s="1" class="fcard v" style="min-width:0;min-height:0;padding:18px 20px;box-sizing:border-box;border:3px solid #2b2622;box-shadow:6px 6px 0 #9B7EDE;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;">
+      <div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div class="fkicker">第一方面 · 本原问题</div>
+          <span class="ftag" style="background:#F6D860;border:2px solid #2b2622;font-weight:800;white-space:nowrap;">根本分界</span>
+        </div>
+        <div style="font-size:27px;font-weight:900;line-height:1.2;margin-top:9px;">物质和意识，<br>何者为第一性？</div>
+        <div class="ftext" style="margin-top:8px;">这是划分唯物主义与唯心主义的主要标准。</div>
+      </div>
+      <div style="margin-top:12px;padding:10px 13px;background:#FFFDF7;border:2px solid #2b2622;border-radius:14px;line-height:1.35;">
+        <span style="font-weight:900;color:#E8604C;">情境追问：</span>
+        <span>世界先于人的意识而存在，还是依赖意识才存在？</span>
+      </div>
+    </article>
+
+    <article data-s="1" class="fcard b" style="min-width:0;min-height:0;padding:18px 20px;box-sizing:border-box;border:3px solid #2b2622;display:flex;flex-direction:column;justify-content:center;overflow:hidden;">
+      <div class="fkicker">第二方面 · 可知性问题</div>
+      <div style="font-size:25px;font-weight:900;line-height:1.22;margin-top:9px;">意识能否正确认识<br>客观世界？</div>
+      <div class="ftext" style="margin-top:10px;">由此涉及可知论与不可知论。</div>
+      <div style="margin-top:14px;display:flex;align-items:center;gap:9px;">
+        <span class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;font-weight:800;">认识问题</span>
+        <span style="font-weight:900;font-size:20px;">≠</span>
+        <span class="ftag" style="background:#F6D860;border:2px solid #2b2622;font-weight:800;">本原问题</span>
+      </div>
+    </article>
+
+    <article data-s="2" class="fcard g" style="min-width:0;min-height:0;padding:15px 18px;box-sizing:border-box;border:3px solid #2b2622;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px;overflow:hidden;">
+      <div style="text-align:center;">
+        <div class="fkicker">回答 A</div>
+        <div style="font-size:24px;font-weight:900;line-height:1.2;margin-top:4px;">物质第一性</div>
+        <div class="ftext" style="margin-top:5px;">唯物主义的基本立场</div>
+      </div>
+      <div style="width:48px;height:48px;border-radius:50%;background:#F4A259;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:25px;font-weight:900;">≠</div>
+      <div style="text-align:center;">
+        <div class="fkicker">回答 B</div>
+        <div style="font-size:24px;font-weight:900;line-height:1.2;margin-top:4px;">意识第一性</div>
+        <div class="ftext" style="margin-top:5px;">唯心主义的基本立场</div>
+      </div>
+    </article>
+
+    <article data-s="2" class="fcard o" style="min-width:0;min-height:0;padding:15px 18px;box-sizing:border-box;border:3px solid #2b2622;display:flex;align-items:center;gap:14px;overflow:hidden;">
+      <div style="flex:0 0 48px;width:48px;height:48px;border-radius:50%;background:#E8604C;color:#FFFDF7;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;">!</div>
+      <div style="min-width:0;">
+        <div class="fkicker">易混提醒</div>
+        <div class="ftext" style="margin-top:5px;line-height:1.42;">可知论 / 不可知论回答的是第二方面，不能与唯物主义 / 唯心主义直接画等号。</div>
+      </div>
+    </article>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;display:grid;grid-template-columns:34% 66%;gap:18px;padding:26px 30px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;">
+  <div style="display:flex;flex-direction:column;justify-content:space-between;gap:16px;min-width:0;">
+    <header data-s="1" style="padding:8px 8px 0 4px;">
+      <div class="fkicker">CORE CONCEPTS · 概念校准</div>
+      <div class="ftitle" style="margin-top:12px;line-height:1.12;">“物质”与“意识”<br><em>不能按日常含义</em>理解</div>
+      <div class="ftext" style="margin-top:14px;max-width:92%;line-height:1.6;">哲学概念具有高度概括性。先校准词义，才能正确判断两者关系。</div>
+    </header>
+
+    <article data-s="1" class="fcard g" style="padding:18px;border:3px solid #2b2622;box-shadow:7px 7px 0 #7CB342;">
+      <div class="fkicker">物质 · 哲学含义</div>
+      <div style="font-size:25px;font-weight:900;line-height:1.3;margin-top:7px;">不依赖人的意识而存在的<br><span style="color:#7CB342;">客观实在</span></div>
+      <div class="ftext" style="margin-top:9px;">这里的“物质”，不是专指某一种物品，也不是财富多少。</div>
+      <div data-s="3" class="ftag" style="display:inline-block;margin-top:12px;background:#F6D860;border:2px solid #2b2622;font-weight:800;">物质第一性 ≠ 金钱最重要</div>
+    </article>
+
+    <div data-s="3" style="padding:13px 15px;border:2px dashed #E8604C;border-radius:16px;background:#FFFDF7;">
+      <div style="font-size:15px;font-weight:900;color:#E8604C;">判断提醒</div>
+      <div class="ftext" style="margin-top:4px;">不要把哲学术语直接替换成日常评价。要看命题讨论的是客观存在，还是人的精神活动。</div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-rows:minmax(0,1.45fr) auto auto;gap:13px;min-width:0;min-height:0;">
+    <article data-s="1" style="position:relative;min-height:0;overflow:hidden;border:3px solid #2b2622;border-radius:24px;background:#7FC8E8;">
+      <svg viewBox="0 0 700 390" style="width:100%;height:100%;display:block;" aria-label="无人看见的山与人对山的认识">
+        <circle cx="590" cy="70" r="38" fill="#F6D860" stroke="#2b2622" stroke-width="3"></circle>
+        <path d="M0 310 L150 168 L248 274 L370 102 L548 310 Z" fill="#7CB342" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+        <path d="M314 168 L370 102 L431 171 L397 156 L370 180 L345 151 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="3" stroke-linejoin="round"></path>
+        <path d="M0 310 Q170 286 330 319 T700 306 L700 390 L0 390 Z" fill="#A9744F" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M75 318 Q75 255 92 218 Q110 254 110 318" fill="#7CB342" stroke="#2b2622" stroke-width="3"></path>
+        <path d="M610 320 Q610 258 629 215 Q648 258 648 320" fill="#7CB342" stroke="#2b2622" stroke-width="3"></path>
+        <g>
+          <rect x="22" y="22" width="250" height="62" rx="18" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"></rect>
+          <text x="147" y="49" text-anchor="middle" font-size="16" font-weight="800" fill="#2b2622">即使此刻无人看见</text>
+          <text x="147" y="70" text-anchor="middle" font-size="19" font-weight="900" fill="#7CB342">山仍然客观存在</text>
+        </g>
+        <g data-s="2">
+          <circle cx="536" cy="256" r="29" fill="#F4A259" stroke="#2b2622" stroke-width="3"></circle>
+          <circle cx="526" cy="251" r="3" fill="#2b2622"></circle>
+          <circle cx="546" cy="251" r="3" fill="#2b2622"></circle>
+          <path d="M526 264 Q536 272 546 264" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"></path>
+          <path d="M503 328 Q506 284 536 282 Q566 284 569 328" fill="#9B7EDE" stroke="#2b2622" stroke-width="3"></path>
+          <path d="M516 326 L510 370 M556 326 L563 370" fill="none" stroke="#2b2622" stroke-width="5" stroke-linecap="round"></path>
+          <circle cx="585" cy="205" r="8" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"></circle>
+          <circle cx="608" cy="180" r="12" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"></circle>
+          <path d="M536 112 Q536 76 579 76 L654 76 Q684 76 684 106 L684 150 Q684 176 654 176 L581 176 Q544 176 544 145 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"></path>
+          <path d="M570 136 L600 108 L622 132 L642 101 L670 136 Z" fill="#7CB342" stroke="#2b2622" stroke-width="3" stroke-linejoin="round"></path>
+          <text x="610" y="159" text-anchor="middle" font-size="14" font-weight="800" fill="#2b2622">我对山的认识</text>
+        </g>
+      </svg>
+    </article>
+
+    <article data-s="2" class="fcard v" style="display:grid;grid-template-columns:auto 1fr;align-items:center;gap:15px;padding:14px 18px;border:3px solid #2b2622;box-shadow:6px 6px 0 #9B7EDE;">
+      <div style="width:76px;height:76px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#9B7EDE;border:3px solid #2b2622;font-size:22px;font-weight:900;">意识</div>
+      <div>
+        <div style="font-size:21px;font-weight:900;line-height:1.25;">感觉、观念、思维、情感、意志等精神现象</div>
+        <div class="ftext" style="margin-top:5px;">人对山的感知与理解属于意识活动；承认意识存在，不等于认为意识决定一切。</div>
+      </div>
+    </article>
+
+    <div data-s="3" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+      <div class="fcard g" style="padding:11px 12px;border:2px solid #2b2622;">
+        <div class="fkicker">客观存在</div>
+        <div style="font-weight:900;margin-top:3px;">山本身</div>
+        <div class="ftext">不因是否被看见而消失</div>
+      </div>
+      <div class="fcard o" style="padding:11px 12px;border:2px solid #2b2622;">
+        <div class="fkicker">主观体验</div>
+        <div style="font-weight:900;margin-top:3px;">“我觉得山壮丽”</div>
+        <div class="ftext">主体的感受与评价</div>
+      </div>
+      <div class="fcard b" style="padding:11px 12px;border:2px solid #2b2622;">
+        <div class="fkicker">语言表达</div>
+        <div style="font-weight:900;margin-top:3px;">“这是一座山”</div>
+        <div class="ftext">用语言表达认识内容</div>
+      </div>
+    </div>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;display:flex;flex-direction:column;gap:15px;padding:24px 30px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;position:relative;">
+  <header data-s="1" style="display:flex;align-items:flex-end;justify-content:space-between;gap:28px;">
+    <div style="max-width:72%;">
+      <div class="fkicker">MATERIALISM · 唯物主义</div>
+      <div class="ftitle" style="margin-top:6px;">物质<em>先于并决定</em>意识</div>
+    </div>
+    <div class="ftext" style="max-width:28%;padding-bottom:4px;text-align:right;">世界具有客观实在性，意识则有其物质基础。</div>
+  </header>
+
+  <div style="flex:1;min-height:0;position:relative;border:3px solid #2b2622;border-radius:26px;background:#F6D860;overflow:hidden;">
+    <svg data-s="1" viewBox="0 0 1100 460" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;" aria-label="物质、意识与实践的关系路径">
+      <path d="M70 352 C230 352 245 112 410 112 S610 352 770 352 S890 112 1030 112" fill="none" stroke="#2b2622" stroke-width="5" stroke-linecap="round" stroke-dasharray="11 12" opacity="0.35"></path>
+      <path d="M39 391 L103 391" fill="none" stroke="#A9744F" stroke-width="4" stroke-linecap="round"></path>
+      <path d="M997 70 L1061 70" fill="none" stroke="#A9744F" stroke-width="4" stroke-linecap="round"></path>
+    </svg>
+
+    <article data-s="1" class="fcard g" style="position:absolute;left:4%;bottom:12%;width:24%;padding:17px 19px;box-sizing:border-box;border:3px solid #2b2622;box-shadow:7px 7px 0 #7CB342;transform:rotate(-1deg);">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div style="width:56px;height:56px;flex:none;border-radius:50%;background:#7CB342;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:28px;">●</div>
+        <div>
+          <div class="fkicker">01 · 世界本原</div>
+          <div style="font-size:24px;font-weight:900;line-height:1.2;">物质世界</div>
+        </div>
+      </div>
+      <div class="ftext" style="margin-top:10px;">世界在本原上是物质的；物质不依赖人的意识而存在。</div>
+    </article>
+
+    <div data-s="2" style="position:absolute;left:28%;top:9%;width:31%;display:flex;align-items:center;gap:9px;">
+      <span class="ftag" style="background:#FFFDF7;border:2px solid #2b2622;font-weight:900;">发展到一定阶段</span>
+      <span style="font-size:28px;font-weight:900;">→</span>
+    </div>
+
+    <article data-s="2" class="fcard o" style="position:absolute;left:34%;top:18%;width:28%;padding:14px 17px;box-sizing:border-box;border:3px solid #2b2622;box-shadow:7px 7px 0 #F4A259;">
+      <div style="display:flex;align-items:center;gap:13px;">
+        <svg viewBox="0 0 130 110" style="width:105px;height:88px;flex:none;" aria-label="大脑示意图">
+          <path d="M42 84 C20 82 17 59 29 49 C20 30 40 16 55 24 C66 8 91 16 93 31 C112 31 119 52 108 64 C116 80 99 94 84 88 C72 102 50 96 42 84 Z" fill="#F4A259" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+          <path d="M57 25 Q47 38 58 49 Q42 56 50 72 M80 22 Q91 36 80 47 Q98 55 87 72 M67 38 L67 84" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"></path>
+        </svg>
+        <div>
+          <div class="fkicker">02 · 物质条件</div>
+          <div style="font-size:22px;font-weight:900;">人脑与社会实践</div>
+        </div>
+      </div>
+      <div class="ftext" style="margin-top:6px;">意识的产生和活动依赖一定的物质条件。</div>
+    </article>
+
+    <div data-s="3" style="position:absolute;left:57%;bottom:20%;width:16%;text-align:center;transform:rotate(5deg);">
+      <div style="font-size:30px;font-weight:900;">↘</div>
+      <div class="ftag" style="background:#FFFDF7;border:2px solid #2b2622;font-weight:900;">产生 · 反映</div>
+    </div>
+
+    <article data-s="3" class="fcard v" style="position:absolute;left:66%;bottom:9%;width:27%;padding:16px 18px;box-sizing:border-box;border:3px solid #2b2622;box-shadow:7px 7px 0 #9B7EDE;transform:rotate(1deg);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <div>
+          <div class="fkicker">03 · 意识活动</div>
+          <div style="font-size:24px;font-weight:900;">认识与精神力量</div>
+        </div>
+        <div style="width:58px;height:58px;border-radius:50%;background:#9B7EDE;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:30px;">✦</div>
+      </div>
+      <div class="ftext" style="margin-top:8px;">意识能够反映客观世界，也包括理想、道德、情感与意志。</div>
+    </article>
+
+    <article data-s="4" class="fcard b" style="position:absolute;right:3%;top:7%;width:27%;padding:14px 17px;box-sizing:border-box;border:3px solid #2b2622;box-shadow:7px 7px 0 #7FC8E8;">
+      <div class="fkicker">04 · 能动反作用</div>
+      <div style="font-size:21px;font-weight:900;margin-top:4px;">意识通过实践影响现实</div>
+      <div class="ftext" style="margin-top:6px;">意识不能脱离物质条件直接改变世界，但能指导人的行动。</div>
+    </article>
+
+    <div data-s="4" style="position:absolute;right:24%;top:32%;width:13%;text-align:center;transform:rotate(-8deg);">
+      <div class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;font-weight:900;">通过实践</div>
+      <div style="font-size:31px;font-weight:900;line-height:1;">↙</div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:14px;">
+    <article data-s="3" class="fcard o" style="padding:13px 17px;border:3px solid #2b2622;display:flex;align-items:center;gap:14px;">
+      <span class="ftag" style="flex:none;background:#E8604C;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">例证</span>
+      <div class="ftext"><strong>大脑受损</strong>可能改变记忆、情绪和判断——这说明意识活动具有物质基础。</div>
+    </article>
+
+    <article data-s="4" style="padding:13px 17px;border:3px dashed #E8604C;border-radius:18px;background:#FFFDF7;display:flex;align-items:center;gap:12px;">
+      <div style="font-size:29px;font-weight:900;color:#E8604C;">≠</div>
+      <div>
+        <div style="font-size:17px;font-weight:900;">唯物主义不是“只重物质利益”</div>
+        <div class="ftext">它不轻视精神，只是不把精神视为世界本原。</div>
+      </div>
+    </article>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:16px;padding:24px 30px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;">
+  <header data-s="1" style="display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:20px;">
+    <div class="fkicker" style="padding:8px 12px;border:2px solid #2b2622;border-radius:20px;background:#F6D860;">FORMS OF MATERIALISM</div>
+    <div style="text-align:center;">
+      <div class="ftitle">从<em>直观猜想</em>走向辩证理解</div>
+      <div class="ftext" style="margin-top:5px;">不同历史阶段，对“物质是什么、世界怎样运动”给出了不同答案。</div>
+    </div>
+    <div class="ftag" style="background:#7CB342;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">发展 ≠ 简单替换</div>
+  </header>
+
+  <div style="min-height:0;display:grid;grid-template-columns:0.9fr 1.05fr 1.35fr;gap:14px;position:relative;">
+    <div data-s="1" style="position:absolute;left:5%;right:5%;top:42px;height:8px;background:#2b2622;border-radius:8px;z-index:0;">
+      <div style="position:absolute;right:-2px;top:-8px;width:0;height:0;border-top:12px solid transparent;border-bottom:12px solid transparent;border-left:20px solid #2b2622;"></div>
+      <span style="position:absolute;left:3%;top:-34px;font-size:13px;font-weight:900;">具体形态</span>
+      <span style="position:absolute;left:43%;top:-34px;font-size:13px;font-weight:900;">机械因果</span>
+      <span style="position:absolute;right:3%;top:-34px;font-size:13px;font-weight:900;">联系 · 发展 · 实践</span>
+    </div>
+
+    <article data-s="1" class="fcard b" style="margin-top:68px;min-height:0;padding:18px 17px;border:3px solid #2b2622;border-radius:28px 28px 16px 16px;box-shadow:6px 6px 0 #7FC8E8;display:flex;flex-direction:column;justify-content:space-between;position:relative;z-index:1;">
+      <div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <span class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;font-weight:900;">形态 ①</span>
+          <span style="font-size:38px;font-weight:900;color:#7FC8E8;-webkit-text-stroke:1px #2b2622;">古代</span>
+        </div>
+        <div style="font-size:24px;font-weight:900;line-height:1.2;margin-top:12px;">朴素唯物主义</div>
+        <div class="ftext" style="margin-top:9px;">用某种<strong>具体物质形态</strong>说明世界本原，具有直观性与朴素猜测色彩。</div>
+      </div>
+
+      <svg viewBox="0 0 260 145" style="width:100%;height:130px;margin-top:8px;" aria-label="水火气原子示意图">
+        <path d="M45 28 C45 28 18 65 18 87 C18 108 34 123 55 123 C76 123 92 108 92 87 C92 65 55 28 55 28 Z" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M118 119 C91 92 118 73 125 48 C143 64 145 78 143 89 C156 77 158 61 154 45 C187 77 178 119 148 126 C137 130 126 126 118 119 Z" fill="#E8604C" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+        <circle cx="219" cy="70" r="20" fill="#F6D860" stroke="#2b2622" stroke-width="4"></circle>
+        <circle cx="201" cy="105" r="11" fill="#9B7EDE" stroke="#2b2622" stroke-width="4"></circle>
+        <circle cx="237" cy="111" r="14" fill="#7CB342" stroke="#2b2622" stroke-width="4"></circle>
+        <path d="M207 86 L202 94 M225 88 L232 98" stroke="#2b2622" stroke-width="3"></path>
+      </svg>
+
+      <div data-s="2" style="display:flex;flex-wrap:wrap;gap:7px;justify-content:center;">
+        <span class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;font-weight:800;">水</span>
+        <span class="ftag" style="background:#E8604C;color:#FFFDF7;border:2px solid #2b2622;font-weight:800;">火</span>
+        <span class="ftag" style="background:#F6D860;border:2px solid #2b2622;font-weight:800;">气</span>
+        <span class="ftag" style="background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;font-weight:800;">原子</span>
+        <div class="ftext" style="width:100%;text-align:center;margin-top:3px;">例如：把“水”直接说成万物本原。</div>
+      </div>
+    </article>
+
+    <article data-s="3" class="fcard o" style="margin-top:68px;min-height:0;padding:18px 17px;border:3px solid #2b2622;border-radius:28px 28px 16px 16px;box-shadow:6px 6px 0 #F4A259;display:flex;flex-direction:column;position:relative;z-index:1;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <span class="ftag" style="background:#F4A259;border:2px solid #2b2622;font-weight:900;">形态 ②</span>
+        <span style="font-size:38px;font-weight:900;color:#F4A259;-webkit-text-stroke:1px #2b2622;">近代</span>
+      </div>
+      <div style="font-size:24px;font-weight:900;line-height:1.2;margin-top:12px;">机械唯物主义</div>
+      <div class="ftext" style="margin-top:9px;">借助近代自然科学，以机械运动和线性因果解释自然过程。</div>
+
+      <svg viewBox="0 0 300 160" style="width:100%;height:135px;margin:10px 0;" aria-label="机械齿轮示意图">
+        <g transform="translate(91 78)">
+          <circle r="48" fill="#F4A259" stroke="#2b2622" stroke-width="4"></circle>
+          <circle r="17" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"></circle>
+          <path d="M0-65V-47 M0 47V65 M-65 0H-47 M47 0H65 M-46-46L-33-33 M33 33L46 46 M46-46L33-33 M-33 33L-46 46" stroke="#2b2622" stroke-width="12" stroke-linecap="square"></path>
+        </g>
+        <g transform="translate(211 101)">
+          <circle r="35" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"></circle>
+          <circle r="12" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"></circle>
+          <path d="M0-48V-34 M0 34V48 M-48 0H-34 M34 0H48 M-34-34L-24-24 M24 24L34 34 M34-34L24-24 M-24 24L-34 34" stroke="#2b2622" stroke-width="9"></path>
+        </g>
+      </svg>
+
+      <div data-s="4" style="margin-top:auto;padding:12px 13px;border:2px dashed #E8604C;border-radius:15px;background:#FFFDF7;">
+        <div style="font-size:15px;font-weight:900;color:#E8604C;">理论局限</div>
+        <div class="ftext" style="margin-top:4px;">容易把复杂世界看成静止机器，表现出<strong>机械性、形而上学性</strong>，并在历史观上不彻底。</div>
+      </div>
+    </article>
+
+    <article data-s="5" class="fcard g" style="margin-top:68px;min-height:0;padding:18px 19px;border:3px solid #2b2622;border-radius:28px 28px 16px 16px;box-shadow:6px 6px 0 #7CB342;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;position:relative;z-index:1;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <span class="ftag" style="background:#7CB342;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">形态 ③</span>
+        <span style="font-size:38px;font-weight:900;color:#7CB342;-webkit-text-stroke:1px #2b2622;">现代</span>
+      </div>
+      <div>
+        <div style="font-size:25px;font-weight:900;line-height:1.2;margin-top:12px;">辩证唯物主义</div>
+        <div class="ftext" style="margin-top:8px;">从<strong>普遍联系、运动发展和矛盾运动</strong>理解物质世界，不把事物视为孤立、静止的零件。</div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin:10px 0;min-height:0;">
+        <div style="padding:12px 8px;text-align:center;border:2px solid #2b2622;border-radius:50%;background:#7FC8E8;font-weight:900;">联系</div>
+        <div style="font-size:27px;font-weight:900;">⇄</div>
+        <div style="padding:12px 8px;text-align:center;border:2px solid #2b2622;border-radius:50%;background:#F4A259;font-weight:900;">矛盾</div>
+        <div style="grid-column:1/4;text-align:center;font-size:27px;font-weight:900;line-height:1;">↓</div>
+        <div style="grid-column:1/4;justify-self:center;padding:10px 28px;border:2px solid #2b2622;border-radius:24px;background:#F6D860;font-weight:900;">运动与发展</div>
+      </div>
+
+      <div data-s="6" style="padding:12px 14px;border:3px solid #2b2622;border-radius:16px;background:#9B7EDE;color:#FFFDF7;">
+        <div class="fkicker" style="color:#FFFDF7;">延伸 · 历史唯物主义</div>
+        <div style="font-size:18px;font-weight:900;margin-top:4px;">把唯物主义贯彻到社会历史领域</div>
+        <div class="ftext" style="margin-top:4px;color:#FFFDF7;">从社会存在、生产活动与社会实践出发，解释社会历史的发展。</div>
+      </div>
+    </article>
+  </div>
+
+  <div data-s="6" style="display:flex;align-items:center;justify-content:center;gap:12px;padding:11px 18px;border:3px solid #2b2622;border-radius:18px;background:#FFFDF7;">
+    <span style="font-size:19px;font-weight:900;color:#7CB342;">共同点</span>
+    <span class="ftext">都坚持物质是世界本原</span>
+    <span style="font-size:22px;font-weight:900;">≠</span>
+    <span style="font-size:19px;font-weight:900;color:#E8604C;">差异</span>
+    <span class="ftext">对物质的理解、解释方法和理论水平并不相同</span>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;position:relative;padding:24px 30px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;">
+  <header data-s="1" style="position:absolute;left:30px;top:24px;right:30px;display:flex;align-items:flex-start;justify-content:space-between;gap:24px;z-index:5;">
+    <div style="max-width:68%;">
+      <div class="fkicker">IDEALISM · 世界本原之问</div>
+      <div class="ftitle" style="margin-top:6px;">唯心主义把<em>精神性因素</em>置于本原位置</div>
+    </div>
+    <div class="ftext" style="max-width:28%;padding:10px 14px;border-left:4px solid #9B7EDE;">这是一类关于世界本原的哲学主张，而不是日常性格评价。</div>
+  </header>
+
+  <div style="position:absolute;left:30px;right:30px;top:124px;bottom:26px;border:3px solid #2b2622;border-radius:30px;background:#F6D860;overflow:hidden;">
+    <svg viewBox="0 0 1100 600" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;" aria-label="以精神本原为中心的唯心主义概念图">
+      <path data-s="1" d="M550 300 C420 300 355 210 245 165" fill="none" stroke="#2b2622" stroke-width="4" stroke-linecap="round" stroke-dasharray="10 11"></path>
+      <path data-s="2" d="M550 300 C690 300 755 205 862 166" fill="none" stroke="#2b2622" stroke-width="4" stroke-linecap="round" stroke-dasharray="10 11"></path>
+      <path data-s="3" d="M550 300 C410 335 350 440 240 474" fill="none" stroke="#2b2622" stroke-width="4" stroke-linecap="round" stroke-dasharray="10 11"></path>
+      <path data-s="3" d="M550 300 C690 335 753 438 862 474" fill="none" stroke="#2b2622" stroke-width="4" stroke-linecap="round" stroke-dasharray="10 11"></path>
+      <circle cx="550" cy="300" r="138" fill="#FFFDF7" stroke="#2b2622" stroke-width="5"></circle>
+      <circle cx="550" cy="300" r="116" fill="#9B7EDE" stroke="#2b2622" stroke-width="3" stroke-dasharray="8 8"></circle>
+      <path d="M514 276 C487 254 497 219 528 221 C540 193 582 198 588 226 C620 227 629 266 606 281 C619 308 594 332 570 322 C551 346 514 332 516 305 C489 300 487 277 514 276 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+      <path d="M531 234 Q520 250 534 263 Q516 274 531 293 M557 218 L557 310 M580 235 Q594 251 580 266 Q599 279 583 298" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"></path>
+      <circle cx="530" cy="359" r="4" fill="#2b2622"></circle>
+      <circle cx="570" cy="359" r="4" fill="#2b2622"></circle>
+      <path d="M532 376 Q550 389 568 376" fill="none" stroke="#2b2622" stroke-width="4" stroke-linecap="round"></path>
+    </svg>
+
+    <div data-s="1" style="position:absolute;left:50%;top:50%;width:236px;transform:translate(-50%,-50%);text-align:center;z-index:2;">
+      <div class="fkicker" style="color:#FFFDF7;">核心命题</div>
+      <div style="font-size:29px;font-weight:900;line-height:1.12;color:#FFFDF7;margin-top:8px;">意识或精神<br>是世界本原</div>
+      <div style="margin-top:92px;font-size:14px;font-weight:800;color:#2b2622;">精神性原则处于最终解释位置</div>
+    </div>
+
+    <article data-s="1" class="fcard v" style="position:absolute;left:3.5%;top:8%;width:27%;padding:16px 18px;border:3px solid #2b2622;box-shadow:6px 6px 0 #9B7EDE;transform:rotate(-2deg);box-sizing:border-box;">
+      <div class="fkicker">本原判断</div>
+      <div style="font-size:22px;font-weight:900;line-height:1.25;margin-top:5px;">什么被视为最终根据？</div>
+      <div class="ftext" style="margin-top:7px;">唯心主义把意识、心灵、理念或某种精神原则置于根本位置。</div>
+    </article>
+
+    <article data-s="2" class="fcard b" style="position:absolute;right:3.5%;top:8%;width:27%;padding:16px 18px;border:3px solid #2b2622;box-shadow:6px 6px 0 #7FC8E8;transform:rotate(2deg);box-sizing:border-box;">
+      <div class="fkicker">对物质世界的解释</div>
+      <div style="font-size:22px;font-weight:900;line-height:1.25;margin-top:5px;">物质依存于精神</div>
+      <div class="ftext" style="margin-top:7px;">现实事物被说明为精神的<strong>产物、表现</strong>，或依赖精神而存在的对象。</div>
+    </article>
+
+    <div data-s="2" style="position:absolute;left:50%;top:14%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;z-index:3;">
+      <span class="ftag" style="background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">精神性原则</span>
+      <span style="font-size:24px;font-weight:900;">→</span>
+      <span class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;font-weight:900;">物质世界</span>
+    </div>
+
+    <article data-s="3" class="fcard o" style="position:absolute;left:3.5%;bottom:7%;width:27%;padding:15px 18px;border:3px solid #2b2622;box-shadow:6px 6px 0 #F4A259;transform:rotate(2deg);box-sizing:border-box;">
+      <div class="fkicker">理论并非单一形态</div>
+      <div style="font-size:21px;font-weight:900;margin-top:5px;">内部存在复杂分支</div>
+      <div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:9px;">
+        <span class="ftag" style="background:#F4A259;border:2px solid #2b2622;font-weight:800;">心灵</span>
+        <span class="ftag" style="background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;font-weight:800;">理念</span>
+        <span class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;font-weight:800;">绝对精神</span>
+      </div>
+      <div class="ftext" style="margin-top:8px;">不同理论对“精神本原”的含义和论证方式并不相同。</div>
+    </article>
+
+    <article data-s="3" class="fcard g" style="position:absolute;right:3.5%;bottom:7%;width:27%;padding:15px 18px;border:3px solid #2b2622;box-shadow:6px 6px 0 #7CB342;transform:rotate(-2deg);box-sizing:border-box;">
+      <div class="fkicker">典型识别</div>
+      <div style="font-size:20px;font-weight:900;line-height:1.25;margin-top:5px;">事物最终依赖什么？</div>
+      <div class="ftext" style="margin-top:7px;">若认为事物的存在最终依赖<strong>心灵、理念或绝对精神</strong>，就具有唯心主义倾向。</div>
+    </article>
+
+    <div data-s="4" style="position:absolute;left:31.5%;right:31.5%;bottom:4%;padding:11px 13px;border:3px solid #2b2622;border-radius:16px;background:#E8604C;color:#FFFDF7;text-align:center;z-index:4;">
+      <div style="font-size:17px;font-weight:900;">哲学唯心主义 ≠ 追求理想 ≠ 空想</div>
+      <div style="font-size:13px;line-height:1.35;margin-top:4px;">判断立场要依据完整理论命题，而不是凭人物性格或褒贬评价。</div>
+    </div>
+
+    <div data-s="4" style="position:absolute;left:50%;bottom:25%;transform:translateX(-50%);width:220px;text-align:center;z-index:3;">
+      <div class="ftag" style="background:#FFFDF7;border:2px solid #2b2622;font-weight:900;">本体论立场</div>
+      <div style="font-size:14px;font-weight:800;margin-top:5px;">讨论“世界根本上是什么”</div>
+    </div>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;display:grid;grid-template-rows:auto minmax(0,1fr);gap:16px;padding:24px 30px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;">
+  <header data-s="1" style="display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:18px;">
+    <div style="width:58px;height:58px;border-radius:50%;background:#9B7EDE;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;">我</div>
+    <div>
+      <div class="fkicker">SUBJECTIVE IDEALISM · 主观唯心主义</div>
+      <div class="ftitle" style="margin-top:4px;">以<em>个体意识</em>解释世界</div>
+    </div>
+    <div class="ftag" style="background:#F6D860;border:2px solid #2b2622;font-weight:900;">关键词：我的感觉 · 我的心灵</div>
+  </header>
+
+  <div style="min-height:0;display:grid;grid-template-columns:1.2fr 0.8fr;grid-template-rows:0.86fr 1.14fr;gap:14px;">
+    <article data-s="1" style="grid-row:1/3;position:relative;min-height:0;overflow:hidden;border:3px solid #2b2622;border-radius:28px;background:#7FC8E8;box-shadow:7px 7px 0 #2b2622;">
+      <div style="position:absolute;left:20px;top:18px;z-index:3;max-width:55%;">
+        <div class="fkicker">立场结构</div>
+        <div style="font-size:26px;font-weight:900;line-height:1.2;margin-top:5px;">从“我的经验”出发，<br>说明对象如何存在</div>
+      </div>
+
+      <svg viewBox="0 0 620 650" preserveAspectRatio="xMidYMid meet" style="position:absolute;inset:0;width:100%;height:100%;" aria-label="主体感知对象的示意图">
+        <path d="M0 520 Q170 478 310 523 T620 510 L620 650 L0 650 Z" fill="#A9744F" stroke="#2b2622" stroke-width="4"></path>
+        <circle cx="158" cy="330" r="66" fill="#F4A259" stroke="#2b2622" stroke-width="4"></circle>
+        <path d="M98 316 Q104 249 161 250 Q219 252 220 317 Q195 286 160 286 Q124 286 98 316 Z" fill="#9B7EDE" stroke="#2b2622" stroke-width="4"></path>
+        <circle cx="137" cy="330" r="5" fill="#2b2622"></circle>
+        <circle cx="179" cy="330" r="5" fill="#2b2622"></circle>
+        <path d="M139 354 Q158 368 177 354" fill="none" stroke="#2b2622" stroke-width="4" stroke-linecap="round"></path>
+        <path d="M93 532 Q96 405 158 405 Q220 405 224 532" fill="#9B7EDE" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M112 531 L101 620 M204 531 L216 620" fill="none" stroke="#2b2622" stroke-width="8" stroke-linecap="round"></path>
+        <path d="M219 436 Q263 416 294 377" fill="none" stroke="#2b2622" stroke-width="8" stroke-linecap="round"></path>
+        <path d="M196 318 Q259 275 330 305" fill="none" stroke="#2b2622" stroke-width="4" stroke-dasharray="9 10"></path>
+        <path d="M318 291 L339 306 L316 317" fill="#F6D860" stroke="#2b2622" stroke-width="3" stroke-linejoin="round"></path>
+        <path d="M365 214 L447 112 L544 214 Z" fill="#7CB342" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+        <path d="M417 151 L447 112 L480 153 L460 145 L446 161 L433 143 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"></path>
+        <path d="M342 214 Q454 190 567 214 L567 359 Q454 338 342 359 Z" fill="#7CB342" opacity="0.3" stroke="#2b2622" stroke-width="4"></path>
+        <circle cx="506" cy="176" r="26" fill="#F6D860" stroke="#2b2622" stroke-width="3"></circle>
+        <path d="M379 360 Q454 326 530 360" fill="none" stroke="#2b2622" stroke-width="4"></path>
+        <g data-s="2">
+          <rect x="300" y="392" width="282" height="104" rx="22" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"></rect>
+          <path d="M327 391 L294 369 L310 414 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+          <text x="441" y="429" text-anchor="middle" font-size="17" font-weight="800" fill="#5b6470">代表性命题</text>
+          <text x="441" y="468" text-anchor="middle" font-size="29" font-weight="900" fill="#9B7EDE">“存在就是被感知”</text>
+        </g>
+      </svg>
+
+      <div data-s="2" style="position:absolute;left:20px;bottom:18px;right:20px;padding:12px 15px;border:3px solid #2b2622;border-radius:17px;background:#FFFDF7;display:flex;align-items:center;gap:12px;">
+        <span class="ftag" style="flex:none;background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">核心关系</span>
+        <div class="ftext"><strong>个人感觉或心灵</strong>被置于基础位置，对象的存在被解释为依赖主体的感知。</div>
+      </div>
+    </article>
+
+    <article data-s="3" class="fcard g" style="min-height:0;padding:17px 19px;border:3px solid #2b2622;border-radius:22px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:15px;box-shadow:6px 6px 0 #7CB342;">
+      <svg viewBox="0 0 140 140" style="width:105px;height:105px;" aria-label="眼睛与知觉示意图">
+        <path d="M12 70 Q70 16 128 70 Q70 124 12 70 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"></path>
+        <circle cx="70" cy="70" r="26" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"></circle>
+        <circle cx="70" cy="70" r="9" fill="#2b2622"></circle>
+        <path d="M70 10 V26 M22 28 L34 40 M118 28 L106 40 M12 112 L31 96 M128 112 L109 96" stroke="#2b2622" stroke-width="4" stroke-linecap="round"></path>
+      </svg>
+      <div>
+        <div class="fkicker">理论贡献</div>
+        <div style="font-size:22px;font-weight:900;line-height:1.2;margin-top:4px;">凸显主体、经验与知觉问题</div>
+        <div class="ftext" style="margin-top:7px;">它提醒人们：我们接触世界，总要经过感觉、知觉和意识活动。</div>
+      </div>
+    </article>
+
+    <div style="min-height:0;display:grid;grid-template-columns:1.12fr 0.88fr;gap:14px;">
+      <article data-s="4" class="fcard o" style="min-width:0;padding:16px 17px;border:3px solid #2b2622;border-radius:22px;box-shadow:6px 6px 0 #F4A259;display:flex;flex-direction:column;justify-content:space-between;">
+        <div>
+          <div class="fkicker">理论困难</div>
+          <div style="font-size:21px;font-weight:900;margin-top:4px;">如果存在依赖“我的感知”……</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+          <div style="padding:9px 11px;border:2px solid #2b2622;border-radius:13px;background:#FFFDF7;font-weight:800;">① 如何确认他人也真实存在？</div>
+          <div style="padding:9px 11px;border:2px solid #2b2622;border-radius:13px;background:#FFFDF7;font-weight:800;">② 如何解释共同的客观世界？</div>
+          <div style="padding:9px 11px;border:2px solid #2b2622;border-radius:13px;background:#FFFDF7;font-weight:800;">③ 无人感知之物是否仍然存在？</div>
+        </div>
+      </article>
+
+      <article data-s="5" style="min-width:0;padding:16px 15px;border:3px solid #2b2622;border-radius:22px;background:#E8604C;color:#FFFDF7;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;box-shadow:6px 6px 0 #2b2622;">
+        <div style="width:52px;height:52px;border-radius:50%;background:#F6D860;color:#2b2622;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:29px;font-weight:900;">≠</div>
+        <div style="font-size:20px;font-weight:900;line-height:1.25;margin-top:10px;">重视心理感受<br>不等于主观唯心主义</div>
+        <div style="font-size:14px;line-height:1.45;margin-top:8px;">只有把个体意识规定为存在的基础或最终根据，才涉及这一哲学立场。</div>
+      </article>
+    </div>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;position:relative;padding:24px 30px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;">
+  <header data-s="1" style="height:92px;display:flex;align-items:flex-start;justify-content:space-between;gap:26px;position:relative;z-index:5;">
+    <div>
+      <div class="fkicker">OBJECTIVE IDEALISM · 客观唯心主义</div>
+      <div class="ftitle" style="margin-top:5px;">把<em>超个人精神</em>视为世界本原</div>
+    </div>
+    <div class="ftext" style="width:31%;padding:9px 13px;border:2px solid #2b2622;border-radius:15px;background:#F6D860;box-sizing:border-box;">关键不在“精神”二字，而在它是否被设定为超越个人、规定现实的最终原则。</div>
+  </header>
+
+  <div style="position:absolute;left:30px;right:30px;top:124px;bottom:24px;border:3px solid #2b2622;border-radius:28px;overflow:hidden;background:#FFFDF7;box-shadow:7px 7px 0 #2b2622;">
+    <div style="position:absolute;inset:0 0 58% 0;background:#9B7EDE;"></div>
+    <div style="position:absolute;left:0;right:0;top:42%;height:5px;background:#2b2622;"></div>
+
+    <svg viewBox="0 0 1100 620" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;" aria-label="超个人精神说明自然与历史秩序的分层示意图">
+      <path data-s="1" d="M550 152 L550 286" fill="none" stroke="#F6D860" stroke-width="16" stroke-linecap="round"></path>
+      <path data-s="1" d="M530 265 L550 294 L570 265" fill="#F6D860" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+      <circle data-s="1" cx="550" cy="126" r="76" fill="#F6D860" stroke="#2b2622" stroke-width="5"></circle>
+      <path data-s="1" d="M519 119 Q550 82 581 119 Q550 156 519 119 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"></path>
+      <circle data-s="1" cx="550" cy="119" r="12" fill="#7FC8E8" stroke="#2b2622" stroke-width="3"></circle>
+
+      <g data-s="2">
+        <path d="M474 127 C393 132 339 161 290 213" fill="none" stroke="#FFFDF7" stroke-width="4" stroke-dasharray="9 10"></path>
+        <path d="M626 127 C708 132 762 161 812 213" fill="none" stroke="#FFFDF7" stroke-width="4" stroke-dasharray="9 10"></path>
+      </g>
+
+      <g data-s="3">
+        <path d="M550 294 C445 333 350 351 248 405" fill="none" stroke="#2b2622" stroke-width="5" stroke-linecap="round"></path>
+        <path d="M550 294 C655 333 750 351 852 405" fill="none" stroke="#2b2622" stroke-width="5" stroke-linecap="round"></path>
+        <path d="M234 386 L253 407 L226 412" fill="#F4A259" stroke="#2b2622" stroke-width="3"></path>
+        <path d="M866 386 L847 407 L874 412" fill="#7FC8E8" stroke="#2b2622" stroke-width="3"></path>
+      </g>
+
+      <g data-s="3">
+        <circle cx="245" cy="483" r="34" fill="#F6D860" stroke="#2b2622" stroke-width="4"></circle>
+        <path d="M100 552 L192 443 L278 530 L352 427 L447 552 Z" fill="#7CB342" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+        <path d="M315 471 L352 427 L392 474 L370 465 L351 482 L335 462 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"></path>
+        <path d="M86 552 Q274 520 462 552" fill="none" stroke="#2b2622" stroke-width="5"></path>
+      </g>
+
+      <g data-s="3">
+        <rect x="669" y="466" width="79" height="86" rx="5" fill="#F4A259" stroke="#2b2622" stroke-width="4"></rect>
+        <rect x="759" y="430" width="102" height="122" rx="5" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"></rect>
+        <rect x="871" y="474" width="82" height="78" rx="5" fill="#F6D860" stroke="#2b2622" stroke-width="4"></rect>
+        <path d="M657 466 L708 424 L760 466 M746 430 L810 382 L874 430 M859 474 L912 435 L965 474" fill="#FFFDF7" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+        <rect x="789" y="491" width="39" height="61" fill="#9B7EDE" stroke="#2b2622" stroke-width="3"></rect>
+        <circle cx="708" cy="507" r="8" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"></circle>
+        <circle cx="912" cy="511" r="8" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"></circle>
+      </g>
+    </svg>
+
+    <div data-s="1" style="position:absolute;left:50%;top:5%;width:260px;transform:translateX(-50%);text-align:center;z-index:2;">
+      <div class="fkicker">最终解释根据</div>
+      <div style="font-size:27px;font-weight:900;line-height:1.1;margin-top:74px;">超个人精神</div>
+      <div style="font-size:14px;font-weight:800;margin-top:4px;">不等于某个人的心理活动</div>
+    </div>
+
+    <div data-s="2" style="position:absolute;left:5%;right:5%;top:25%;display:flex;align-items:center;justify-content:space-between;gap:14px;">
+      <span class="ftag" style="background:#FFFDF7;border:2px solid #2b2622;font-weight:900;">永恒理念</span>
+      <span class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;font-weight:900;">宇宙理性</span>
+      <span class="ftag" style="background:#F4A259;border:2px solid #2b2622;font-weight:900;">绝对精神</span>
+    </div>
+
+    <div data-s="3" style="position:absolute;left:33%;right:33%;top:39%;padding:8px 12px;border:3px solid #2b2622;border-radius:15px;background:#FFFDF7;text-align:center;font-size:17px;font-weight:900;z-index:3;">精神原则展开、规定或说明现实秩序</div>
+
+    <article data-s="3" style="position:absolute;left:4%;bottom:5%;width:37%;padding:13px 16px;box-sizing:border-box;border:3px solid #2b2622;border-radius:18px;background:#FFFDF7;">
+      <div class="fkicker">自然秩序</div>
+      <div style="font-size:20px;font-weight:900;margin-top:3px;">自然被解释为精神原则的表现</div>
+      <div class="ftext" style="margin-top:5px;">事物的结构与规律，被追溯到超越个体的理念或理性。</div>
+    </article>
+
+    <article data-s="3" style="position:absolute;right:4%;bottom:5%;width:37%;padding:13px 16px;box-sizing:border-box;border:3px solid #2b2622;border-radius:18px;background:#FFFDF7;">
+      <div class="fkicker">社会与历史</div>
+      <div style="font-size:20px;font-weight:900;margin-top:3px;">历史被解释为精神原则的展开</div>
+      <div class="ftext" style="margin-top:5px;">自然和社会并非由“我的感觉”创造，而由超个人精神统摄。</div>
+    </article>
+
+    <article data-s="4" class="fcard y" style="position:absolute;left:29%;right:29%;bottom:19%;padding:13px 15px;border:3px solid #2b2622;text-align:center;box-shadow:5px 5px 0 #F6D860;z-index:4;">
+      <div class="fkicker">典型命题</div>
+      <div style="font-size:19px;font-weight:900;line-height:1.3;margin-top:3px;">现实事物只是永恒“理念”的摹本</div>
+      <div class="ftext" style="margin-top:4px;">理念是原型，具体事物是其不完善的表现。</div>
+    </article>
+
+    <div data-s="5" style="position:absolute;left:3%;top:45%;width:23%;padding:11px 13px;border:3px solid #2b2622;border-radius:16px;background:#9B7EDE;color:#FFFDF7;box-sizing:border-box;z-index:5;">
+      <div style="font-size:16px;font-weight:900;">客观唯心主义</div>
+      <div style="font-size:13px;line-height:1.4;margin-top:4px;">以超个人的理念、理性或精神实体为中心</div>
+    </div>
+
+    <div data-s="5" style="position:absolute;right:3%;top:45%;width:23%;padding:11px 13px;border:3px solid #2b2622;border-radius:16px;background:#7FC8E8;box-sizing:border-box;z-index:5;">
+      <div style="font-size:16px;font-weight:900;">主观唯心主义</div>
+      <div style="font-size:13px;line-height:1.4;margin-top:4px;">以个体的感觉、心灵或自我意识为中心</div>
+    </div>
+
+    <div data-s="5" style="position:absolute;left:28%;right:28%;bottom:2%;padding:8px 12px;border:2px dashed #E8604C;border-radius:14px;background:#FFFDF7;text-align:center;color:#E8604C;font-size:14px;font-weight:900;z-index:6;">注意：出现“理念”一词，不足以直接定性；还要看它是否被规定为世界本原。</div>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;box-sizing:border-box;padding:18px 24px;background:#FFFDF7;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:12px;overflow:hidden;">
+  <header data-s="1" style="display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:center;">
+    <div style="min-width:0;">
+      <div class="fkicker">COMPARISON · 统一维度比较</div>
+      <div class="ftitle" style="margin-top:4px;font-size:31px;line-height:1.15;">两种立场，回答<em>同一组根本问题</em></div>
+      <div class="ftext" style="margin-top:6px;">比较世界本原、意识来源、因果方向与认识路径，才能看清真正分歧。</div>
+    </div>
+    <article style="min-width:0;padding:9px 13px;border:3px solid #2b2622;border-radius:18px;background:#F6D860;box-shadow:5px 5px 0 #2b2622;display:grid;grid-template-columns:68px minmax(0,1fr);gap:11px;align-items:center;">
+      <svg viewBox="0 0 100 100" style="width:64px;height:64px;" aria-label="人类出现以前的地球">
+        <circle cx="50" cy="50" r="41" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"></circle>
+        <path d="M20 33 Q32 19 46 27 Q53 34 44 43 Q34 49 24 43 Z M58 17 Q74 20 82 34 Q73 40 65 34 Q58 29 58 17 Z M52 53 Q69 45 82 57 Q78 77 62 84 Q52 77 55 67 Q45 61 52 53 Z" fill="#7CB342" stroke="#2b2622" stroke-width="3" stroke-linejoin="round"></path>
+      </svg>
+      <div style="min-width:0;">
+        <div class="fkicker">共同追问</div>
+        <div style="font-size:17px;font-weight:900;line-height:1.28;margin-top:2px;">人类出现以前，地球是否已经存在？</div>
+      </div>
+    </article>
+  </header>
+
+  <div style="min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:11px;">
+    <article data-s="2" style="min-width:0;min-height:0;border:3px solid #2b2622;border-radius:19px;background:#F6D860;overflow:hidden;display:grid;grid-template-rows:auto 1fr;box-shadow:4px 4px 0 #2b2622;">
+      <div style="padding:8px 13px;background:#2b2622;color:#FFFDF7;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span style="font-size:18px;font-weight:900;">① 世界本原</span><span class="fkicker" style="color:#FFFDF7;">ORIGIN</span>
+      </div>
+      <div style="min-height:0;display:grid;grid-template-columns:1fr 1fr;">
+        <div style="min-width:0;padding:10px 12px;background:#7CB342;color:#FFFDF7;border-right:2px solid #2b2622;display:flex;flex-direction:column;justify-content:center;">
+          <div class="fkicker" style="color:#FFFDF7;">唯物主义 · MATERIALISM</div>
+          <div style="font-size:19px;font-weight:900;margin:3px 0;">本原是客观物质</div>
+          <div style="font-size:14px;line-height:1.38;font-weight:700;">世界不依赖人的意识而存在。</div>
+        </div>
+        <div style="min-width:0;padding:10px 12px;background:#9B7EDE;color:#FFFDF7;display:flex;flex-direction:column;justify-content:center;">
+          <div class="fkicker" style="color:#FFFDF7;">唯心主义 · IDEALISM</div>
+          <div style="font-size:19px;font-weight:900;margin:3px 0;">本原是精神性原则</div>
+          <div style="font-size:14px;line-height:1.38;font-weight:700;">心灵、理念或绝对精神居于本原位置。</div>
+        </div>
+      </div>
+    </article>
+
+    <article data-s="3" style="min-width:0;min-height:0;border:3px solid #2b2622;border-radius:19px;background:#7FC8E8;overflow:hidden;display:grid;grid-template-rows:auto 1fr;box-shadow:4px 4px 0 #2b2622;">
+      <div style="padding:8px 13px;background:#7FC8E8;border-bottom:3px solid #2b2622;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span style="font-size:18px;font-weight:900;">② 意识来源</span><span class="fkicker">SOURCE</span>
+      </div>
+      <div style="min-height:0;display:grid;grid-template-columns:1fr 1fr;background:#FFFDF7;">
+        <div style="min-width:0;padding:10px 12px;border-right:2px solid #2b2622;display:flex;flex-direction:column;justify-content:center;">
+          <span class="ftag" style="align-self:flex-start;background:#7CB342;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">物质 → 意识</span>
+          <div style="font-size:17px;font-weight:900;margin:6px 0 2px;">物质发展的结果</div>
+          <div class="ftext" style="font-size:14px;line-height:1.35;">意识依赖人脑、社会生活与实践。</div>
+        </div>
+        <div style="min-width:0;padding:10px 12px;display:flex;flex-direction:column;justify-content:center;">
+          <span class="ftag" style="align-self:flex-start;background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">精神位于起点</span>
+          <div style="font-size:17px;font-weight:900;margin:6px 0 2px;">更根本的存在根据</div>
+          <div class="ftext" style="font-size:14px;line-height:1.35;">精神不是物质的派生物，而处于解释起点。</div>
+        </div>
+      </div>
+    </article>
+
+    <article data-s="4" style="min-width:0;min-height:0;border:3px solid #2b2622;border-radius:19px;background:#F4A259;overflow:hidden;display:grid;grid-template-columns:116px minmax(0,1fr);box-shadow:4px 4px 0 #2b2622;">
+      <div style="padding:12px 10px;background:#F4A259;border-right:3px solid #2b2622;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">
+        <div class="fkicker">CAUSALITY</div>
+        <div style="font-size:21px;font-weight:900;line-height:1.2;margin-top:5px;">③ 因果<br>方向</div>
+        <div style="font-size:27px;font-weight:900;margin-top:5px;">→</div>
+      </div>
+      <div style="min-width:0;background:#FFFDF7;display:grid;grid-template-rows:1fr 1fr;">
+        <div style="min-height:0;padding:9px 12px;border-bottom:2px solid #2b2622;display:grid;grid-template-columns:128px minmax(0,1fr);gap:9px;align-items:center;">
+          <span class="ftag" style="background:#7CB342;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;text-align:center;">物质制约意识</span>
+          <div class="ftext" style="font-size:14px;line-height:1.35;">客观条件是意识产生和发挥作用的基础。</div>
+        </div>
+        <div style="min-height:0;padding:9px 12px;display:grid;grid-template-columns:128px minmax(0,1fr);gap:9px;align-items:center;">
+          <span class="ftag" style="background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;text-align:center;">精神规定现实</span>
+          <div class="ftext" style="font-size:14px;line-height:1.35;">现实被说明为精神的产物、表现或依存对象。</div>
+        </div>
+      </div>
+    </article>
+
+    <article data-s="5" style="min-width:0;min-height:0;border:3px solid #2b2622;border-radius:19px;background:#FFFDF7;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) 116px;box-shadow:4px 4px 0 #2b2622;">
+      <div style="min-width:0;display:grid;grid-template-rows:1fr 1fr;">
+        <div style="min-height:0;padding:9px 12px;border-bottom:2px solid #2b2622;display:grid;grid-template-columns:118px minmax(0,1fr);gap:9px;align-items:center;background:#F6D860;">
+          <span style="font-size:17px;font-weight:900;">实践检验 ✓</span>
+          <div><div style="font-size:16px;font-weight:900;">从客观世界出发</div><div class="ftext" style="font-size:14px;line-height:1.32;">在实践中认识，并接受客观检验。</div></div>
+        </div>
+        <div style="min-height:0;padding:9px 12px;display:grid;grid-template-columns:118px minmax(0,1fr);gap:9px;align-items:center;background:#FFFDF7;">
+          <span style="font-size:17px;font-weight:900;color:#9B7EDE;">✦ 理念出发</span>
+          <div><div style="font-size:16px;font-weight:900;">从意识或理念出发</div><div class="ftext" style="font-size:14px;line-height:1.32;">依其具体理论说明经验与现实。</div></div>
+        </div>
+      </div>
+      <div style="padding:12px 9px;background:#F6D860;border-left:3px solid #2b2622;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">
+        <div class="fkicker">KNOWING</div>
+        <div style="font-size:21px;font-weight:900;line-height:1.2;margin-top:5px;">④ 认识<br>路径</div>
+        <div style="font-size:25px;font-weight:900;margin-top:5px;">◎</div>
+      </div>
+    </article>
+  </div>
+
+  <div style="display:grid;grid-template-columns:0.9fr 0.9fr 1.35fr;gap:10px;align-items:stretch;">
+    <article data-s="6" style="min-width:0;padding:9px 12px;border:3px solid #2b2622;border-radius:15px;background:#7FC8E8;display:flex;align-items:center;gap:9px;">
+      <span class="ftag" style="flex:none;background:#FFFDF7;border:2px solid #2b2622;font-weight:900;">共同议题</span>
+      <div class="ftext" style="font-size:14px;line-height:1.32;">都试图解释世界、认识与人的位置。</div>
+    </article>
+    <article data-s="6" style="min-width:0;padding:9px 12px;border:3px solid #2b2622;border-radius:15px;background:#9B7EDE;color:#FFFDF7;display:flex;align-items:center;gap:9px;">
+      <span class="ftag" style="flex:none;background:#FFFDF7;color:#2b2622;border:2px solid #2b2622;font-weight:900;">内部差异</span>
+      <div style="font-size:14px;line-height:1.32;font-weight:700;">两大立场都不是单一、整齐的理论。</div>
+    </article>
+    <article data-s="7" style="min-width:0;padding:9px 13px;border:3px solid #2b2622;border-radius:15px;background:#E8604C;color:#FFFDF7;box-shadow:4px 4px 0 #2b2622;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:center;">
+      <span style="font-size:21px;font-weight:900;">结论</span>
+      <div style="font-size:14px;line-height:1.35;font-weight:800;">抓住根本分歧，但最终判断必须落到具体命题和论证，不能把任何一方简单化。</div>
+    </article>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;display:flex;flex-direction:column;gap:12px;padding:22px 28px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;">
+  <header data-s="1" style="display:flex;align-items:center;justify-content:space-between;gap:22px;flex:none;">
+    <div style="min-width:0;">
+      <div class="fkicker">KNOWLEDGE AND REALITY · 两次独立判断</div>
+      <div class="ftitle" style="margin-top:4px;">本体论与认识论，<em>不能混为一谈</em></div>
+      <div class="ftext" style="margin-top:5px;">“世界最根本是什么”与“人能否认识世界”，相关却不是同一个问题。</div>
+    </div>
+    <div style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:7px;">
+      <span class="ftag" style="background:#F6D860;border:2px solid #2b2622;font-weight:900;">先问本原，再问可知性</span>
+      <span class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;font-weight:900;">完整命题不能只贴一个标签</span>
+    </div>
+  </header>
+
+  <div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,0.94fr) 72px minmax(0,1.06fr);gap:12px;align-items:stretch;">
+    <article data-s="1" class="fcard o" style="min-width:0;padding:16px;border:3px solid #2b2622;border-radius:23px;box-shadow:6px 6px 0 #F4A259;display:flex;flex-direction:column;gap:11px;overflow:hidden;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div style="width:54px;height:54px;flex:none;border-radius:50%;background:#F4A259;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:25px;font-weight:900;">1</div>
+        <div style="min-width:0;">
+          <div class="fkicker">FIRST QUESTION · ONTOLOGY</div>
+          <div style="font-size:25px;font-weight:900;line-height:1.1;">本体论：世界的本原是什么？</div>
+        </div>
+      </div>
+      <div data-s="2" style="flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div style="min-width:0;padding:13px;border:3px solid #2b2622;border-radius:17px;background:#7CB342;color:#FFFDF7;display:flex;flex-direction:column;justify-content:center;">
+          <div class="fkicker" style="color:#FFFDF7;">回答 A</div>
+          <div style="font-size:19px;font-weight:900;margin-top:4px;">客观物质是本原</div>
+          <div style="font-size:14px;line-height:1.35;margin-top:5px;">由此形成唯物主义的基本立场。</div>
+        </div>
+        <div style="min-width:0;padding:13px;border:3px solid #2b2622;border-radius:17px;background:#9B7EDE;color:#FFFDF7;display:flex;flex-direction:column;justify-content:center;">
+          <div class="fkicker" style="color:#FFFDF7;">回答 B</div>
+          <div style="font-size:19px;font-weight:900;margin-top:4px;">精神性因素是本原</div>
+          <div style="font-size:14px;line-height:1.35;margin-top:5px;">由此形成唯心主义的基本立场。</div>
+        </div>
+      </div>
+    </article>
+
+    <div data-s="3" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0;">
+      <div style="width:48px;height:48px;border-radius:50%;background:#F6D860;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:900;">→</div>
+      <div style="font-size:13px;font-weight:900;text-align:center;line-height:1.25;">分别<br/>作答</div>
+    </div>
+
+    <article data-s="3" class="fcard v" style="min-width:0;padding:16px;border:3px solid #2b2622;border-radius:23px;box-shadow:6px 6px 0 #9B7EDE;display:flex;flex-direction:column;gap:11px;overflow:hidden;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div style="width:54px;height:54px;flex:none;border-radius:50%;background:#9B7EDE;color:#FFFDF7;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:25px;font-weight:900;">2</div>
+        <div style="min-width:0;">
+          <div class="fkicker">SECOND QUESTION · EPISTEMOLOGY</div>
+          <div style="font-size:25px;font-weight:900;line-height:1.1;">认识论：世界是否可以被认识？</div>
+          <div class="ftext" style="margin-top:3px;">知识如何可能，又是否可靠？</div>
+        </div>
+      </div>
+      <div data-s="4" style="flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div style="min-width:0;padding:13px;border:3px solid #2b2622;border-radius:17px;background:#F6D860;display:flex;flex-direction:column;justify-content:center;">
+          <div class="fkicker">可知论</div>
+          <div style="font-size:18px;font-weight:900;margin-top:4px;">世界原则上可以被认识</div>
+          <div class="ftext" style="margin-top:5px;">认识能够深化，并可接受相应检验。</div>
+        </div>
+        <div style="min-width:0;padding:13px;border:3px solid #2b2622;border-radius:17px;background:#F4A259;display:flex;flex-direction:column;justify-content:center;">
+          <div class="fkicker">不可知论</div>
+          <div style="font-size:18px;font-weight:900;margin-top:4px;">质疑能否把握世界本质</div>
+          <div class="ftext" style="margin-top:5px;">它针对认识的范围与可靠性提出限制。</div>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <article data-s="5" class="fcard b" style="flex:none;padding:12px 14px;border:3px solid #2b2622;border-radius:19px;display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:stretch;box-shadow:5px 5px 0 #7FC8E8;">
+    <div style="display:flex;flex-direction:column;justify-content:center;padding:0 6px;">
+      <div class="fkicker">组合判断</div>
+      <div style="font-size:20px;font-weight:900;line-height:1.18;margin-top:3px;">两个问题<br/>可以交叉组合</div>
+    </div>
+    <div style="min-width:0;padding:10px 12px;border:2px solid #2b2622;border-radius:14px;background:#9B7EDE;color:#FFFDF7;">
+      <div style="font-size:16px;font-weight:900;">① 精神本原 ＋ 相信世界可知</div>
+      <div style="font-size:14px;line-height:1.35;margin-top:4px;">唯心主义者也可以持可知论；<strong>唯心主义不必然等于不可知论</strong>。</div>
+    </div>
+    <div style="min-width:0;padding:10px 12px;border:2px solid #2b2622;border-radius:14px;background:#7CB342;color:#FFFDF7;">
+      <div style="font-size:16px;font-weight:900;">② 承认客观世界 ＋ 怀疑认识本质</div>
+      <div style="font-size:14px;line-height:1.35;margin-top:4px;">本原判断与可知性判断仍需分开；唯物主义通常强调客观世界与实践检验。</div>
+    </div>
+  </article>
+
+  <div data-s="6" style="flex:none;display:flex;align-items:center;justify-content:center;gap:11px;padding:10px 14px;border:3px solid #2b2622;border-radius:17px;background:#E8604C;color:#FFFDF7;box-shadow:5px 5px 0 #2b2622;">
+    <span style="font-size:19px;font-weight:900;">判断口诀</span>
+    <span style="font-size:16px;font-weight:800;">本原问题定“唯物 / 唯心”</span>
+    <span style="font-size:22px;font-weight:900;">＋</span>
+    <span style="font-size:16px;font-weight:800;">可知性问题定“可知 / 不可知”</span>
+    <span class="ftag" style="background:#FFFDF7;color:#2b2622;border:2px solid #2b2622;font-weight:900;">一个标签不能代替全部立场</span>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;position:relative;padding:22px 28px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;">
+  <header data-s="1" style="position:absolute;left:28px;top:22px;right:28px;height:88px;display:flex;align-items:flex-start;justify-content:space-between;gap:24px;z-index:8;">
+    <div>
+      <div class="fkicker">MATTER AND CONSCIOUSNESS · 辩证关系</div>
+      <div class="ftitle" style="margin-top:5px;">物质决定意识，<em>不等于意识毫无作用</em></div>
+    </div>
+    <div class="ftag" style="margin-top:8px;background:#F6D860;border:2px solid #2b2622;font-weight:900;">案例：一座桥怎样从方案变为现实？</div>
+  </header>
+
+  <article data-s="1" style="position:absolute;left:28px;right:28px;top:118px;bottom:24px;border:3px solid #2b2622;border-radius:30px;background:#7FC8E8;overflow:hidden;box-shadow:7px 7px 0 #2b2622;">
+    <svg viewBox="0 0 1160 650" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;" aria-label="科学方案通过建设实践转化为桥梁的场景">
+      <circle cx="1010" cy="78" r="45" fill="#F6D860" stroke="#2b2622" stroke-width="4"></circle>
+      <path d="M0 455 Q160 420 330 456 T665 450 T990 455 T1160 442 L1160 650 L0 650 Z" fill="#A9744F" stroke="#2b2622" stroke-width="5"></path>
+      <path d="M0 518 Q175 479 350 518 T700 512 T1040 518 T1160 505 L1160 650 L0 650 Z" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"></path>
+      <path d="M25 444 L165 331 L289 444 Z M848 444 L1006 306 L1140 444 Z" fill="#7CB342" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+      <path d="M122 366 L165 331 L204 367 L181 360 L164 375 L148 358 Z M959 347 L1006 306 L1048 349 L1023 340 L1005 358 L987 338 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="3"></path>
+
+      <g>
+        <path d="M258 448 C390 273 736 273 900 448" fill="none" stroke="#5b6470" stroke-width="18" stroke-linecap="round"></path>
+        <path d="M242 439 H921" fill="none" stroke="#2b2622" stroke-width="22" stroke-linecap="round"></path>
+        <path d="M242 432 H921" fill="none" stroke="#FFFDF7" stroke-width="10" stroke-linecap="round" stroke-dasharray="30 18"></path>
+        <path d="M314 441 V560 M850 441 V560" fill="none" stroke="#5b6470" stroke-width="34"></path>
+        <path d="M314 441 V560 M850 441 V560" fill="none" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M405 393 V440 M493 349 V440 M582 332 V440 M671 346 V440 M760 384 V440" fill="none" stroke="#5b6470" stroke-width="7"></path>
+      </g>
+
+      <g data-s="2">
+        <circle cx="134" cy="150" r="35" fill="#F4A259" stroke="#2b2622" stroke-width="4"></circle>
+        <circle cx="122" cy="145" r="4" fill="#2b2622"></circle>
+        <circle cx="146" cy="145" r="4" fill="#2b2622"></circle>
+        <path d="M122 163 Q134 172 146 163" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"></path>
+        <path d="M89 272 Q92 194 134 192 Q176 194 180 272" fill="#9B7EDE" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M105 269 L94 340 M163 269 L175 340" stroke="#2b2622" stroke-width="7" stroke-linecap="round"></path>
+        <path d="M176 216 Q218 226 245 259" fill="none" stroke="#2b2622" stroke-width="7" stroke-linecap="round"></path>
+        <path d="M94 216 Q60 235 53 271" fill="none" stroke="#2b2622" stroke-width="7" stroke-linecap="round"></path>
+        <path d="M90 125 Q100 104 130 108 Q161 107 178 133 Q152 119 132 125 Q111 132 90 125 Z" fill="#F6D860" stroke="#2b2622" stroke-width="4"></path>
+      </g>
+
+      <g data-s="3">
+        <rect x="202" y="92" width="234" height="161" rx="12" fill="#FFFDF7" stroke="#2b2622" stroke-width="4" transform="rotate(-3 319 172)"></rect>
+        <path d="M226 215 C264 151 345 140 409 211 M246 210 H396 M269 209 V229 M374 209 V229" fill="none" stroke="#7FC8E8" stroke-width="6" stroke-linecap="round"></path>
+        <path d="M239 122 H327 M239 138 H299" stroke="#5b6470" stroke-width="5" stroke-linecap="round"></path>
+        <circle cx="393" cy="126" r="18" fill="#F6D860" stroke="#2b2622" stroke-width="3"></circle>
+      </g>
+
+      <g data-s="4">
+        <circle cx="519" cy="505" r="26" fill="#F4A259" stroke="#2b2622" stroke-width="4"></circle>
+        <path d="M485 579 Q488 539 519 537 Q551 539 554 579" fill="#E8604C" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M496 578 L490 625 M543 578 L549 625 M488 551 L449 527 M552 551 L587 520" fill="none" stroke="#2b2622" stroke-width="7" stroke-linecap="round"></path>
+        <path d="M490 487 Q519 466 548 487" fill="#F6D860" stroke="#2b2622" stroke-width="4"></path>
+        <circle cx="704" cy="505" r="26" fill="#F4A259" stroke="#2b2622" stroke-width="4"></circle>
+        <path d="M670 579 Q673 539 704 537 Q736 539 739 579" fill="#7CB342" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M681 578 L675 625 M728 578 L734 625 M673 551 L638 520 M737 551 L775 528" fill="none" stroke="#2b2622" stroke-width="7" stroke-linecap="round"></path>
+        <path d="M675 487 Q704 466 733 487" fill="#F6D860" stroke="#2b2622" stroke-width="4"></path>
+        <rect x="579" y="542" width="84" height="54" rx="5" fill="#F4A259" stroke="#2b2622" stroke-width="4"></rect>
+      </g>
+
+      <g data-s="5">
+        <rect x="938" y="150" width="158" height="88" rx="18" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"></rect>
+        <path d="M967 194 L1000 218 L1067 167" fill="none" stroke="#7CB342" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"></path>
+      </g>
+    </svg>
+
+    <div data-s="2" style="position:absolute;left:2%;top:3%;width:190px;padding:11px 13px;border:3px solid #2b2622;border-radius:16px;background:#FFFDF7;box-sizing:border-box;">
+      <div class="fkicker">意识的物质基础</div>
+      <div style="font-size:17px;font-weight:900;margin-top:3px;">人脑 + 社会实践</div>
+      <div class="ftext" style="margin-top:4px;">意识的产生依赖人脑，也离不开社会生活与实践。</div>
+    </div>
+
+    <div data-s="2" style="position:absolute;left:2%;top:48%;width:205px;padding:10px 13px;border:3px solid #2b2622;border-radius:16px;background:#7CB342;color:#FFFDF7;box-sizing:border-box;">
+      <div style="font-size:16px;font-weight:900;">客观世界 → 意识内容</div>
+      <div style="font-size:13px;line-height:1.4;margin-top:4px;">地形、水流、材料性能与安全规律，为方案提供现实内容。</div>
+    </div>
+
+    <article data-s="3" class="fcard y" style="position:absolute;left:34%;top:3%;width:29%;padding:12px 15px;border:3px solid #2b2622;box-shadow:5px 5px 0 #F6D860;box-sizing:border-box;">
+      <div class="fkicker">意识的能动特征</div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:7px;">
+        <span class="ftag" style="background:#F6D860;border:2px solid #2b2622;font-weight:900;">目的性</span>
+        <span class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;font-weight:900;">计划性</span>
+        <span class="ftag" style="background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">创造性</span>
+      </div>
+      <div class="ftext" style="margin-top:7px;">设计者能预想目标、形成方案，并创造现实中尚未完成的结构蓝图。</div>
+    </article>
+
+    <div data-s="4" style="position:absolute;left:39%;bottom:3%;width:35%;padding:10px 14px;border:3px solid #2b2622;border-radius:17px;background:#F4A259;box-sizing:border-box;text-align:center;">
+      <div style="font-size:19px;font-weight:900;">方案不会自动变成桥梁</div>
+      <div class="ftext" style="margin-top:3px;">意识的反作用，必须通过人的建设实践实现。</div>
+    </div>
+
+    <article data-s="5" class="fcard g" style="position:absolute;right:2%;top:3%;width:26%;padding:12px 15px;border:3px solid #2b2622;box-shadow:5px 5px 0 #7CB342;box-sizing:border-box;">
+      <div class="fkicker">正确意识</div>
+      <div style="font-size:19px;font-weight:900;margin-top:3px;">符合规律，能够有效指导实践</div>
+      <div class="ftext" style="margin-top:5px;">科学方案结合材料、技术与环境条件，使建设更安全有效。</div>
+    </article>
+
+    <article data-s="6" style="position:absolute;right:2%;top:35%;width:25%;padding:12px 15px;border:3px solid #2b2622;border-radius:17px;background:#E8604C;color:#FFFDF7;box-sizing:border-box;box-shadow:5px 5px 0 #2b2622;">
+      <div class="fkicker" style="color:#FFFDF7;">错误意识</div>
+      <div style="font-size:18px;font-weight:900;margin-top:3px;">忽视规律，可能导致实践受挫</div>
+      <div style="font-size:14px;line-height:1.4;margin-top:5px;">若无视承重、材料强度或水文条件，再宏大的设想也可能失败。</div>
+    </article>
+
+    <div data-s="7" style="position:absolute;left:3%;right:3%;bottom:3%;height:58px;border:3px solid #2b2622;border-radius:18px;background:#FFFDF7;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px;padding:0 18px;box-sizing:border-box;z-index:6;">
+      <div style="text-align:right;">
+        <div style="font-size:17px;font-weight:900;color:#7CB342;">尊重客观规律</div>
+        <div class="ftext">从现实条件出发</div>
+      </div>
+      <div style="width:48px;height:48px;border-radius:50%;background:#F6D860;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:25px;font-weight:900;">＋</div>
+      <div>
+        <div style="font-size:17px;font-weight:900;color:#9B7EDE;">发挥主观能动性</div>
+        <div class="ftext">形成正确认识并投身实践</div>
+      </div>
+    </div>
+  </article>
+
+  <div data-s="7" style="position:absolute;left:50%;bottom:31px;transform:translateX(-50%);z-index:10;pointer-events:none;">
+    <span class="ftag" style="background:#2b2622;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;white-space:nowrap;">统一于实践：物质决定作用 ↔ 意识能动作用</span>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:13px;padding:22px 30px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;">
+  <header data-s="1" style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;">
+    <div style="max-width:72%;">
+      <div class="fkicker">HISTORY AND PRACTICE · 历史唯物主义</div>
+      <div class="ftitle" style="margin-top:5px;">社会生活建立在<em>实践基础</em>之上</div>
+      <div class="ftext" style="margin-top:6px;">分析历史，不能只看思想变化，还要进入生产方式、社会关系与现实活动之中。</div>
+    </div>
+    <div class="ftag" style="background:#F6D860;border:2px solid #2b2622;font-weight:900;">案例切片：工业革命</div>
+  </header>
+
+  <article style="min-height:0;position:relative;border:3px solid #2b2622;border-radius:28px;overflow:hidden;background:#7FC8E8;box-shadow:7px 7px 0 #2b2622;">
+    <div data-s="4" style="position:absolute;left:0;right:0;top:0;height:26%;background:#9B7EDE;border-bottom:3px solid #2b2622;z-index:0;"></div>
+    <div data-s="2" style="position:absolute;left:0;right:0;top:26%;height:43%;background:#F6D860;border-bottom:3px solid #2b2622;z-index:0;"></div>
+    <div data-s="1" style="position:absolute;left:0;right:0;bottom:0;height:31%;background:#A9744F;z-index:0;"></div>
+
+    <svg viewBox="0 0 1160 590" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;" aria-label="工业革命中的社会存在、社会实践与社会意识分层图">
+      <g data-s="1">
+        <path d="M0 415 H1160" stroke="#2b2622" stroke-width="5"></path>
+        <path d="M75 475 C180 437 274 507 374 468 S564 440 664 481 S856 506 1084 458" fill="none" stroke="#FFFDF7" stroke-width="8" stroke-linecap="round" stroke-dasharray="15 13" opacity="0.65"></path>
+        <circle cx="113" cy="499" r="16" fill="#F4A259" stroke="#2b2622" stroke-width="4"></circle>
+        <circle cx="338" cy="486" r="16" fill="#7CB342" stroke="#2b2622" stroke-width="4"></circle>
+        <circle cx="588" cy="495" r="16" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"></circle>
+        <circle cx="822" cy="485" r="16" fill="#9B7EDE" stroke="#2b2622" stroke-width="4"></circle>
+        <circle cx="1042" cy="487" r="16" fill="#F6D860" stroke="#2b2622" stroke-width="4"></circle>
+      </g>
+
+      <g data-s="2">
+        <rect x="80" y="260" width="234" height="154" rx="7" fill="#E8604C" stroke="#2b2622" stroke-width="4"></rect>
+        <path d="M80 260 L139 215 L194 260 L250 213 L314 260" fill="#FFFDF7" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+        <rect x="112" y="303" width="48" height="111" fill="#5b6470" stroke="#2b2622" stroke-width="4"></rect>
+        <rect x="191" y="301" width="86" height="54" fill="#F6D860" stroke="#2b2622" stroke-width="4"></rect>
+        <rect x="198" y="365" width="31" height="49" fill="#7FC8E8" stroke="#2b2622" stroke-width="3"></rect>
+        <rect x="239" y="365" width="31" height="49" fill="#7FC8E8" stroke="#2b2622" stroke-width="3"></rect>
+        <path d="M105 216 V142 H151 V206" fill="#5b6470" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M112 139 Q126 112 141 138 M118 108 Q132 77 147 105" fill="none" stroke="#FFFDF7" stroke-width="10" stroke-linecap="round" opacity="0.85"></path>
+        <circle cx="379" cy="333" r="53" fill="#F4A259" stroke="#2b2622" stroke-width="4"></circle>
+        <circle cx="379" cy="333" r="17" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"></circle>
+        <path d="M379 264 V281 M379 385 V402 M310 333 H327 M431 333 H448 M330 284 L342 296 M416 370 L428 382 M428 284 L416 296 M342 370 L330 382" stroke="#2b2622" stroke-width="13"></path>
+      </g>
+
+      <g data-s="3">
+        <rect x="518" y="279" width="94" height="135" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"></rect>
+        <rect x="622" y="238" width="119" height="176" fill="#F4A259" stroke="#2b2622" stroke-width="4"></rect>
+        <rect x="751" y="296" width="88" height="118" fill="#9B7EDE" stroke="#2b2622" stroke-width="4"></rect>
+        <path d="M509 279 L565 235 L621 279 M612 238 L682 186 L751 238 M742 296 L795 254 L848 296" fill="#FFFDF7" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+        <g fill="#FFFDF7" stroke="#2b2622" stroke-width="3">
+          <rect x="541" y="316" width="22" height="27"></rect><rect x="575" y="316" width="22" height="27"></rect>
+          <rect x="649" y="278" width="26" height="30"></rect><rect x="689" y="278" width="26" height="30"></rect>
+          <rect x="774" y="328" width="22" height="27"></rect>
+        </g>
+        <circle cx="917" cy="325" r="28" fill="#F4A259" stroke="#2b2622" stroke-width="4"></circle>
+        <path d="M882 410 Q885 365 917 363 Q950 365 953 410" fill="#7CB342" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M890 407 L884 450 M945 407 L952 450 M887 378 L854 351 M948 378 L985 350" fill="none" stroke="#2b2622" stroke-width="7" stroke-linecap="round"></path>
+        <circle cx="1029" cy="325" r="28" fill="#F4A259" stroke="#2b2622" stroke-width="4"></circle>
+        <path d="M994 410 Q997 365 1029 363 Q1062 365 1065 410" fill="#E8604C" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M1002 407 L996 450 M1057 407 L1064 450 M999 378 L966 350 M1060 378 L1094 353" fill="none" stroke="#2b2622" stroke-width="7" stroke-linecap="round"></path>
+      </g>
+
+      <g data-s="4">
+        <path d="M168 96 Q168 55 208 55 H372 Q412 55 412 96 V131 H168 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M508 96 Q508 55 548 55 H712 Q752 55 752 96 V131 H508 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"></path>
+        <path d="M848 96 Q848 55 888 55 H1043 Q1083 55 1083 96 V131 H848 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"></path>
+        <text x="290" y="88" text-anchor="middle" font-size="19" font-weight="900" fill="#2b2622">政治 · 法律 · 道德</text>
+        <text x="630" y="88" text-anchor="middle" font-size="19" font-weight="900" fill="#2b2622">宗教 · 艺术 · 哲学</text>
+        <text x="965" y="88" text-anchor="middle" font-size="19" font-weight="900" fill="#2b2622">新的社会观念</text>
+        <text x="290" y="115" text-anchor="middle" font-size="14" font-weight="700" fill="#5b6470">制度与价值表达</text>
+        <text x="630" y="115" text-anchor="middle" font-size="14" font-weight="700" fill="#5b6470">观念与文化形态</text>
+        <text x="965" y="115" text-anchor="middle" font-size="14" font-weight="700" fill="#5b6470">回应新的现实问题</text>
+      </g>
+
+      <g data-s="5">
+        <path d="M455 427 C455 362 455 251 455 166" fill="none" stroke="#2b2622" stroke-width="7" stroke-linecap="round"></path>
+        <path d="M439 188 L455 163 L471 188" fill="#F6D860" stroke="#2b2622" stroke-width="4"></path>
+      </g>
+
+      <g data-s="6">
+        <path d="M791 164 C791 235 791 336 791 409" fill="none" stroke="#E8604C" stroke-width="7" stroke-linecap="round" stroke-dasharray="11 10"></path>
+        <path d="M775 386 L791 412 L807 386" fill="#E8604C" stroke="#2b2622" stroke-width="4"></path>
+      </g>
+    </svg>
+
+    <div data-s="1" style="position:absolute;left:2%;bottom:3%;width:25%;padding:11px 14px;border:3px solid #2b2622;border-radius:16px;background:#FFFDF7;z-index:4;box-sizing:border-box;">
+      <div class="fkicker">基础层 · 社会存在</div>
+      <div style="font-size:18px;font-weight:900;margin-top:3px;">社会物质生活条件与实践过程</div>
+      <div class="ftext" style="margin-top:4px;">包括生产方式、人口与环境条件，以及人们的现实活动。</div>
+    </div>
+
+    <div data-s="2" style="position:absolute;left:2%;top:30%;padding:8px 12px;border:3px solid #2b2622;border-radius:14px;background:#E8604C;color:#FFFDF7;font-size:16px;font-weight:900;z-index:4;">技术与生产方式改变</div>
+
+    <div data-s="3" style="position:absolute;right:2%;top:30%;width:25%;padding:9px 13px;border:3px solid #2b2622;border-radius:15px;background:#FFFDF7;z-index:4;box-sizing:border-box;">
+      <div style="font-size:17px;font-weight:900;">现实影响不止于机器</div>
+      <div class="ftext" style="margin-top:4px;">生产关系、城市结构、行动主体与生活方式也随之变化。</div>
+    </div>
+
+    <div data-s="4" style="position:absolute;left:2%;top:2%;padding:8px 12px;border:3px solid #2b2622;border-radius:14px;background:#FFFDF7;font-size:17px;font-weight:900;z-index:4;">观念层 · 社会意识</div>
+
+    <div data-s="5" style="position:absolute;left:34%;top:29%;width:15%;padding:9px 10px;border:3px solid #2b2622;border-radius:14px;background:#7CB342;color:#FFFDF7;text-align:center;font-size:14px;font-weight:900;z-index:4;">基础性制约<br>社会存在 → 社会意识</div>
+
+    <div data-s="6" style="position:absolute;right:28%;top:29%;width:17%;padding:9px 10px;border:3px solid #2b2622;border-radius:14px;background:#E8604C;color:#FFFDF7;text-align:center;font-size:14px;font-weight:900;z-index:4;">相对独立性<br>观念也会反作用于实践</div>
+
+    <div data-s="6" style="position:absolute;left:30%;right:30%;bottom:3%;display:grid;grid-template-columns:1fr 1fr;gap:8px;z-index:5;">
+      <div style="padding:9px 10px;border:3px solid #2b2622;border-radius:14px;background:#7CB342;color:#FFFDF7;text-align:center;">
+        <div style="font-size:15px;font-weight:900;">先进观念</div>
+        <div style="font-size:13px;margin-top:2px;">可能推动社会实践</div>
+      </div>
+      <div style="padding:9px 10px;border:3px solid #2b2622;border-radius:14px;background:#E8604C;color:#FFFDF7;text-align:center;">
+        <div style="font-size:15px;font-weight:900;">落后观念</div>
+        <div style="font-size:13px;margin-top:2px;">可能阻碍社会发展</div>
+      </div>
+    </div>
+
+    <div data-s="6" style="position:absolute;right:2%;bottom:3%;width:25%;padding:11px 13px;border:3px solid #2b2622;border-radius:16px;background:#9B7EDE;color:#FFFDF7;z-index:5;box-sizing:border-box;">
+      <div style="font-size:16px;font-weight:900;">思想能够影响历史</div>
+      <div style="font-size:13px;line-height:1.4;margin-top:4px;">但思想的形成、传播与实现，都有具体社会条件，并要通过行动主体的实践。</div>
+    </div>
+  </article>
+
+  <div style="display:grid;grid-template-columns:1.35fr 0.65fr;gap:12px;">
+    <article data-s="7" style="padding:11px 14px;border:3px solid #2b2622;border-radius:17px;background:#FFFDF7;display:grid;grid-template-columns:auto repeat(4,1fr);align-items:center;gap:8px;">
+      <div style="font-size:17px;font-weight:900;padding-right:6px;">历史分析镜头</div>
+      <div class="ftag" style="text-align:center;background:#F4A259;border:2px solid #2b2622;font-weight:900;">经济条件</div>
+      <div class="ftag" style="text-align:center;background:#7FC8E8;border:2px solid #2b2622;font-weight:900;">制度关系</div>
+      <div class="ftag" style="text-align:center;background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">文化观念</div>
+      <div class="ftag" style="text-align:center;background:#7CB342;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">行动主体</div>
+    </article>
+
+    <article data-s="8" style="padding:11px 14px;border:3px solid #2b2622;border-radius:17px;background:#F6D860;display:flex;align-items:center;gap:11px;box-shadow:5px 5px 0 #2b2622;">
+      <span style="font-size:29px;font-weight:900;color:#E8604C;">≠</span>
+      <div>
+        <div style="font-size:16px;font-weight:900;">拒绝单一因素决定论</div>
+        <div class="ftext">既不能只归因于思想，也不能只列一个物质因素。</div>
+      </div>
+    </article>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:12px;padding:20px 28px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;">
+  <header data-s="1" style="display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:20px;">
+    <div>
+      <div class="fkicker">COMMON MISCONCEPTIONS · 概念排雷</div>
+      <div class="ftitle" style="margin-top:4px;">日常语言，最容易制造<em>概念误判</em></div>
+      <div class="ftext" style="margin-top:4px;">“重物质”“有理想”“相信精神力量”只是日常表达，不能直接决定哲学立场。</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:9px;padding:9px 14px;border:3px solid #2b2622;border-radius:17px;background:#F6D860;box-shadow:5px 5px 0 #2b2622;white-space:nowrap;">
+      <span style="font-size:23px;font-weight:900;">关键词</span>
+      <span style="font-size:25px;font-weight:900;color:#E8604C;">≠</span>
+      <span style="font-size:23px;font-weight:900;">哲学立场</span>
+    </div>
+  </header>
+
+  <div style="min-height:0;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(210px,0.8fr) minmax(0,1.25fr);grid-template-rows:minmax(0,1fr) auto;gap:11px;padding:12px;border:3px solid #2b2622;border-radius:25px;background:#7FC8E8;box-shadow:7px 7px 0 #2b2622;overflow:hidden;">
+    <div style="min-height:0;display:grid;grid-template-rows:1fr 1fr;gap:10px;">
+      <article data-s="1" class="fcard o" style="min-height:0;padding:11px 13px;border:3px solid #2b2622;box-shadow:4px 4px 0 #F4A259;box-sizing:border-box;overflow:hidden;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="ftag" style="background:#E8604C;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">误区 01</span>
+          <span style="font-size:21px;font-weight:900;color:#E8604C;">×</span>
+        </div>
+        <div style="font-size:18px;font-weight:900;margin-top:5px;">唯物主义 = 拜金主义</div>
+        <div class="ftext" style="margin-top:4px;line-height:1.38;">把“世界本原”问题，混同于个人对财富的价值取向。</div>
+      </article>
+
+      <article data-s="2" class="fcard v" style="min-height:0;padding:11px 13px;border:3px solid #2b2622;box-shadow:4px 4px 0 #9B7EDE;box-sizing:border-box;overflow:hidden;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="ftag" style="background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">误区 02</span>
+          <span style="font-size:21px;font-weight:900;color:#E8604C;">×</span>
+        </div>
+        <div style="font-size:18px;font-weight:900;margin-top:5px;">唯心主义 = 有理想</div>
+        <div class="ftext" style="margin-top:4px;line-height:1.38;">追求理想是人生目标；唯心主义则把精神性因素置于本原位置。</div>
+      </article>
+    </div>
+
+    <article data-s="1" style="min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:7px;padding:10px;border:3px solid #2b2622;border-radius:22px;background:#F6D860;box-shadow:5px 5px 0 #2b2622;box-sizing:border-box;overflow:hidden;">
+      <div style="text-align:center;">
+        <div class="fkicker">完整命题筛选器</div>
+        <div style="font-size:17px;font-weight:900;margin-top:3px;">别盯着一个词</div>
+      </div>
+      <svg viewBox="0 0 260 250" style="width:100%;max-height:215px;flex:1;" aria-label="把日常说法放入完整命题筛选器">
+        <path d="M28 28 H232 L174 126 H151 V195 H109 V126 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="5" stroke-linejoin="round"></path>
+        <path d="M62 66 H198 M78 94 H182" fill="none" stroke="#5b6470" stroke-width="3" stroke-dasharray="8 7"></path>
+        <circle cx="130" cy="119" r="31" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"></circle>
+        <circle cx="120" cy="113" r="3.5" fill="#2b2622"></circle>
+        <circle cx="140" cy="113" r="3.5" fill="#2b2622"></circle>
+        <path d="M118 128 Q130 137 142 128" fill="none" stroke="#2b2622" stroke-width="3" stroke-linecap="round"></path>
+        <path d="M130 198 V226" fill="none" stroke="#E8604C" stroke-width="7" stroke-linecap="round"></path>
+        <path d="M117 215 L130 232 L143 215" fill="#E8604C" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+      </svg>
+      <div data-s="3" style="width:100%;padding:7px 8px;border:2px solid #2b2622;border-radius:13px;background:#FFFDF7;text-align:center;box-sizing:border-box;">
+        <div style="font-size:16px;font-weight:900;">追问完整命题</div>
+        <div class="ftext" style="font-size:13px;line-height:1.3;margin-top:2px;">它谈的是价值、心理，还是世界本原？</div>
+      </div>
+      <div data-s="5" style="display:flex;flex-wrap:wrap;justify-content:center;gap:5px;">
+        <span class="ftag" style="background:#F4A259;border:2px solid #2b2622;font-size:12px;font-weight:900;">去掉日常褒贬</span>
+        <span class="ftag" style="background:#7CB342;border:2px solid #2b2622;font-size:12px;font-weight:900;">还原理论关系</span>
+      </div>
+    </article>
+
+    <div style="min-height:0;display:grid;grid-template-rows:1fr 1fr;gap:10px;">
+      <article data-s="2" class="fcard g" style="min-height:0;padding:11px 13px;border:3px solid #2b2622;box-shadow:4px 4px 0 #7CB342;box-sizing:border-box;overflow:hidden;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="ftag" style="background:#7CB342;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">误区 03</span>
+          <span style="font-size:21px;font-weight:900;color:#E8604C;">×</span>
+        </div>
+        <div style="font-size:18px;font-weight:900;margin-top:5px;">承认意识作用 = 唯心主义</div>
+        <div class="ftext" style="margin-top:4px;line-height:1.38;">唯物主义同样承认意识能通过实践反作用于现实，关键仍在谁是第一性。</div>
+      </article>
+
+      <article data-s="3" class="fcard b" style="min-height:0;padding:11px 13px;border:3px solid #2b2622;box-shadow:4px 4px 0 #7FC8E8;box-sizing:border-box;overflow:hidden;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;font-weight:900;">误区 04</span>
+          <span style="font-size:21px;font-weight:900;color:#E8604C;">×</span>
+        </div>
+        <div style="font-size:18px;font-weight:900;margin-top:5px;">研究心理 = 主观唯心主义</div>
+        <div class="ftext" style="margin-top:4px;line-height:1.38;">研究感觉、情绪或认知，不等于把个体心灵规定为世界存在的基础。</div>
+      </article>
+    </div>
+
+    <article data-s="4" style="grid-column:1 / 4;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:9px 14px;border:3px solid #2b2622;border-radius:16px;background:#E8604C;color:#FFFDF7;box-shadow:4px 4px 0 #2b2622;box-sizing:border-box;">
+      <span class="ftag" style="background:#FFFDF7;color:#2b2622;border:2px solid #2b2622;font-weight:900;white-space:nowrap;">误区 05</span>
+      <div>
+        <div style="font-size:17px;font-weight:900;">出现宗教或精神词汇，就能直接定性</div>
+        <div style="font-size:13px;line-height:1.35;margin-top:2px;">同一个词可以出现在不同理论中；必须考察完整命题如何规定物质与精神的关系。</div>
+      </div>
+      <span style="font-size:24px;font-weight:900;">×</span>
+    </article>
+  </div>
+
+  <div style="display:grid;grid-template-columns:minmax(0,0.9fr) minmax(0,1.55fr);gap:12px;">
+    <article data-s="1" class="fcard y" style="padding:10px 13px;border:3px solid #2b2622;display:flex;align-items:center;gap:11px;box-sizing:border-box;">
+      <span style="width:40px;height:40px;flex:none;border-radius:50%;background:#E8604C;color:#FFFDF7;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:23px;font-weight:900;">!</span>
+      <div style="min-width:0;">
+        <div class="fkicker">典型误判</div>
+        <div style="font-size:15px;font-weight:900;">“他追求财富，所以他是唯物主义者。”</div>
+        <div class="ftext" style="font-size:13px;">混淆了价值取向与哲学本体论。</div>
+      </div>
+    </article>
+
+    <article data-s="5" style="padding:10px 15px;border:3px solid #2b2622;border-radius:18px;background:#2b2622;color:#FFFDF7;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:13px;box-shadow:5px 5px 0 #F6D860;">
+      <div style="font-size:18px;font-weight:900;color:#F6D860;white-space:nowrap;">最终判断原则</div>
+      <div style="font-size:16px;font-weight:800;text-align:center;line-height:1.35;">它是否把<span style="color:#F6D860;font-weight:900;">物质</span>或<span style="color:#9B7EDE;font-weight:900;">精神</span>规定为世界本原与最终根据？</div>
+      <span class="ftag" style="background:#FFFDF7;color:#2b2622;border:2px solid #FFFDF7;font-weight:900;white-space:nowrap;">看命题 + 看论证</span>
+    </article>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:13px;padding:22px 30px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;">
+  <header data-s="1" style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;">
+    <div style="max-width:72%;">
+      <div class="fkicker">CASE ANALYSIS · 命题侦查法</div>
+      <div class="ftitle" style="margin-top:5px;">立场判断，必须落到<em>命题和理由</em>上</div>
+      <div class="ftext" style="margin-top:6px;">不凭单个词贴标签，沿着四个检查站逐步还原物质与意识的关系。</div>
+    </div>
+    <div style="padding:10px 15px;border:3px solid #2b2622;border-radius:18px;background:#F6D860;box-shadow:5px 5px 0 #2b2622;font-size:17px;font-weight:900;white-space:nowrap;">读命题 → 找本原 → 看关系 → 辨类型</div>
+  </header>
+
+  <article style="min-height:0;position:relative;border:3px solid #2b2622;border-radius:28px;background:#5b6470;overflow:hidden;box-shadow:7px 7px 0 #2b2622;">
+    <svg viewBox="0 0 1160 510" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;" aria-label="判断哲学立场的四步分析路线">
+      <path d="M78 120 H358 C405 120 405 224 452 224 H708 C755 224 755 120 802 120 H1084" fill="none" stroke="#FFFDF7" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"></path>
+      <path d="M78 120 H358 C405 120 405 224 452 224 H708 C755 224 755 120 802 120 H1084" fill="none" stroke="#2b2622" stroke-width="4" stroke-linecap="round" stroke-dasharray="12 12"></path>
+      <path data-s="4" d="M944 179 V290 M944 290 C944 335 790 335 790 384 M944 290 V384 M944 290 C944 335 1090 335 1090 384" fill="none" stroke="#F6D860" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"></path>
+      <path data-s="4" d="M775 367 L790 390 L805 367 M929 367 L944 390 L959 367 M1075 367 L1090 390 L1105 367" fill="#F6D860" stroke="#2b2622" stroke-width="3" stroke-linejoin="round"></path>
+      <circle data-s="1" cx="198" cy="120" r="62" fill="#F4A259" stroke="#2b2622" stroke-width="5"></circle>
+      <circle data-s="2" cx="520" cy="224" r="62" fill="#7FC8E8" stroke="#2b2622" stroke-width="5"></circle>
+      <circle data-s="3" cx="708" cy="224" r="62" fill="#7CB342" stroke="#2b2622" stroke-width="5"></circle>
+      <circle data-s="4" cx="944" cy="120" r="62" fill="#9B7EDE" stroke="#2b2622" stroke-width="5"></circle>
+    </svg>
+
+    <div data-s="1" style="position:absolute;left:3%;top:3%;padding:7px 12px;border:2px solid #FFFDF7;border-radius:14px;color:#FFFDF7;font-size:14px;font-weight:900;letter-spacing:1px;">一条命题进入分析流程</div>
+
+    <article data-s="1" style="position:absolute;left:6%;top:13%;width:25%;padding:12px 15px;border:3px solid #2b2622;border-radius:18px;background:#FFFDF7;box-sizing:border-box;z-index:3;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span style="width:43px;height:43px;flex:none;border-radius:50%;background:#F4A259;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;">1</span>
+        <div>
+          <div class="fkicker">先定问题类型</div>
+          <div style="font-size:20px;font-weight:900;">它在讨论什么？</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:9px;">
+        <span class="ftag" style="background:#F4A259;border:2px solid #2b2622;font-weight:900;">存在</span>
+        <span class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;font-weight:900;">认识</span>
+        <span class="ftag" style="background:#F6D860;border:2px solid #2b2622;font-weight:900;">价值</span>
+      </div>
+      <div class="ftext" style="margin-top:7px;">只有涉及世界本原及物质、意识关系时，才进入两大立场判断。</div>
+    </article>
+
+    <article data-s="2" style="position:absolute;left:34%;top:34%;width:24%;padding:12px 15px;border:3px solid #2b2622;border-radius:18px;background:#FFFDF7;box-sizing:border-box;z-index:3;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span style="width:43px;height:43px;flex:none;border-radius:50%;background:#7FC8E8;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;">2</span>
+        <div>
+          <div class="fkicker">还原替代表述</div>
+          <div style="font-size:20px;font-weight:900;">找出物质与意识</div>
+        </div>
+      </div>
+      <div class="ftext" style="margin-top:8px;"><strong>物质侧：</strong>自然、客观存在、人脑、现实条件</div>
+      <div class="ftext" style="margin-top:4px;"><strong>意识侧：</strong>感觉、心灵、观念、理念、精神</div>
+    </article>
+
+    <article data-s="3" style="position:absolute;left:56%;top:34%;width:22%;padding:12px 15px;border:3px solid #2b2622;border-radius:18px;background:#FFFDF7;box-sizing:border-box;z-index:3;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span style="width:43px;height:43px;flex:none;border-radius:50%;background:#7CB342;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;">3</span>
+        <div>
+          <div class="fkicker">锁定根本关系</div>
+          <div style="font-size:20px;font-weight:900;">谁是第一性？</div>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;margin-top:9px;text-align:center;">
+        <div style="padding:7px;background:#7CB342;color:#FFFDF7;border:2px solid #2b2622;border-radius:11px;font-weight:900;">物质</div>
+        <span style="font-weight:900;">或</span>
+        <div style="padding:7px;background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;border-radius:11px;font-weight:900;">精神</div>
+      </div>
+      <div class="ftext" style="margin-top:7px;">找出谁被规定为本原、前提或最终解释根据。</div>
+    </article>
+
+    <article data-s="4" style="position:absolute;right:3%;top:13%;width:24%;padding:12px 15px;border:3px solid #2b2622;border-radius:18px;background:#FFFDF7;box-sizing:border-box;z-index:3;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span style="width:43px;height:43px;flex:none;border-radius:50%;background:#9B7EDE;color:#FFFDF7;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;">4</span>
+        <div>
+          <div class="fkicker">精神第一时再分流</div>
+          <div style="font-size:20px;font-weight:900;">是哪一种精神？</div>
+        </div>
+      </div>
+      <div class="ftext" style="margin-top:8px;"><strong>个体感觉 / 心灵</strong>为中心 → 主观唯心主义</div>
+      <div class="ftext" style="margin-top:4px;"><strong>超个人理念 / 精神</strong>为中心 → 客观唯心主义</div>
+    </article>
+
+    <div data-s="4" style="position:absolute;left:61%;right:2%;bottom:3%;display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;z-index:4;">
+      <div style="padding:9px 7px;border:3px solid #2b2622;border-radius:14px;background:#7CB342;color:#FFFDF7;text-align:center;">
+        <div style="font-size:15px;font-weight:900;">物质第一</div>
+        <div style="font-size:13px;margin-top:2px;">唯物主义</div>
+      </div>
+      <div style="padding:9px 7px;border:3px solid #2b2622;border-radius:14px;background:#F4A259;text-align:center;">
+        <div style="font-size:15px;font-weight:900;">个体意识第一</div>
+        <div style="font-size:13px;margin-top:2px;">主观唯心主义</div>
+      </div>
+      <div style="padding:9px 7px;border:3px solid #2b2622;border-radius:14px;background:#9B7EDE;color:#FFFDF7;text-align:center;">
+        <div style="font-size:15px;font-weight:900;">超个人精神第一</div>
+        <div style="font-size:13px;margin-top:2px;">客观唯心主义</div>
+      </div>
+    </div>
+
+    <div data-s="3" style="position:absolute;left:3%;bottom:4%;width:52%;padding:10px 14px;border:3px dashed #F6D860;border-radius:16px;color:#FFFDF7;box-sizing:border-box;">
+      <span style="font-weight:900;color:#F6D860;">排除干扰：</span>
+      <span class="ftext" style="color:#FFFDF7;">“重物质”“有理想”“重视心理”属于日常描述，不能代替对本原关系的判断。</span>
+    </div>
+  </article>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:11px;">
+    <article data-s="5" class="fcard o" style="padding:12px 14px;border:3px solid #2b2622;border-radius:18px;box-shadow:5px 5px 0 #F4A259;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span class="ftag" style="background:#F4A259;border:2px solid #2b2622;font-weight:900;">案例 A</span>
+        <span style="font-size:16px;font-weight:900;color:#E8604C;">主观唯心主义</span>
+      </div>
+      <div style="font-size:18px;font-weight:900;margin-top:7px;">“世界是感觉的复合。”</div>
+      <div class="ftext" style="margin-top:4px;">把个体感觉置于对象存在的基础位置。</div>
+    </article>
+
+    <article data-s="5" class="fcard v" style="padding:12px 14px;border:3px solid #2b2622;border-radius:18px;box-shadow:5px 5px 0 #9B7EDE;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span class="ftag" style="background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">案例 B</span>
+        <span style="font-size:16px;font-weight:900;color:#9B7EDE;">客观唯心主义</span>
+      </div>
+      <div style="font-size:18px;font-weight:900;margin-top:7px;">“理念是现实事物的原型。”</div>
+      <div class="ftext" style="margin-top:4px;">把超个人理念视为具体事物的最终根据。</div>
+    </article>
+
+    <article data-s="6" class="fcard g" style="padding:12px 14px;border:3px solid #2b2622;border-radius:18px;box-shadow:5px 5px 0 #7CB342;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span class="ftag" style="background:#7CB342;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">案例 C</span>
+        <span style="font-size:16px;font-weight:900;color:#7CB342;">唯物主义</span>
+      </div>
+      <div style="font-size:18px;font-weight:900;margin-top:7px;">“意识是人脑对客观存在的反映。”</div>
+      <div class="ftext" style="margin-top:4px;">意识具有物质基础；自然界在人认识它以前已经存在。</div>
+    </article>
+  </div>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;position:relative;padding:22px 30px;box-sizing:border-box;background:#FFFDF7;overflow:hidden;">
+  <header data-s="1" style="position:absolute;left:30px;top:22px;right:30px;display:flex;align-items:flex-start;justify-content:space-between;gap:24px;z-index:10;">
+    <div style="max-width:68%;">
+      <div class="fkicker">CRITICAL EVALUATION · 批判性评价</div>
+      <div class="ftitle" style="margin-top:5px;">评价理论，要同时看见<em>贡献、限度与语境</em></div>
+      <div class="ftext" style="margin-top:6px;">哲学史不是“正确 / 错误”清单，而是围绕问题、论证和解释力展开的持续对话。</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:9px;padding:10px 14px;border:3px solid #2b2622;border-radius:18px;background:#F6D860;box-shadow:5px 5px 0 #2b2622;">
+      <span style="font-size:22px;font-weight:900;">不回避分歧</span>
+      <span style="font-size:24px;font-weight:900;color:#E8604C;">＋</span>
+      <span style="font-size:22px;font-weight:900;">不压扁思想</span>
+    </div>
+  </header>
+
+  <div style="position:absolute;left:30px;right:30px;top:124px;bottom:24px;border:3px solid #2b2622;border-radius:30px;background:#5b6470;overflow:hidden;box-shadow:7px 7px 0 #2b2622;">
+    <svg viewBox="0 0 1160 650" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;" aria-label="评价哲学理论的多维观察仪表盘">
+      <circle cx="580" cy="310" r="238" fill="#7FC8E8" stroke="#2b2622" stroke-width="5"></circle>
+      <circle cx="580" cy="310" r="182" fill="#F6D860" stroke="#2b2622" stroke-width="4" stroke-dasharray="11 10"></circle>
+      <circle cx="580" cy="310" r="108" fill="#FFFDF7" stroke="#2b2622" stroke-width="5"></circle>
+      <path d="M580 70 V202 M804 235 L682 276 M718 503 L644 398 M442 503 L516 398 M356 235 L478 276" fill="none" stroke="#2b2622" stroke-width="4" stroke-dasharray="9 9" opacity="0.7"></path>
+      <path d="M580 310 L580 122" fill="none" stroke="#E8604C" stroke-width="11" stroke-linecap="round"></path>
+      <circle cx="580" cy="310" r="19" fill="#E8604C" stroke="#2b2622" stroke-width="5"></circle>
+      <path d="M563 146 L580 118 L597 146" fill="#E8604C" stroke="#2b2622" stroke-width="4" stroke-linejoin="round"></path>
+
+      <g data-s="1">
+        <circle cx="580" cy="310" r="76" fill="#9B7EDE" stroke="#2b2622" stroke-width="4"></circle>
+        <path d="M547 283 Q580 246 613 283 Q580 320 547 283 Z" fill="#FFFDF7" stroke="#2b2622" stroke-width="4"></path>
+        <circle cx="580" cy="283" r="12" fill="#7FC8E8" stroke="#2b2622" stroke-width="3"></circle>
+      </g>
+
+      <g data-s="2">
+        <circle cx="580" cy="70" r="18" fill="#F4A259" stroke="#2b2622" stroke-width="4"></circle>
+      </g>
+      <g data-s="3">
+        <circle cx="808" cy="236" r="18" fill="#7CB342" stroke="#2b2622" stroke-width="4"></circle>
+      </g>
+      <g data-s="4">
+        <circle cx="721" cy="505" r="18" fill="#7FC8E8" stroke="#2b2622" stroke-width="4"></circle>
+      </g>
+      <g data-s="5">
+        <circle cx="439" cy="505" r="18" fill="#9B7EDE" stroke="#2b2622" stroke-width="4"></circle>
+      </g>
+      <g data-s="6">
+        <circle cx="352" cy="236" r="18" fill="#E8604C" stroke="#2b2622" stroke-width="4"></circle>
+      </g>
+    </svg>
+
+    <div data-s="1" style="position:absolute;left:50%;top:48%;width:190px;transform:translate(-50%,-50%);text-align:center;z-index:5;">
+      <div class="fkicker" style="color:#FFFDF7;">评价核心</div>
+      <div style="font-size:25px;font-weight:900;line-height:1.15;color:#FFFDF7;margin-top:53px;">理论说了什么？<br>理由是否成立？</div>
+      <div style="font-size:13px;font-weight:800;margin-top:8px;">从多维证据形成结论</div>
+    </div>
+
+    <article data-s="2" class="fcard o" style="position:absolute;left:39%;top:2%;width:22%;padding:11px 14px;border:3px solid #2b2622;border-radius:18px;text-align:center;box-shadow:5px 5px 0 #F4A259;box-sizing:border-box;z-index:5;">
+      <div class="fkicker">01 · 问题意识</div>
+      <div style="font-size:18px;font-weight:900;margin-top:3px;">它试图解决什么问题？</div>
+      <div class="ftext" style="margin-top:4px;">先理解理论回应的自然、认识、人或社会难题。</div>
+    </article>
+
+    <article data-s="3" class="fcard g" style="position:absolute;right:2.5%;top:18%;width:27%;padding:12px 15px;border:3px solid #2b2622;border-radius:18px;box-shadow:5px 5px 0 #7CB342;box-sizing:border-box;z-index:5;">
+      <div class="fkicker">02 · 解释力</div>
+      <div style="font-size:19px;font-weight:900;margin-top:3px;">能解释多大范围的现象？</div>
+      <div class="ftext" style="margin-top:5px;">检验它能否一致地说明<strong>自然、意识与社会</strong>，以及是否遗漏关键事实。</div>
+    </article>
+
+    <article data-s="4" class="fcard b" style="position:absolute;right:8%;bottom:5%;width:28%;padding:12px 15px;border:3px solid #2b2622;border-radius:18px;box-shadow:5px 5px 0 #7FC8E8;box-sizing:border-box;z-index:5;">
+      <div class="fkicker">03 · 证据与论证</div>
+      <div style="font-size:19px;font-weight:900;margin-top:3px;">结论由什么理由支撑？</div>
+      <div class="ftext" style="margin-top:5px;">考察推理是否连贯，是否过度依赖不可验证、不可反驳的前提。</div>
+    </article>
+
+    <article data-s="5" class="fcard v" style="position:absolute;left:8%;bottom:5%;width:28%;padding:12px 15px;border:3px solid #2b2622;border-radius:18px;box-shadow:5px 5px 0 #9B7EDE;box-sizing:border-box;z-index:5;">
+      <div class="fkicker">04 · 历史语境与影响</div>
+      <div style="font-size:19px;font-weight:900;margin-top:3px;">它为何在当时出现？</div>
+      <div class="ftext" style="margin-top:5px;">结合科学水平与社会背景，考察理论如何提出新问题并影响后续思想。</div>
+    </article>
+
+    <article data-s="6" style="position:absolute;left:2.5%;top:18%;width:27%;padding:12px 15px;border:3px solid #2b2622;border-radius:18px;background:#E8604C;color:#FFFDF7;box-shadow:5px 5px 0 #2b2622;box-sizing:border-box;z-index:5;">
+      <div class="fkicker" style="color:#FFFDF7;">05 · 贡献与限度</div>
+      <div style="font-size:19px;font-weight:900;margin-top:3px;">贡献不自动证明结论正确</div>
+      <div style="font-size:14px;line-height:1.4;margin-top:5px;">区分有启发的问题、方法与其本体论结论，同时指出解释困难和适用边界。</div>
+    </article>
+
+    <article data-s="6" style="position:absolute;left:2.5%;top:48%;width:25%;padding:11px 13px;border:3px dashed #F6D860;border-radius:16px;color:#FFFDF7;box-sizing:border-box;z-index:5;">
+      <div style="font-size:16px;font-weight:900;color:#F6D860;">评价禁区</div>
+      <div style="font-size:13px;line-height:1.45;margin-top:4px;">不诉诸权威，不因人物声望代替论证，也不只贴“荒谬”“落后”等贬义标签。</div>
+    </article>
+
+    <article data-s="6" style="position:absolute;right:2.5%;top:48%;width:25%;padding:11px 13px;border:3px dashed #F6D860;border-radius:16px;color:#FFFDF7;box-sizing:border-box;z-index:5;">
+      <div style="font-size:16px;font-weight:900;color:#F6D860;">表达要求</div>
+      <div style="font-size:13px;line-height:1.45;margin-top:4px;">指出具体命题、给出证据与推理，并允许他人追问、检验和讨论。</div>
+    </article>
+
+    <div data-s="7" style="position:absolute;left:30%;right:30%;bottom:3%;padding:10px 14px;border:3px solid #2b2622;border-radius:17px;background:#FFFDF7;text-align:center;box-shadow:5px 5px 0 #F6D860;z-index:7;">
+      <div class="fkicker">形成评价结论</div>
+      <div style="font-size:17px;font-weight:900;margin-top:3px;">有问题意识 · 有证据依据 · 有适用边界 · 可继续讨论</div>
+    </div>
+
+    <div data-s="7" style="position:absolute;left:31%;right:31%;top:4%;margin-top:72px;padding:9px 12px;border:3px solid #2b2622;border-radius:16px;background:#2b2622;color:#FFFDF7;text-align:center;font-size:14px;font-weight:900;z-index:6;">五个维度不是打分表，而是相互校验的评价视角</div>
+  </div>
+
+  <article data-s="7" style="position:absolute;left:50%;top:50%;width:330px;transform:translate(-50%,132px);padding:11px 14px;border:3px solid #2b2622;border-radius:17px;background:#F6D860;box-sizing:border-box;text-align:center;z-index:9;">
+    <div class="fkicker">示范评价 · 唯心主义</div>
+    <div class="ftext" style="margin-top:4px;"><strong>贡献：</strong>深化了主体性与观念结构研究。<br><strong>限度：</strong>精神绝对化后，客观世界的来源与独立性难以说明。</div>
+  </article>
+</div></div></section>
+<section class="page"><div class="freecanvas"><div style="height:100%;padding:20px 28px 22px;box-sizing:border-box;background:#FFFDF7;display:flex;flex-direction:column;gap:12px;overflow:hidden;">
+  <header data-s="1" style="display:flex;align-items:center;justify-content:space-between;gap:24px;flex:0 0 auto;">
+    <div style="min-width:0;max-width:76%;">
+      <div class="fkicker">REVIEW AND TRANSFER · 总结与迁移</div>
+      <div class="ftitle" style="margin-top:4px;">从定义辨析，走向<em>现实问题分析</em></div>
+      <div class="ftext" style="margin-top:5px;">真正掌握两大立场，不只是记住分类，而是能说明依据，并分析客观条件、意识活动与实践的关系。</div>
+    </div>
+    <div class="ftag" style="flex:0 0 auto;padding:10px 15px;background:#F6D860;border:3px solid #2b2622;box-shadow:4px 4px 0 #2b2622;font-weight:900;text-align:center;">终点不是标签<br>而是分析能力</div>
+  </header>
+
+  <div style="min-height:0;flex:1;display:grid;grid-template-rows:86px minmax(0,1fr) 118px;gap:11px;padding:13px;border:3px solid #2b2622;border-radius:28px;background:#7FC8E8;box-shadow:7px 7px 0 #2b2622;box-sizing:border-box;overflow:hidden;">
+    <div style="display:grid;grid-template-columns:1.45fr .9fr;gap:12px;min-height:0;">
+      <article data-s="1" style="min-width:0;padding:10px 15px;border:3px solid #2b2622;border-radius:18px;background:#FFFDF7;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:14px;box-sizing:border-box;">
+        <div style="width:54px;height:54px;border-radius:50%;background:#F4A259;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;">?</div>
+        <div style="min-width:0;">
+          <div class="fkicker">起点 · 哲学基本问题</div>
+          <div style="font-size:18px;font-weight:900;margin-top:2px;">物质与意识是什么关系？</div>
+          <div class="ftext" style="margin-top:3px;">第一方面：谁是第一性；第二方面：意识能否正确认识世界。</div>
+        </div>
+      </article>
+
+      <article data-s="2" style="min-width:0;padding:10px 14px;border:3px solid #2b2622;border-radius:18px;background:#2b2622;color:#FFFDF7;display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;">
+        <div style="min-width:0;">
+          <div class="fkicker" style="color:#F6D860;">迁移目的地</div>
+          <div style="font-size:18px;font-weight:900;margin-top:2px;">把概念带入真实情境</div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;flex:0 0 178px;">
+          <span class="ftag" style="padding:4px 7px;background:#7FC8E8;color:#2b2622;border:2px solid #FFFDF7;text-align:center;font-weight:900;">科技</span>
+          <span class="ftag" style="padding:4px 7px;background:#F4A259;color:#2b2622;border:2px solid #FFFDF7;text-align:center;font-weight:900;">教育</span>
+          <span class="ftag" style="padding:4px 7px;background:#9B7EDE;color:#FFFDF7;border:2px solid #FFFDF7;text-align:center;font-weight:900;">社会治理</span>
+          <span class="ftag" style="padding:4px 7px;background:#7CB342;color:#FFFDF7;border:2px solid #FFFDF7;text-align:center;font-weight:900;">个人成长</span>
+        </div>
+      </article>
+    </div>
+
+    <div style="position:relative;min-height:0;display:grid;grid-template-columns:1fr 1.08fr 1.08fr 1.15fr;gap:10px;align-items:stretch;">
+      <svg viewBox="0 0 1000 80" preserveAspectRatio="none" style="position:absolute;left:4%;right:4%;top:45%;width:92%;height:42px;z-index:0;overflow:visible;" aria-label="四级分析路径">
+        <path d="M20 40 H960" fill="none" stroke="#2b2622" stroke-width="8" stroke-linecap="round"></path>
+        <path d="M20 40 H960" fill="none" stroke="#F6D860" stroke-width="4" stroke-dasharray="15 11" stroke-linecap="round"></path>
+        <path d="M960 24 L990 40 L960 56 Z" fill="#F6D860" stroke="#2b2622" stroke-width="5" stroke-linejoin="round"></path>
+      </svg>
+
+      <article data-s="1" class="fcard g" style="position:relative;z-index:1;min-width:0;padding:13px;border:3px solid #2b2622;box-shadow:4px 4px 0 #7CB342;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="width:32px;height:32px;border-radius:50%;background:#7CB342;color:#FFFDF7;border:2px solid #2b2622;display:flex;align-items:center;justify-content:center;font-weight:900;">1</span>
+            <div class="fkicker">根本分歧</div>
+          </div>
+          <div style="font-size:18px;font-weight:900;margin-top:10px;">物质第一，还是精神第一？</div>
+          <div class="ftext" style="margin-top:7px;">唯物主义与唯心主义的主要分界，落在世界本原问题上。</div>
+        </div>
+        <div class="ftag" style="align-self:flex-start;background:#7CB342;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">先判断第一性</div>
+      </article>
+
+      <article data-s="1" class="fcard o" style="position:relative;z-index:1;min-width:0;padding:13px;border:3px solid #2b2622;box-shadow:4px 4px 0 #F4A259;box-sizing:border-box;display:flex;flex-direction:column;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="width:32px;height:32px;border-radius:50%;background:#F4A259;border:2px solid #2b2622;display:flex;align-items:center;justify-content:center;font-weight:900;">2</span>
+          <div class="fkicker">理论分支</div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px;">
+          <div style="padding:8px 5px;border:2px solid #2b2622;border-radius:11px;background:#7CB342;color:#FFFDF7;text-align:center;font-size:13px;font-weight:900;line-height:1.35;">朴素唯物主义<br>机械唯物主义<br>辩证唯物主义</div>
+          <div style="padding:8px 5px;border:2px solid #2b2622;border-radius:11px;background:#9B7EDE;color:#FFFDF7;text-align:center;font-size:13px;font-weight:900;line-height:1.35;">主观唯心主义<br>客观唯心主义</div>
+        </div>
+        <div class="ftext" style="margin-top:8px;">同一基本立场内部，也有不同历史形态和解释方式。</div>
+      </article>
+
+      <article data-s="2" class="fcard v" style="position:relative;z-index:1;min-width:0;padding:13px;border:3px solid #2b2622;box-shadow:4px 4px 0 #9B7EDE;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="width:32px;height:32px;border-radius:50%;background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;display:flex;align-items:center;justify-content:center;font-weight:900;">3</span>
+            <div class="fkicker">辩证关系</div>
+          </div>
+          <div style="margin-top:10px;padding:8px;border:2px solid #2b2622;border-radius:12px;background:#FFFDF7;text-align:center;font-size:17px;font-weight:900;">物质决定作用<br><span style="color:#E8604C;">↕</span><br>意识能动作用</div>
+        </div>
+        <div class="ftext" style="margin-top:7px;">意识有物质基础，又能形成目标、计划和策略，并通过人的实践影响现实。</div>
+      </article>
+
+      <article data-s="2" class="fcard y" style="position:relative;z-index:1;min-width:0;padding:13px;border:3px solid #2b2622;box-shadow:4px 4px 0 #F6D860;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="width:32px;height:32px;border-radius:50%;background:#F6D860;border:2px solid #2b2622;display:flex;align-items:center;justify-content:center;font-weight:900;">4</span>
+            <div class="fkicker">分析框架</div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:center;gap:5px;margin-top:14px;font-size:15px;font-weight:900;flex-wrap:wrap;">
+            <span class="ftag" style="background:#7FC8E8;border:2px solid #2b2622;">客观条件</span>
+            <span>→</span>
+            <span class="ftag" style="background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;">意识活动</span>
+            <span>→</span>
+            <span class="ftag" style="background:#F4A259;border:2px solid #2b2622;">实践</span>
+          </div>
+        </div>
+        <div class="ftext" style="margin-top:8px;text-align:center;">既尊重规律，又考察目标、意志、方法与行动效果。</div>
+      </article>
+    </div>
+
+    <article data-s="3" style="min-height:0;padding:10px 13px;border:3px solid #2b2622;border-radius:19px;background:#FFFDF7;display:grid;grid-template-columns:1.65fr 1fr .88fr;gap:13px;align-items:center;box-sizing:border-box;">
+      <div style="min-width:0;display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center;">
+        <div style="width:64px;height:64px;border-radius:50%;background:#E8604C;color:#FFFDF7;border:3px solid #2b2622;display:flex;align-items:center;justify-content:center;text-align:center;font-size:16px;font-weight:900;line-height:1.1;">综合<br>任务</div>
+        <div style="min-width:0;">
+          <div style="font-size:18px;font-weight:900;">选择一个现实案例，画出三者关系</div>
+          <div class="ftext" style="margin-top:4px;">例如学习成效：时间、资源与方法是客观条件；目标、意志与策略属于意识活动；持续学习和调整是实践过程。</div>
+        </div>
+      </div>
+
+      <div style="min-width:0;border-left:3px dashed #2b2622;padding-left:13px;">
+        <div class="fkicker">评价标准</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;">
+          <span class="ftag" style="padding:4px;text-align:center;background:#7CB342;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">概念准确</span>
+          <span class="ftag" style="padding:4px;text-align:center;background:#7FC8E8;border:2px solid #2b2622;font-weight:900;">依据明确</span>
+          <span class="ftag" style="padding:4px;text-align:center;background:#F4A259;border:2px solid #2b2622;font-weight:900;">论证完整</span>
+          <span class="ftag" style="padding:4px;text-align:center;background:#9B7EDE;color:#FFFDF7;border:2px solid #2b2622;font-weight:900;">避免绝对化</span>
+        </div>
+      </div>
+
+      <div style="min-width:0;padding:9px 11px;border:3px solid #2b2622;border-radius:15px;background:#E8604C;color:#FFFDF7;text-align:center;box-sizing:border-box;">
+        <div style="font-size:16px;font-weight:900;">别只给结论</div>
+        <div style="font-size:13px;line-height:1.35;margin-top:4px;">说明判断依据，并指出条件、意识和实践如何相互作用。</div>
+      </div>
+    </article>
+  </div>
+</div></div></section>
+        </div>
+      </div>
+      <div class="scrim" id="scrim"></div>
+      <div class="drawer" id="drawer">
+        <div class="dhead">课程目录</div>
+        <div class="dlist" id="dlist"></div>
+      </div>
+    </div>
+    <div class="tools">
+      <div class="tbtn" id="tToc" title="目录">
+        <svg viewBox="0 0 24 24" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
+      <div class="tbtn" id="tFull" title="全屏">
+        <svg viewBox="0 0 24 24" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h5M4 15v5h5M20 15v5h5"/></svg></div>
+    </div>
+  </div>
+  <div class="subbar">
+    <div class="dots" id="dots"></div>
+    <div class="bar">
+      <button class="btn" id="prev">上一页</button>
+      <button class="btn main" id="next">下一页</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const PAGES = [{"t": "哲学基本问题划分两大立场", "s": 2}, {"t": "“物质”与“意识”不能按日常含义理解", "s": 3}, {"t": "唯物主义主张物质先于并决定意识", "s": 4}, {"t": "唯物主义经历了由直观到辩证的发展", "s": 6}, {"t": "唯心主义把精神性因素置于本原位置", "s": 4}, {"t": "主观唯心主义以个体意识解释世界", "s": 5}, {"t": "客观唯心主义把超个人精神视为本原", "s": 5}, {"t": "两种立场的差异集中在本原、因果与认识路径", "s": 7}, {"t": "本体论立场与认识论立场不能混为一谈", "s": 6}, {"t": "物质决定意识不等于意识毫无作用", "s": 7}, {"t": "历史唯物主义把社会生活建立在实践基础上", "s": 8}, {"t": "日常语言最容易制造概念误判", "s": 5}, {"t": "立场判断必须落到命题和理由上", "s": 6}, {"t": "评价哲学理论需要兼顾贡献、限度与历史语境", "s": 7}, {"t": "从定义辨析走向现实问题分析", "s": 3}];
+const N=PAGES.length;
+const secs=[...document.querySelectorAll(".page")];
+const rail=document.getElementById("rail"),dots=document.getElementById("dots");
+const dlist=document.getElementById("dlist"),topPg=document.getElementById("topPg");
+const btnPrev=document.getElementById("prev"),btnNext=document.getElementById("next");
+let pi=0,si=1;
+secs.forEach((_,i)=>{
+  const ri=document.createElement("i");ri.onclick=()=>goPage(i);rail.appendChild(ri);
+  const d=document.createElement("div");d.className="ditem";
+  d.innerHTML="<b>"+String(i+1).padStart(2,"0")+"</b>"+PAGES[i].t;
+  d.onclick=()=>{goPage(i);closeDrawer();};dlist.appendChild(d);
+});
+function buildDots(){
+  const s=PAGES[pi].s;
+  dots.innerHTML="";
+  for(let k=1;k<=s;k++){const el=document.createElement("s");
+    if(k<=si)el.className="on";el.onclick=()=>{si=k;applyStep(true);};dots.appendChild(el);}
+}
+function dispOf(el){return getComputedStyle(el).display==="none"?"block":getComputedStyle(el).display;}
+function playIn(el,idx){
+  const cs=getComputedStyle(el);
+  el.style.display=(cs.display==="none"||cs.display==="inline")?"block":cs.display;
+  el.classList.add("show");
+  if(el._an)el._an.cancel();
+  el._an=el.animate(
+    [{opacity:0,transform:"translateY(16px)"},{opacity:1,transform:"translateY(0)"}],
+    {duration:520,easing:"cubic-bezier(.22,.7,.3,1)",delay:idx*90,fill:"both"});
+}
+function applyStep(instant){
+  const sec=secs[pi],incoming=[];
+  sec.querySelectorAll("[data-s]").forEach(el=>{
+    const on=(+el.dataset.s)<=si,has=el.classList.contains("show");
+    if(instant){
+      if(el._an){el._an.cancel();el._an=null;}
+      if(on){const cs=getComputedStyle(el);
+        el.style.display=(cs.display==="none"||cs.display==="inline")?"block":cs.display;
+        el.classList.add("show");}
+      else{el.classList.remove("show");el.style.display="none";}
+    }else if(on&&!has){incoming.push(el);}
+    else if(!on&&has){
+      if(el._an){el._an.cancel();el._an=null;}
+      el.classList.remove("show");el.style.display="none";}
+  });
+  incoming.forEach((el,idx)=>playIn(el,idx));
+  buildDots();updateNav();
+}
+function updateNav(){
+  const p=PAGES[pi];
+  btnPrev.disabled=(pi===0&&si===1);
+  btnNext.textContent=(pi===N-1&&si===p.s)?"完成":"下一页";
+  topPg.textContent=(pi+1)+" / "+N;
+  [...rail.children].forEach((el,i)=>el.classList.toggle("on",i===pi));
+  [...dlist.children].forEach((el,i)=>el.classList.toggle("on",i===pi));
+}
+function goPage(i){
+  if(i<0||i>=N)return;
+  pi=i;si=1;
+  secs.forEach((p,k)=>p.classList.toggle("active",k===i));
+  applyStep(true);
+}
+function next(){
+  const p=PAGES[pi];
+  if(si<p.s){si++;applyStep(false);return;}
+  if(pi<N-1){goPage(pi+1);return;}
+}
+function prev(){
+  if(si>1){si--;applyStep(false);return;}
+  if(pi>0){pi--;si=PAGES[pi].s;
+    secs.forEach((p,k)=>p.classList.toggle("active",k===pi));applyStep(true);}
+}
+btnNext.onclick=next;btnPrev.onclick=prev;
+document.addEventListener("keydown",e=>{
+  if(e.key==="ArrowRight")next();if(e.key==="ArrowLeft")prev();});
+const drawer=document.getElementById("drawer"),scrim=document.getElementById("scrim");
+function openDrawer(){drawer.classList.add("open");scrim.classList.add("on");}
+function closeDrawer(){drawer.classList.remove("open");scrim.classList.remove("on");}
+document.getElementById("tToc").onclick=openDrawer;scrim.onclick=closeDrawer;
+document.getElementById("tFull").onclick=()=>{
+  if(!document.fullscreenElement){document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();}
+  else{document.exitFullscreen&&document.exitFullscreen();}};
+goPage(0);
+</script>
+</body>
+</html>
