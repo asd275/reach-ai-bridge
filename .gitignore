@@ -30,3 +30,6 @@ pipeline/en-*.js
 pipeline/mk-course-en.js
 pipeline/mk-module-en.js
 pipeline/nonwei_native*.json
+
+# ============ 命令手册生成产物（手册本身归客户端仓库，桥仓库不存副本） ============
+tools/.generated/

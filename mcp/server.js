@@ -15,6 +15,29 @@ const CONTRACT = 'quiz-paper-identity/v1';
 
 const TOOLS = [
   {
+    name: 'reach_cli',
+    description:
+      '平台 CLI 全量命令入口（121 条子命令），覆盖班级/课程/课件/测验/课堂/成绩/广场/智能体等全部业务动作，适合复杂、多步任务。'
+      + '用法：cmd 传命令名，args 传参数数组（和命令行一致，支持 --yes/--dry/--json 这类旗标）。'
+      + '常用命令：courses（我的课程）、course <courseId>（课程详情）、structure <courseId> <manifest.json>（重排骨架）、'
+      + 'create-course <名称> <学段> <年级> <学科>、delete-course <courseId>、publish-deck <ids.json>、publish-quiz <courseId> <nodeId>、'
+      + 'quiz-draft <courseId> <nodeId>、deck-doc <ids.json>、classes/class-create/class-add-student、board/board-stu（课堂）、'
+      + 'gc/gc-publish（课程广场）、assessments（测评）、agents/agent-set（智能体）、changes（变更记录）。'
+      + '不确定有哪些命令时，cmd 传 help 会返回完整命令表（从文件头注释输出）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cmd: { type: 'string', description: '子命令名，如 courses / course / create-course；传 help 看全部' },
+        args: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '位置参数与旗标，按命令行顺序，如 ["<courseId>","--yes"]'
+        }
+      },
+      required: ['cmd']
+    }
+  },
+  {
     name: 'reach_api',
     description: '带登录态调 teacher.reachacademy.cn 接口。小接口用它；响应超过约 80KB 会堵死通道，改用它下面的专用工具。',
     inputSchema: {
@@ -220,6 +243,32 @@ function runTool(script, args) {
   });
 }
 
+/** 跑平台 CLI（121 条子命令）：platform-client.js <cmd> [...args] */
+function runCli(cmd, args) {
+  if (cmd === 'help' || cmd === 'list') {
+    const doc = path.join(TOOLS_DIR, 'commands.md');
+    try {
+      return Promise.resolve({ ok: true, cmd: 'help', doc: fs.readFileSync(doc, 'utf8') });
+    } catch (e) {
+      return Promise.resolve({ ok: false, cmd: 'help', err: '命令手册缺失：' + doc });
+    }
+  }
+  const argv = [path.join(TOOLS_DIR, 'platform-client.js'), cmd, ...(Array.isArray(args) ? args : [])];
+  return new Promise(resolve => {
+    execFile(NODE, argv, {
+      timeout: 300000,
+      maxBuffer: 8 << 20,
+      env: { ...process.env, REACH_BRIDGE: process.env.REACH_BRIDGE || 'http://127.0.0.1:8787' }
+    }, (err, stdout, stderr) => resolve({
+      ok: !err,
+      cmd,
+      args: argv.slice(2),
+      out: (stdout || '').trim(),
+      err: (stderr || '').trim() || (err ? err.message : '')
+    }));
+  });
+}
+
 /* -------- 测验 -------- */
 
 function richText(txt) {
@@ -375,6 +424,8 @@ async function prepDelete({ courseId, runId }) {
 
 async function call(name, a) {
   switch (name) {
+    case 'reach_cli':
+      return await runCli(a.cmd, a.args);
     case 'reach_api':
       return await api(a.path, a.method || 'GET', a.body, a.headers);
     case 'reach_dom': {

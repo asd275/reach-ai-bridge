@@ -63,8 +63,12 @@ async function api(reqPath, { method = 'GET', body, headers = {}, timeout = 9000
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- 课程 ----------
-const courseGet = id => api(`/api/teacher/courses/${id}`);
-const courseList = () => api('/api/teacher/courses');
+// 课程主数据在 `/teacher/courses/*`（无 /api 前缀）；带 /api 的只有测验/视频/批阅等子域。
+// 早先这里写成 /api/teacher/courses/...，实测返回的是前端页面 HTML（404 路由），拿不到数据。
+const courseGet = id => courseConfiguration(id);
+// 课程列表没有 /teacher/courses 这种 GET，真实分页接口是 portal 的 track-catalog；
+// 注意 pageSize 上限 30，传 50/100 服务端会返回空（total=undefined）。
+const courseList = (opts = {}) => trackCatalog({ collection: 'created', page: 1, pageSize: 30, ...opts });
 const courseStructurePut = (courseId, nodes, expectedLockVersion) =>
   api(`/api/portal/teacher/courses/${courseId}/structure`, {
     method: 'PUT', body: { nodes, expectedLockVersion }
@@ -2271,9 +2275,11 @@ if (require.main === module) {
       }
       case 'courses': {
         const r = await courseList();
-        const list = (r.data && (r.data.items || r.data.courses || r.data)) || r;
+        // track-catalog 直接返回 { items, total }（已 unwrap），兼容旧的 .data 包裹形态
+        const list = (r && (r.items || r.courses)) || (r.data && (r.data.items || r.data.courses || r.data)) || r;
         (Array.isArray(list) ? list : []).forEach(c =>
-          console.log(`${c.id || c.courseId}\t${c.title || c.name}\t${c.subject || ''}`));
+          console.log(`${c.courseId || c.id}\t${c.title || c.name || ''}\t${c.gradeLevel || c.subject || ''}\t${(c.nodes || []).length} 模块`));
+        if (!Array.isArray(list) || !list.length) console.log(`（共 ${r.total ?? 0} 个课程，列表为空或需翻页）`);
         break;
       }
       case 'publish-deck': {
@@ -2611,12 +2617,13 @@ if (require.main === module) {
         }).sort((x, y) => (x.hour - y.hour) || (x.phase - y.phase) || (x.sortKey - y.sortKey));
         const nodes = order.map((n, i) => ({
           courseNodeId: n.courseNodeId, nodeType: n.nodeType,
-          parentNodeId: null, sortKey: (i + 1) * 1024
+          parentNodeId: n.parentNodeId ?? null, sortKey: (i + 1) * 1024
         }));
         const r = await api(`/api/portal/teacher/courses/${a1}/structure`, {
           method: 'PUT', body: { nodes, expectedLockVersion: mf.lockVersion }
         });
         console.log(`status=${r.status} lockVersion→${r.data?.lockVersion}`);
+        if (r.status !== 200) console.log('响应:', JSON.stringify(r.data).slice(0, 300));
         break;
       }
       case 'deck-doc': {
@@ -2641,7 +2648,7 @@ if (require.main === module) {
         const r = await projectStudents(p.id);
         const items = r.items || [];
         console.log(`班级 ${p.name} 共 ${items.length} 人`);
-        items.forEach(s => console.log(`  ${s.displayName}\t${s.studentNo || '-'}\t${s.membershipStatus || ''}`));
+        items.forEach(s => console.log(`  ${s.displayName}\t${s.studentId || '-'}\t学号${s.studentNo || '-'}\t${s.membershipStatus || ''}`));
         break;
       }
       case 'progress': {
@@ -2977,11 +2984,18 @@ if (require.main === module) {
         break;
       }
       case 'track-policy': {
-        // track-policy <trackId> [--changes=on|off] [--main-seq=on|off] [--self-seq=on|off] [--page-seq=on|off]
-        if (!a1) { console.log('用法: track-policy <trackId> [--changes=on] [--main-seq=on] [--self-seq=off] [--page-seq=on]'); break; }
+        // track-policy <trackId> [--changes=on|off] [--main-seq=on|off] [--self-seq=on|off] [--page-seq=on|off] [--dry]
+        // 注意：这是「改」，不是查。未传字段沿用平台现值，不会清空；只看现值加 --dry。
+        if (!a1) { console.log('用法: track-policy <trackId> [--changes=on] [--main-seq=on] [--self-seq=off] [--page-seq=on] [--dry]'); break; }
         const args = process.argv.slice(2);
         const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.split('=')[1] : undefined; };
         const b = v => v === undefined ? undefined : /^(on|true|1|yes)$/i.test(v);
+        if (args.includes('--dry')) {
+          const arr = await trackArrangement(a1);
+          const pp = arr.learningSettings?.planPolicy || {};
+          console.log(`现值 changes=${pp.allowStudentChanges} mainSeq=${pp.mainTrackSequential} selfSeq=${pp.selfStudySequential} pageSeq=${pp.coursewarePageSequential}`);
+          break;
+        }
         const r = await trackPolicy(a1, {
           allowStudentChanges: b(opt('changes')),
           mainTrackSequential: b(opt('main-seq')),
@@ -2997,20 +3011,32 @@ if (require.main === module) {
         if (!a2) { console.log('用法: track-save <trackId> <body.json>'); break; }
         const raw = JSON.parse(fs.readFileSync(a2, 'utf8'));
         const cur = await trackArrangement(a1);
-        const pp = cur.learningSettings?.planPolicy || {};
-        const body = raw.stages || raw.selfStudy ? raw : {
-          baseline: raw.baseline || cur.baseline,
-          removedTemplateEntryIds: raw.removedTemplateEntryIds || [],
-          deadlineOverrides: raw.deadlineOverrides || [],
-          selfStudy: raw.selfStudy || cur.selfStudyTrack,
-          coursewarePagePolicies: raw.coursewarePagePolicies || [],
-          learningSettingsIntent: raw.learningSettingsIntent || 'keep',
-          policy: raw.policy || {
-            allowStudentChanges: pp.allowStudentChanges,
-            mainTrackSequential: pp.mainTrackSequential,
-            selfStudySequential: pp.selfStudySequential
-          }
+        const pp = cur.learningSettings?.planPolicy || cur.learningSettings || {};
+        // policy 现值以 assignment-policy 为准（不是本地 arrangement 缓存）。
+        const ap = (await api(`${TRACKS_BASE}/${a1}/assignment-policy`).then(unwrap1).catch(() => null)) || {};
+        const policy = raw.policy || {
+          allowStudentChanges: ap.allowStudentChanges ?? pp.allowStudentChanges ?? false,
+          mainTrackSequential: ap.mainTrackSequential ?? pp.mainTrackSequential ?? false,
+          selfStudySequential: ap.selfStudySequential ?? pp.selfStudySequential ?? false,
+          ...(ap.coursewarePageSequential !== undefined ? { coursewarePageSequential: ap.coursewarePageSequential } : {})
         };
+        let body;
+        if (raw.stages || raw.selfStudy) {
+          body = raw;
+        } else {
+          body = {
+            baseline: raw.baseline || cur.baseline,
+            removedTemplateEntryIds: raw.removedTemplateEntryIds || [],
+            deadlineOverrides: raw.deadlineOverrides || [],
+            selfStudy: raw.selfStudy || cur.selfStudyTrack,
+            coursewarePagePolicies: raw.coursewarePagePolicies || []
+          };
+          // 平台合法值只有 keep|independent|follow（详见报错正则）。
+          // 传 policy 时不能用 keep（会被判「保持设置却改了有效值」），
+          // 因此默认按 independent 写入现值。
+          body.learningSettingsIntent = raw.learningSettingsIntent || 'independent';
+          body.policy = policy;
+        }
         const r = await trackArrangementSave(a1, body);
         console.log('PUT arrangement →', r.status, (r.data && r.data.message) || 'ok');
         break;
@@ -3049,18 +3075,39 @@ if (require.main === module) {
         break;
       }
       case 'track-stage-add': {
-        // track-stage-add <templateId> <阶段序号|阶段名> <courseId> <courseNodeId> [--title=] [--type=] [--minutes=] [--day=]
-        if (!a4) { console.log('用法: track-stage-add <templateId> <阶段> <courseId> <courseNodeId> [--title=] [--type=]'); break; }
+        // track-stage-add <templateId> <阶段序号|阶段名> <courseId> <courseNodeId> [--title=] [--type=] [--minutes=] [--day=] [--dry] [--force-topology]
+        // 直接 PUT 模板会被平台 422 拒（"阶段已有 N 个模块"这类结构校验），
+        // 正途是 update-preview -> update-confirm，因此这里复用 templateEdit。
+        if (!a4) { console.log('用法: track-stage-add <templateId> <阶段> <courseId> <courseNodeId> [--title=] [--type=] [--dry]'); break; }
         const args = process.argv.slice(2);
         const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
-        const r = await trackStageAdd(a1, a2, {
-          courseId: a3, courseNodeId: a4,
+        const full = await defaultTrack(a1);
+        const stages = templateStagesFrom(full);
+        const idx = Number.isInteger(Number(a2)) && String(Number(a2)) === String(a2)
+          ? Number(a2) - 1
+          : stages.findIndex(s => s.title === a2 || s.title.includes(String(a2)));
+        if (idx < 0 || idx >= stages.length) { console.log(`找不到阶段 ${a2}（现有：${stages.map(s => s.title).join(' / ')}）`); break; }
+        const g = stages[idx];
+        g.modules.push({
+          courseId: a3,
+          courseOrganizationId: orgId(),
+          courseNodeId: a4,
+          courseKey: a3,
+          usageKey: a4,
+          moduleOrder: g.modules.length,
           moduleType: opt('type') || 'reach-deck',
-          moduleTitle: opt('title') || '新模块',
+          titleSnapshot: opt('title') || '新模块',
           estimatedMinutes: Number(opt('minutes') || 20),
           stageDay: Number(opt('day') || 1)
         });
-        console.log('PUT →', r.status, `阶段「${r.stage}」现有 ${r.moduleCount} 个模块`);
+        const r = await templateEdit(a1, { stages }, { dry: args.includes('--dry'), forceTopology: args.includes('--force-topology') });
+        if (!r.ok) { console.log('失败', r.step, r.status, r.error || '', r.hint || ''); break; }
+        if (r.dry) {
+          const pv = r.preview || {};
+          console.log(`dry：影响计划 ${pv.affectedActivePlanCount} / 轨道 ${pv.affectedActiveTrackCount}，拓扑变化 ${pv.topologyAffectingChange}`);
+          break;
+        }
+        console.log(`已加模块到阶段「${g.title}」，现 ${g.modules.length} 个`);
         break;
       }
       case 'track-catalog': {
@@ -3186,7 +3233,7 @@ if (require.main === module) {
         const r = await trackPage({ pageSize: 50 });
         const items = r.items || [];
         console.log(`学生轨道 ${r.total ?? items.length} 条`);
-        items.forEach(t => console.log(`  ${t.studentName}\t${t.projectName}\t${t.name}\t${t.completedModules}/${t.totalModules}\t${t.lock ? t.lock.state : ''}`));
+        items.forEach(t => console.log(`  ${t.id || t.trackId || '-'}\t${t.studentName}\t${t.projectName}\t${t.name}\t${t.completedModules}/${t.totalModules}\t${t.lock ? t.lock.state : ''}`));
         break;
       }
       case 'track': {
@@ -3282,6 +3329,7 @@ if (require.main === module) {
       }
       case 'voice-stat': {
         const v = await voiceStatus(a1);
+        if (!v) { console.log(`找不到音色 ${a1}`); break; }
         console.log(`${v.id} ${v.displayName} 状态 ${v.status} 同意 ${v.consentStatus} 成功时间 ${v.activatedAt || '-'} 失败码 ${v.failureCode || '-'}`);
         break;
       }
@@ -3359,6 +3407,7 @@ if (require.main === module) {
       case 'tt-slot-add': {
         // tt-slot-add <课表id> <星期1-7> <HH:mm> <HH:mm> <时段名>
         if (!a4) { console.log('用法: tt-slot-add <课表id> <1-7> <08:00> <08:45> <时段名>'); break; }
+        const a5 = process.argv.slice(3)[4];   // argv[2] 是命令名，位置参数从 slice(3) 起算
         const r = await timetableSlotAdd(a1, { weekday: Number(a2), startTime: a3, endTime: a4, title: a5 || '未命名' });
         console.log(`已加时段 周${r.weekday} ${r.startTime}-${r.endTime} ${r.title}  (${r.id})`);
         break;
@@ -3405,8 +3454,10 @@ if (require.main === module) {
         const setQ = args.filter(x => x.startsWith('--q=')).map(x => x.slice(4));
         const comment = (args.find(x => x.startsWith('--comment=')) || '').slice(10);
         const dry = args.includes('--dry');
-        const dr = await reviewDraftGet(a1);
+        const dr = await reviewDraftGet(a1).catch(() => null);
+        if (!dr) { console.log(`找不到该提交（submissionId=${a1}）`); break; }
         const base = dr.draft && dr.draft.state === 'editing' ? dr.draft.content : dr.official;
+        if (!base || !base.result) { console.log(`该提交没有可批阅的答题内容（submissionId=${a1}）`); break; }
         const content = JSON.parse(JSON.stringify(base));
         const qs = (content.result && content.result.questions) || [];
         let changed = 0;
@@ -3493,6 +3544,23 @@ if (require.main === module) {
       case 'tree': {
         const nav = await draftNavigation(a1);
         const rows = buildTree(nav);
+        // --ids：输出每个模块的 6 字段 ids，可直接存成 json 喂给 deck-doc / pages / narration / preview / publish-deck
+        if (process.argv.includes('--ids')) {
+          const out = rows
+            .filter(n => n.moduleId && n.moduleVersionId)
+            .map(n => ({
+              organizationId: n.moduleOrganizationId || nav.organizationId,
+              courseId: nav.courseId,
+              courseWorkspaceType: 'draft',
+              courseNodeId: n.courseNodeId,
+              moduleId: n.moduleId,
+              moduleVersionId: n.moduleVersionId,
+              title: n.moduleTitle || n.title,
+              moduleType: n.moduleType
+            }));
+          console.log(JSON.stringify(out, null, 1));
+          break;
+        }
         console.log(`课程 ${nav.code || nav.courseId} · lockVersion ${nav.workspace.lockVersion} · ${rows.length} 个节点`);
         for (const n of rows) {
           const pad = '  '.repeat(n.depth);
@@ -3541,8 +3609,27 @@ if (require.main === module) {
         break;
       }
       case 'publish-node': {
-        const r = await publishNode(a1, a2);
-        console.log(`发布 ✓ ${JSON.stringify(r).slice(0, 200)}`);
+        // publish-node <courseId> <courseNodeId>
+        // 通用 publish-module 对 quiz 会报 expectedContentDigest is required，
+        // 因此按模块类型分派到专用发布接口。
+        const nav = await draftNavigation(a1);
+        const n = (nav.nodes || []).find(x => x.courseNodeId === a2);
+        if (!n) { console.log('找不到节点', a2); break; }
+        if (n.moduleType === 'quiz') {
+          const r = await quizPublish(a1, a2);
+          console.log(`发布 ✓ quiz status=${r.status} v${r.data?.versionNo ?? '?'} digest=${(r.digest || '').slice(0, 12)}`);
+        } else if (n.moduleType === 'reach-deck') {
+          const ids = {
+            organizationId: n.moduleOrganizationId || orgId(),
+            courseId: a1, courseWorkspaceType: 'draft', courseNodeId: a2,
+            moduleId: n.moduleId, moduleVersionId: n.moduleVersionId
+          };
+          const r = await deckPublish(ids);
+          console.log(`发布 ✓ deck status=${r.status} v${r.data?.versionNo ?? '?'}`);
+        } else {
+          const r = await publishNode(a1, a2);
+          console.log(`发布 ✓ ${JSON.stringify(r).slice(0, 200)}`);
+        }
         break;
       }
       // ---------- 内容自检 / 讲稿 / 预览 / 风险 ----------
