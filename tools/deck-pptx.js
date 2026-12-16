@@ -67,12 +67,13 @@ function parseNdjson(text) {
 (async () => {
   const buf = fs.readFileSync(filePath);
   const file = { buf, path: filePath };
+  const KEY = crypto.randomUUID(); // 与前端一致：预检和应用共用同一次幂等键，服务端据此比对候选
   console.log(`PPTX ${(buf.length / 1024 / 1024).toFixed(2)}MB mode=${MODE}${AFTER ? ' after=' + AFTER : ''}`);
 
   const pre = await bridge('upload', {
     path: `/api/reach-deck/imports/pptx/preflight?${qs()}`, method: 'POST',
     ...multipart({ mode: MODE, ...(MODE === 'insert-after' ? { afterPageId: AFTER || '' } : {}) }, file),
-    headers: { 'idempotency-key': crypto.randomUUID() }
+    headers: { 'idempotency-key': KEY }
   });
   const raw = extractRaw(pre);
   const nd = parseNdjson(raw);
@@ -97,8 +98,6 @@ function parseNdjson(text) {
   if (!pf.canApply && !pf.canApplyDegraded) { console.log('不可应用，停止'); return; }
 
   const applyFields = {
-    applicationId: pf.applicationId,
-    importerVersion: pf.importerVersion,
     mode: MODE,
     ...(MODE === 'insert-after' ? { afterPageId: AFTER || '' } : {}),
     sourceDigest: pf.sourceDigest,
@@ -114,10 +113,16 @@ function parseNdjson(text) {
   }
   if (!pf.canApply && pf.canApplyDegraded) applyFields.acceptDegraded = '1';
 
+  // 应用前核对一次当前身份，避免“目标已变”这类服务端拒绝
+  const cur = await bridge('api', { path: `/api/reach-deck/workspace?${qs()}`, method: 'GET' }, 60000);
+  const curData = (cur.result && cur.result.data) || {};
+  console.log('当前 draftRevision=', curData.draftRevision, 'contentDigest=', curData.contentDigest);
+  console.log('预检 targetIdentity=', pf.targetIdentity && pf.targetIdentity.draftRevision, pf.targetIdentity && pf.targetIdentity.contentDigest);
+
   const ap = await bridge('upload', {
     path: `/api/reach-deck/imports/pptx/apply?${qs()}`, method: 'POST',
     ...multipart(applyFields, file),
-    headers: { 'idempotency-key': crypto.randomUUID() }
+    headers: { 'idempotency-key': KEY }
   }, 600000);
   const ab = extractRaw(ap);
   const and = parseNdjson(ab);
