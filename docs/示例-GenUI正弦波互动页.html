@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>正弦波的三个旋钮</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(1200px 600px at 15% -10%, #eef3ff 0%, #f7f8fb 45%, #f2f4f8 100%);
+    color: #1b2233; display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .wrap { width: 100%; max-width: 1000px; }
+  header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: .5px; }
+  .sub { font-size: 13px; color: #6b7591; }
+  .card {
+    background: #fff; border-radius: 18px; padding: 16px 20px 12px;
+    box-shadow: 0 18px 45px rgba(31, 48, 92, .10), 0 2px 6px rgba(31, 48, 92, .06);
+  }
+  .formula {
+    font-family: "Cambria Math", Georgia, serif; font-size: 26px; text-align: center;
+    color: #1d3f8f; margin: 2px 0 10px; letter-spacing: .5px;
+  }
+  .formula .hlt { color: #d9480f; }
+  canvas { width: 100%; height: 255px; display: block; border-radius: 12px; background: #fbfcfe; }
+  .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+  .knob { background: #f4f6fc; border-radius: 12px; padding: 10px 12px; }
+  .knob .row { display: flex; justify-content: space-between; font-size: 13px; color: #465073; }
+  .knob .val { font-weight: 700; color: #1d3f8f; font-family: "Cambria Math", Georgia, serif; }
+  input[type=range] { width: 100%; accent-color: #2f6fed; margin: 8px 0 2px; }
+  .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 12.5px; color: #6b7591; }
+  button {
+    border: 0; background: #2f6fed; color: #fff; padding: 8px 16px; border-radius: 999px;
+    font-size: 13px; cursor: pointer; box-shadow: 0 6px 16px rgba(47,111,237,.28);
+  }
+  button:active { transform: translateY(1px); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>正弦波的三个旋钮</h1>
+    <span class="sub">拖动滑杆，看振幅、周期、相位怎么改变图像</span>
+  </header>
+
+  <div class="card">
+    <div class="formula" id="formula"></div>
+    <canvas id="cv"></canvas>
+
+    <div class="controls">
+      <div class="knob">
+        <div class="row"><span>振幅 A（纵向拉高）</span><span class="val" id="vA">1.0</span></div>
+        <input type="range" id="A" min="0.4" max="3" step="0.05" value="1">
+      </div>
+      <div class="knob">
+        <div class="row"><span>角频率 ω（横向压缩）</span><span class="val" id="vW">1.0</span></div>
+        <input type="range" id="W" min="0.4" max="4" step="0.05" value="1">
+      </div>
+      <div class="knob">
+        <div class="row"><span>初相 φ（左右平移）</span><span class="val" id="vP">0°</span></div>
+        <input type="range" id="P" min="-180" max="180" step="5" value="0">
+      </div>
+    </div>
+
+    <div class="foot">
+      <span id="hint">周期 T = 2π/ω ≈ 6.28</span>
+      <button id="reset">恢复默认</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var cv = document.getElementById('cv');
+  var ctx = cv.getContext('2d');
+  var formulaEl = document.getElementById('formula');
+  var hintEl = document.getElementById('hint');
+  var A = document.getElementById('A'), W = document.getElementById('W'), P = document.getElementById('P');
+  var vA = document.getElementById('vA'), vW = document.getElementById('vW'), vP = document.getElementById('vP');
+
+  var dpr = window.devicePixelRatio || 1;
+  function resize() {
+    var w = cv.clientWidth || 900, h = cv.clientHeight || 300;
+    cv.width = w * dpr; cv.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  function fmt(n) { return (Math.round(n * 100) / 100).toFixed(2); }
+
+  function draw() {
+    var a = parseFloat(A.value), w = parseFloat(W.value), ph = parseFloat(P.value) * Math.PI / 180;
+    var W0 = cv.clientWidth || 900, H0 = cv.clientHeight || 300;
+    var padL = 46, padR = 18, padT = 16, padB = 28;
+    var x0 = padL, x1 = W0 - padR, y0 = padT, y1 = H0 - padB;
+    var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+
+    ctx.clearRect(0, 0, W0, H0);
+
+    // 网格
+    ctx.strokeStyle = '#e6eaf4'; ctx.lineWidth = 1;
+    for (var gx = x0; gx <= x1; gx += (x1 - x0) / 8) {
+      ctx.beginPath(); ctx.moveTo(gx, y0); ctx.lineTo(gx, y1); ctx.stroke();
+    }
+    for (var gy = y0; gy <= y1; gy += (y1 - y0) / 6) {
+      ctx.beginPath(); ctx.moveTo(x0, gy); ctx.lineTo(x1, gy); ctx.stroke();
+    }
+
+    // 轴
+    ctx.strokeStyle = '#b9c2d8'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(x0, cy); ctx.lineTo(x1, cy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, y0); ctx.lineTo(cx, y1); ctx.stroke();
+
+    // 标尺：x 轴刻度 π/2 一格
+    ctx.fillStyle = '#93a0bd'; ctx.font = '12px "Cambria Math", Georgia, serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    var unitPx = (x1 - x0) / (4 * Math.PI);   // 横轴显示 -2π..2π
+    [-2, -1, 1, 2].forEach(function (k) {
+      var px = cx + k * Math.PI * unitPx;
+      ctx.fillText((k < 0 ? '−' : '') + (Math.abs(k) === 1 ? 'π' : Math.abs(k) + 'π'), px, cy + 6);
+    });
+
+    // 曲线
+    var ampPx = ((y1 - y0) / 2 - 12) / 3;   // A 最大 3 时不越界
+    ctx.strokeStyle = '#2f6fed'; ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    for (var px2 = x0; px2 <= x1; px2 += 1) {
+      var xVal = (px2 - cx) / unitPx;       // 弧度
+      var yVal = a * Math.sin(w * xVal + ph) * ampPx;
+      var py = cy - yVal;
+      if (px2 === x0) ctx.moveTo(px2, py); else ctx.lineTo(px2, py);
+    }
+    ctx.stroke();
+
+    // 振幅标线
+    var topY = cy - a * ampPx;
+    ctx.strokeStyle = 'rgba(217,72,15,.55)'; ctx.lineWidth = 1.2; ctx.setLineDash([6, 5]);
+    ctx.beginPath(); ctx.moveTo(x0, topY); ctx.lineTo(x1, topY); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0, cy + (cy - topY)); ctx.lineTo(x1, cy + (cy - topY)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#d9480f'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.fillText('y = ' + fmt(a), x0 + 6, topY - 3);
+
+    // 提示文字
+    var T = 2 * Math.PI / w;
+    hintEl.textContent = '周期 T = 2π/ω ≈ ' + fmt(T);
+    formulaEl.innerHTML = 'y = <span class="hlt">' + fmt(a) + '</span> · sin(' +
+      fmt(w) + 'x' + (ph >= 0 ? ' + ' : ' − ') + Math.abs(parseFloat(P.value)) + '°)';
+    vA.textContent = fmt(a);
+    vW.textContent = fmt(w);
+    vP.textContent = parseFloat(P.value) + '°';
+  }
+
+  [A, W, P].forEach(function (el) { el.addEventListener('input', draw); });
+  document.getElementById('reset').addEventListener('click', function () {
+    A.value = 1; W.value = 1; P.value = 0; draw();
+  });
+  window.addEventListener('resize', resize);
+  resize();
+
+  // 平台就绪信号：必须在初始化事件里发一次，否则编辑器会报"一直未发出就绪信号"
+  var readySent = false;
+  function sendReady() {
+    if (readySent) return;
+    if (window.ReachInteractive && typeof window.ReachInteractive.ready === 'function') {
+      readySent = true;
+      try { window.ReachInteractive.ready({}); } catch (e) { /* 忽略 */ }
+    }
+  }
+  window.addEventListener('reach-interactive-initialize', sendReady, { once: true });
+  // 有些环境不派发该事件，兜底再试几次
+  var tries = 0;
+  var timer = setInterval(function () {
+    tries++;
+    sendReady();
+    if (readySent || tries > 20) clearInterval(timer);
+  }, 200);
+})();
+</script>
+</body>
+</html>
+
