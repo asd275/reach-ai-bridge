@@ -311,7 +311,7 @@ const srSave = (courseId, nodeId, content, moduleVersionId, expectedContentDiges
     body: expectedContentDigest
       ? { content, moduleVersionId, expectedContentDigest, ...extra }
       : { content, moduleVersionId, ...extra },
-    timeout: 60000
+    timeout: 240000
   }).then(r => {
     const env = r.data || {};
     if (r.status !== 200 || env.code !== 0) {
