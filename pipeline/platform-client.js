@@ -444,6 +444,16 @@ const quizFillDoc = (text, answers = []) => {
   };
 };
 
+// 题干还原成纯文本：空位节点统一写成 ___，用于「只改答案不改题干」时重建 blanks
+const quizBlankTextOf = q => {
+  const walk = n => {
+    if (!n) return '';
+    if (n.type === 'quizBlank' || n.type === 'blank') return '___';
+    if (n.type === 'text') return String(n.text || '');
+    return (n.content || []).map(walk).join('');
+  };
+  return walk(q.question);
+};
 const QUIZ_SETTINGS_DEFAULT = {
   scoring_enabled: true,
   mastery_enabled: false,
@@ -680,14 +690,33 @@ async function quizUpdateQuestion(courseId, nodeId, ref, patch) {
   const idx = /^\d+$/.test(String(ref)) ? Number(ref) - 1 : qs.findIndex(q => q.id === ref);
   if (idx < 0 || idx >= qs.length) throw new Error(`找不到题目 ${ref}（共 ${qs.length} 题）`);
   const q = { ...qs[idx] };
-  if (patch.stem !== undefined) q.question = quizDoc(patch.stem);
+  const isFill = /^(fill_in_the_blank|fill|blank|fill_in_blank)$/.test(String(patch.type || q.question_type));
+  // 填空题的题干不能当普通文本写：必须重建 quizBlank/blanks 对，否则写出的是空壳题。
+  // 老式填空题（旧 marker + 顶层 answer，平台长期兼容保存的那种）在这里顺手升级成 blanks 结构，
+  // 答案优先取已有 blanks，其次取顶层 answer。
+  if (isFill && (patch.stem !== undefined || patch.answer !== undefined)) {
+    const oldAnswers = (q.blanks || []).length
+      ? q.blanks.map(b => quizDocText(b.answer))
+      : (Array.isArray(q.answer) ? q.answer.map(x => String(x)) : []);
+    const stem = patch.stem !== undefined ? patch.stem : null;
+    const fp = quizFillDoc(stem !== null ? stem : quizBlankTextOf(q), patch.answer !== undefined ? patch.answer : oldAnswers);
+    q.question = fp.question;
+    q.blanks = fp.blanks.map((b, i) => {
+      const keep = (q.blanks || [])[i];
+      return keep && keep.id && keep.answer ? { ...b, id: keep.id, answer: patch.answer !== undefined ? b.answer : keep.answer } : b;
+    });
+    q.answer = [];
+    q.has_answer = q.blanks.some(b => quizDocText(b.answer));
+  } else {
+    if (patch.stem !== undefined) q.question = quizDoc(patch.stem);
+    if (patch.answer !== undefined) { q.answer = patch.answer; q.has_answer = patch.answer.length > 0; }
+  }
   if (patch.analysis !== undefined) q.analysis = quizDoc(patch.analysis);
   if (patch.points !== undefined) { q.points = Number(patch.points); q.unscored = false; }
   if (patch.feedback !== undefined) q.feedback_requirements = quizDoc(patch.feedback);
   if (patch.options !== undefined) {
     q.options = patch.options.map((t, i) => ({ label: quizDoc(t), value: String.fromCharCode(65 + i) }));
   }
-  if (patch.answer !== undefined) { q.answer = patch.answer; q.has_answer = patch.answer.length > 0; }
   if (patch.type !== undefined) q.question_type = patch.type;
   const next = qs.slice(); next[idx] = q;
   const saved = await quizSaveContent(courseId, nodeId, { ...o.content, questions: next }, o.digest);
