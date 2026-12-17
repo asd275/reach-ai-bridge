@@ -118,13 +118,27 @@ const renameNode = (courseId, courseNodeId, title) => {
     }));
 };
 
-/** 删除：模块走 remove-module action；章/节走 DELETE（非空会报 not_empty） */
-async function deleteNode(courseId, courseNodeId) {
+/** 删除：模块走 remove-module action；章/节走 DELETE。
+ * 平台对非空章/节不会报 not_empty，而是**静默级联删除**其下所有子节点（实测 FAIL-005），
+ * 所以这里先数子树，非空就拒绝，必须显式 --yes-cascade 才放行。 */
+async function deleteNode(courseId, courseNodeId, { cascade = false } = {}) {
   const nav = await draftNavigation(courseId);
-  const n = (nav.nodes || []).find(x => x.courseNodeId === courseNodeId);
+  const all = nav.nodes || [];
+  const n = all.find(x => x.courseNodeId === courseNodeId);
   if (!n) throw new Error('找不到节点 ' + courseNodeId);
   if (n.nodeType === 'module') {
     return structureOp(courseId, { action: 'remove-module', courseNodeId });
+  }
+  // 收集子树（章/节都可能有子孙）
+  const children = [];
+  const walk = id => all.filter(x => (x.parentNodeId || null) === id)
+    .forEach(c => { children.push(c); walk(c.courseNodeId); });
+  walk(courseNodeId);
+  if (children.length && !cascade) {
+    const lines = children.map(c => `  ${c.nodeType === 'module' ? (c.moduleType || 'module') : c.nodeType}  ${c.courseNodeId}  ${c.moduleTitle || c.title || '(无标题)'}`);
+    const err = new Error(`该${n.nodeType === 'chapter' ? '章' : '节'}下还有 ${children.length} 个节点，平台会静默级联删除：\n${lines.join('\n')}\n确认要连子节点一起删，请加 --yes-cascade`);
+    err.cascadeChildren = children;
+    throw err;
   }
   return structureOp(courseId, {
     courseNodeId, expectedLockVersion: nav.workspace.lockVersion
@@ -291,12 +305,12 @@ async function quizPublish(courseId, nodeId, digest) {
 // 「按日期筛选题目」是纯前端行为（只改可见性，不改配置），对应命令里就是 --day 过滤显示。
 const SR_DAYS = [1, 3, 7, 15, 30, 60];
 
-const srSave = (courseId, nodeId, content, moduleVersionId, expectedContentDigest) =>
+const srSave = (courseId, nodeId, content, moduleVersionId, expectedContentDigest, extra = {}) =>
   api(`/api/teacher/quiz/courses/${courseId}/nodes/${nodeId}/draft`, {
     method: 'PUT',
     body: expectedContentDigest
-      ? { content, moduleVersionId, expectedContentDigest }
-      : { content, moduleVersionId },
+      ? { content, moduleVersionId, expectedContentDigest, ...extra }
+      : { content, moduleVersionId, ...extra },
     timeout: 60000
   }).then(r => {
     const env = r.data || {};
@@ -338,9 +352,24 @@ function firstText(q) {
 }
 
 /**
- * 设某道根题的复习日期。qRef 可以是 1 起的序号，也可以是题目 id。
- * days 必须是 SR_DAYS 的子集。
+ * 给间隔复习模块补上 spaced_review 段（FAIL-012）。
+ * 现状：qz-add 建出来的骨架没有 spaced_review，sr-set 又要求它已存在，形成死锁。
+ * 这里按「每道根题一条 assignment」补全，默认 1/3/7 天。
  */
+async function srInit(courseId, nodeId, days = [1, 3, 7]) {
+  const bad = days.filter(d => !SR_DAYS.includes(Number(d)));
+  if (bad.length) throw new Error(`复习日期只能是 ${SR_DAYS.join('/')}，收到 ${bad.join(',')}`);
+  const d = await quizDraft(courseId, nodeId);
+  const c = d.content;
+  if (!c || !(c.questions || []).length) throw new Error('草稿里还没有题目，先用 qz-add 加题再 sr-init');
+  const roots = (c.questions || []).filter(q => !q.parent_question_id);
+  const sr = {
+    version: 1,
+    assignments: roots.map(q => ({ root_question_id: q.id, review_days: [...new Set(days.map(Number))].sort((a, b) => a - b) }))
+  };
+  const saved = await srSave(courseId, nodeId, { ...c, spaced_review: sr }, d.moduleVersionId, d.contentDigest);
+  return { assigned: roots.length, contentDigest: saved.contentDigest };
+}
 async function srSetDays(courseId, nodeId, qRef, days) {
   const bad = days.filter(d => !SR_DAYS.includes(Number(d)));
   if (bad.length) throw new Error(`复习日期只能是 ${SR_DAYS.join('/')}，收到 ${bad.join(',')}`);
@@ -379,6 +408,16 @@ const QUIZ_TYPES = ['single_choice', 'multiple_choice', 'fill_in_the_blank', 'cl
 
 const quizDoc = text => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: String(text) }] }] });
 const quizEmptyDoc = () => ({ type: 'doc', content: [{ type: 'paragraph' }] });
+// 填空题题干：用 3 个以上下划线当空位占位，切成 text / blank 交替节点（FAIL-017）
+const quizFillDoc = text => {
+  const parts = String(text).split(/_{3,}/);
+  const nodes = [];
+  parts.forEach((p, i) => {
+    if (p) nodes.push({ type: 'text', text: p });
+    if (i < parts.length - 1) nodes.push({ type: 'blank', id: `blank-${i + 1}` });
+  });
+  return { type: 'doc', content: [{ type: 'paragraph', content: nodes.length ? nodes : [{ type: 'text', text: '' }] }] };
+};
 
 const QUIZ_SETTINGS_DEFAULT = {
   scoring_enabled: true,
@@ -408,12 +447,13 @@ function quizMakeQuestion({ type = 'single_choice', stem = '', options, answer, 
     : type === 'single_choice' || type === 'multiple_choice'
       ? ['A', 'B', 'C', 'D'].map(v => ({ label: quizDoc(''), value: v }))
       : undefined;
+  const isFill = /^(fill_in_the_blank|fill|blank|fill_in_blank)$/.test(String(type));
   const q = {
     id,
     question_type: type,
     question_index: 0,
     points: Number(points),
-    question: quizDoc(stem),
+    question: isFill ? quizFillDoc(stem) : quizDoc(stem),
     unscored: false,
     has_answer: !!(answer && answer.length),
     answer: answer || [],
@@ -474,11 +514,22 @@ function quizSettingsView(content) {
   };
 }
 
-/** 改设置开关（浅合并到 settings） */
+/** 改设置开关（浅合并到 settings）
+ * 两个实测规则：
+ * ① 重新开启 AI 批阅时，body 顶层必须带 feedforwardEnableIntent:true（否则平台拒绝，FAIL-013）
+ * ② 改外层 unlock 等待分钟时，各附卷内层的 unlock_delay_minutes 要同步，否则两处不一致（FAIL-015）
+ */
 async function quizPatchSettings(courseId, nodeId, patch) {
   const o = await quizOpenContent(courseId, nodeId);
-  const content = { ...o.content, settings: { ...o.content.settings, ...patch } };
-  return quizSaveContent(courseId, nodeId, content, o.digest);
+  const settings = { ...o.content.settings, ...patch };
+  if (patch.mastery_unlock_delay_minutes !== undefined) {
+    settings.mastery_variants = (settings.mastery_variants || []).map(v => ({
+      ...v, unlock_delay_minutes: Number(patch.mastery_unlock_delay_minutes)
+    }));
+  }
+  const content = { ...o.content, settings };
+  const extra = patch.feedforward_enabled === true ? { feedforwardEnableIntent: true } : {};
+  return srSave(courseId, nodeId, content, o.moduleVersionId, o.digest ?? null, extra);
 }
 
 /**
@@ -1530,7 +1581,7 @@ async function courseUpdateSettings(courseId, patch = {}) {
   if (patch.stage) { cls.stage = patch.stage; cls.stageMode = cls.stageMode || 'preset'; }
   if (patch.grade) cls.gradeLevel = patch.grade;
   if (patch.subject) { cls.subjectCode = patch.subject; cls.subjectMode = cls.subjectMode || 'preset'; }
-  if (patch.stage || patch.subject) summary = patchSummary(s.summary, { stage: patch.stage, subject: patch.subject });
+  if (patch.summary === undefined && (patch.stage || patch.subject)) summary = patchSummary(s.summary, { stage: patch.stage, subject: patch.subject });
 
   const body = {
     action: 'update-settings',
@@ -1916,7 +1967,16 @@ const voiceTrain = (id, { assetId, demoText, denoise = false, languageCode }) =>
       ...(demoText ? { demoText } : {}),
       ...(languageCode ? { languageCode } : {})
     }
-  }).then(unwrap1);
+  }).then(unwrap1).then(d => {
+    // 接口在「音色不存在 / 没有可用槽位」时可能回 200 但 data 为空，
+    // 以前会在这里 .id 直接 TypeError（FAIL-010），改成明确业务错误
+    if (!d || !d.id) {
+      const e = new Error('VOICE_NOT_FOUND：训练未受理（data 为空）。先跑 voice-list / voice-stat 确认 voiceId 存在且有剩余训练次数与槽位');
+      e.code = 'VOICE_NOT_FOUND';
+      throw e;
+    }
+    return d;
+  });
 const voiceStatus = id => api(`${VOICE}/${id}/status`, { method: 'POST', body: {} }).then(unwrap1);
 const voiceDeleteRequest = id =>
   api(`${VOICE}/${id}/deletion-request`, { method: 'POST', body: {} }).then(unwrap1);
@@ -2307,7 +2367,7 @@ if (require.main === module) {
           console.log(` ${i + 1}. [${q.question_type}] ${q.points}分 ${firstText(q) || '（空题干）'}`);
         });
         (c.settings.mastery_variants || []).forEach((v, i) => {
-          console.log(` 附卷${i + 1}「${v.title}」${(v.questions || []).length} 题`);
+          console.log(` 附卷${i + 1}「${v.title || '(无标题)'}」${(v.questions || []).length} 题`);
         });
         break;
       }
@@ -2357,6 +2417,7 @@ if (require.main === module) {
         const specs = JSON.parse(fs.readFileSync(a4, 'utf8'));
         const r = await quizAddVariant(a1, a2, a3, specs);
         console.log('已加附卷', r.variantId, '共', r.total, '份，本卷', r.questionCount, '题');
+        console.log('注意：平台不持久化新建附卷的标题（new Quiz papers must not persist authoring titles），第 3 个参数「' + a3 + '」已忽略，回读时该卷 title 为空是预期行为（FAIL-014）');
         break;
       }
       case 'qz-add': {
@@ -2374,6 +2435,7 @@ if (require.main === module) {
         const patch = {};
         if (opt('stem') !== undefined) patch.stem = opt('stem');
         if (opt('analysis') !== undefined) patch.analysis = opt('analysis');
+        if (opt('feedback') !== undefined) patch.feedback = opt('feedback');
         if (opt('points') !== undefined) patch.points = opt('points');
         if (opt('answer') !== undefined) patch.answer = opt('answer').split(',').map(x => x.trim()).filter(Boolean);
         if (opt('options') !== undefined) patch.options = opt('options').split('|');
@@ -2575,6 +2637,15 @@ if (require.main === module) {
         console.log(`第 ${o.q} 题 → 天数 ${res.days.join('/')}  摘要 ${res.contentDigest}`);
         break;
       }
+      case 'sr-init': {
+        // sr-init <courseId> <nodeId> [--days=1,3,7]
+        // 间隔复习模块草稿里没有 spaced_review 时用它补骨架（FAIL-012），之后才能 sr-set
+        const daysArg = (process.argv.slice(2).find(x => /^--days=/.test(x)) || '').replace('--days=', '');
+        const days = daysArg ? daysArg.split(',').map(x => x.trim()).filter(Boolean) : [1, 3, 7];
+        const res = await srInit(a1, a2, days);
+        console.log(`已给 ${res.assigned} 道根题补上 spaced_review，天数 ${days.join('/')}，摘要 ${res.contentDigest}`);
+        break;
+      }
       case 'quiz-draft': {
         const r = await api(`/api/teacher/quiz/courses/${a1}/nodes/${a2}/draft`);
         const d = unwrap(r);
@@ -2610,8 +2681,10 @@ if (require.main === module) {
         break;
       }
       case 'structure': {
-        const mf = JSON.parse(fs.readFileSync(a2, 'utf8'));
-        const order = mf.nodes.map(n => {
+        // --by=array：完全照 manifest 数组顺序下发 sortKey（平台会丢掉请求里的顺序，只有这个模式才可能保序）
+        const byArray = process.argv.slice(2).includes('--by=array');
+        const mf = JSON.parse(fs.readFileSync(a2, 'utf8').replace(/^\uFEFF/, ''));
+        const order = byArray ? mf.nodes : mf.nodes.map(n => {
           const h = (n.title.match(/第\s*(\d+)\s*课时/) || [])[1];
           return { ...n, hour: h ? +h : 999, phase: n.moduleType === 'quiz' ? 1 : 0 };
         }).sort((x, y) => (x.hour - y.hour) || (x.phase - y.phase) || (x.sortKey - y.sortKey));
@@ -2656,7 +2729,10 @@ if (require.main === module) {
         const arr = Array.isArray(list) ? list : list.items || [];
         for (const p of (a1 ? arr.filter(x => x.name === a1 || x.id === a1) : arr)) {
           const r = await projectProgress(p.id);
-          console.log(`${p.name}\t${r.overallProgressPercent}%`);
+          // 空班（无学生/无内容）时平台返回 null，不是 0（FAIL-002）
+          const pct = r.overallProgressPercent === null || r.overallProgressPercent === undefined
+            ? '0%（空班，平台原始值 null）' : `${r.overallProgressPercent}%`;
+          console.log(`${p.name}\t${pct}`);
         }
         break;
       }
@@ -2851,8 +2927,16 @@ if (require.main === module) {
             const msg = r.errors.map(e => (typeof e === 'string' ? e : (e && (e.message || e.code)) || JSON.stringify(e))).join('；');
             console.log(`  第 ${r.location?.row} 行（${r.classification}）：${msg}`);
           });
-        if (st.invalid > 0 && !process.argv.includes('--force')) {
-          console.log('存在无效行，已停止（加 --force 可只导入有效行）');
+        // 平台把「学生已在班级中」的行也算成 invalid（classification=INVALID），
+        // 但那不是脏数据，只是重复行。这类行不该阻止导入其余有效行（FAIL-003）。
+        const dupRe = /already in this class|already in the class|已在该班|已在班级/i;
+        const rowMsg = r => (r.errors || []).map(e => (typeof e === 'string' ? e : (e && (e.message || e.code)) || '')).join('；');
+        const effectiveInvalid = (d.rows || []).filter(r => (r.errors || []).length && !dupRe.test(rowMsg(r))).length;
+        if (st.invalid > 0 && effectiveInvalid === 0) {
+          console.log(`无效 ${st.invalid} 行全部是「已在班级中」，按已存在处理，继续导入`);
+        }
+        if (effectiveInvalid > 0 && !process.argv.includes('--force')) {
+          console.log(`存在 ${effectiveInvalid} 行真实无效数据，已停止（加 --force 可只导入有效行）`);
           break;
         }
         if (process.argv.includes('--dry')) { console.log('--dry：仅预览，未写入'); break; }
@@ -3594,7 +3678,7 @@ if (require.main === module) {
         break;
       }
       case 'rm-node': {
-        const r = await deleteNode(a1, a2);
+        const r = await deleteNode(a1, a2, { cascade: process.argv.slice(2).includes('--yes-cascade') });
         console.log(`删除 ✓ ${a2} (${r.nodeType}) lock=${r.lockVersion ?? ''}`);
         break;
       }
