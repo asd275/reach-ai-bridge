@@ -49,17 +49,42 @@ async function pickTab(tabId) {
   return tabs[0].id;
 }
 
-/* ---------- 静默工作标签页：独立最小化窗口，不抢焦点、不占标签栏 ---------- */
+/* ---------- 静默工作标签页：独立离屏窗口，不抢焦点、不占标签栏 ----------
+   ⚠ 不能用 state:'minimized'：最小化窗口里的标签页渲染被 Chrome 冻住，
+   chrome.scripting.executeScript 会一直挂着，所有 api 调用最后都变「等待插件超时」。
+   改成「普通窗口 + 移到屏幕外」，渲染照常跑，用户屏幕上看不见。 */
+const OFFSCREEN = { left: -2400, top: 0, width: 1280, height: 900 };
+
+/** 保证标签页所在窗口是可渲染的正常窗口（不是最小化）；只有静默窗口才移出屏幕 */
+async function ensureRenderable(tabId) {
+  try {
+    const t = await chrome.tabs.get(tabId);
+    const w = await chrome.windows.get(t.windowId);
+    if (w.state === 'minimized') {
+      await chrome.windows.update(w.id, { state: 'normal', focused: false });
+    }
+    const { autoWin } = await chrome.storage.local.get('autoWin');
+    if (autoWin && w.id === autoWin) {
+      await chrome.windows.update(w.id, { focused: false, ...OFFSCREEN });
+    }
+  } catch (e) { }
+}
+
 async function ensureAutoTab(url) {
   const { autoWin } = await chrome.storage.local.get('autoWin');
   let winId = autoWin || null;
   if (winId) {
     try { await chrome.windows.get(winId); } catch (e) { winId = null; }
   }
+  if (winId) {
+    // 老版本留下的是最小化窗口，这里顺手恢复成离屏正常窗口，否则标签页会被冻住
+    try { await chrome.windows.update(winId, { state: 'normal', focused: false, ...OFFSCREEN }); } catch (e) { }
+  }
   if (!winId) {
-    const win = await chrome.windows.create({ url, state: 'minimized', focused: false });
+    const win = await chrome.windows.create({ url, state: 'normal', focused: false, ...OFFSCREEN });
     winId = win.id;
     await chrome.storage.local.set({ autoWin: winId });
+    try { await chrome.windows.update(winId, { state: 'normal', focused: false, ...OFFSCREEN }); } catch (e) { }
     return { id: win.tabs[0].id, url, windowId: winId, created: true };
   }
   const tabs = await chrome.tabs.query({ windowId: winId });
@@ -327,6 +352,7 @@ async function handle(method, p) {
   // 流式读取：有的接口边推送边保持连接，常规 fetch 永远等不到结尾，这里读到上限就主动断开
   if (method === 'stream') {
     const tabId = await pickTab(p.tabId);
+    await ensureRenderable(tabId);
     const out = await chrome.scripting.executeScript({
       target: { tabId },
       world: 'ISOLATED',
@@ -379,6 +405,7 @@ async function handle(method, p) {
 
   if (method === 'api') {
     const tabId = await pickTab(p.tabId);
+    await ensureRenderable(tabId);
     const out = await chrome.scripting.executeScript({
       target: { tabId },
       world: 'ISOLATED',
@@ -412,6 +439,7 @@ async function handle(method, p) {
   // 参数：{ path, sink: 'E:\\插件\\cache\\x.json', method?, headers?, body?, maxMs?, maxBytes?, chunkChars? }
   if (method === 'download') {
     const tabId = await pickTab(p.tabId);
+    await ensureRenderable(tabId);
     if (!p.sink) throw new Error('download 需要 sink（落盘的绝对路径）');
     const out = await chrome.scripting.executeScript({
       target: { tabId },

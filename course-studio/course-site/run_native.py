@@ -30,6 +30,7 @@ def _find_renderer():
 
 
 RENDERER = _find_renderer()
+NODE = os.environ.get("NODE_BIN") or "node"
 
 
 def render(pages, topic, outfile):
@@ -39,7 +40,7 @@ def render(pages, topic, outfile):
     inp = outfile.replace(".json", ".src.json")
     with open(inp, "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)
-    r = subprocess.run(["node", RENDERER, inp, outfile],
+    r = subprocess.run([NODE, RENDERER, inp, outfile],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise RuntimeError("渲染失败：%s" % (r.stderr or r.stdout)[-1500:])
