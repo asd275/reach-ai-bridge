@@ -352,22 +352,22 @@ function firstText(q) {
 }
 
 /**
- * 给间隔复习模块补上 spaced_review 段（FAIL-012）。
- * 现状：qz-add 建出来的骨架没有 spaced_review，sr-set 又要求它已存在，形成死锁。
- * 这里按「每道根题一条 assignment」补全，默认 1/3/7 天。
+ * 给间隔复习模块补上 spaced_review 段（FAIL-012，1218 重做）。
+ * 实测（_run/probe_sr.js / probe_sr2.js）：平台每次保存都必须带覆盖全部根题的 assignments，
+ * 且 questions 不允许为空 —— 所以「空模块先写 assignments、再加题」这条路根本走不通，
+ * 正确姿势是加题时就带上 assignments（qz-add 已自动做），sr-init 只负责给历史遗留的
+ * 有题但没 spaced_review 的草稿补一段。
  */
 async function srInit(courseId, nodeId, days = [1, 3, 7]) {
   const bad = days.filter(d => !SR_DAYS.includes(Number(d)));
   if (bad.length) throw new Error(`复习日期只能是 ${SR_DAYS.join('/')}，收到 ${bad.join(',')}`);
-  const d = await quizDraft(courseId, nodeId);
-  const c = d.content;
-  if (!c || !(c.questions || []).length) throw new Error('草稿里还没有题目，先用 qz-add 加题再 sr-init');
-  const roots = (c.questions || []).filter(q => !q.parent_question_id);
-  const sr = {
-    version: 1,
-    assignments: roots.map(q => ({ root_question_id: q.id, review_days: [...new Set(days.map(Number))].sort((a, b) => a - b) }))
-  };
-  const saved = await srSave(courseId, nodeId, { ...c, spaced_review: sr }, d.moduleVersionId, d.contentDigest);
+  const o = await quizOpenContent(courseId, nodeId);
+  const roots = (o.content.questions || []).filter(q => !q.parent_question_id);
+  if (!roots.length) {
+    throw new Error('这个间隔复习模块还没有题目，平台不允许空题保存。先用 qz-add 加第一道题——'
+      + '对间隔复习模块 qz-add 会自动带上 assignments，不用再跑 sr-init');
+  }
+  const saved = await quizSaveContent(courseId, nodeId, o.content, o.digest, { srDays: days });
   return { assigned: roots.length, contentDigest: saved.contentDigest };
 }
 async function srSetDays(courseId, nodeId, qRef, days) {
@@ -380,12 +380,13 @@ async function srSetDays(courseId, nodeId, qRef, days) {
   const target = /^\d+$/.test(String(qRef)) ? qs[Number(qRef) - 1] : qs.find(q => q.id === qRef);
   if (!target) throw new Error(`找不到第 ${qRef} 题（共 ${qs.length} 题）`);
   const want = [...new Set(days.map(Number))].sort((a, b) => a - b);
+  const norm = srNormalizeContent(c);
   const sr = {
-    ...c.spaced_review,
-    assignments: c.spaced_review.assignments.map(a =>
+    ...norm,
+    assignments: norm.assignments.map(a =>
       a.root_question_id === target.id ? { ...a, review_days: want } : a)
   };
-  const saved = await srSave(courseId, nodeId, { ...c, spaced_review: sr }, d.moduleVersionId, d.contentDigest);
+  const saved = await quizSaveContent(courseId, nodeId, { ...c, spaced_review: sr }, d.contentDigest);
   return { questionId: target.id, days: want, contentDigest: saved.contentDigest };
 }
 
@@ -408,15 +409,39 @@ const QUIZ_TYPES = ['single_choice', 'multiple_choice', 'fill_in_the_blank', 'cl
 
 const quizDoc = text => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: String(text) }] }] });
 const quizEmptyDoc = () => ({ type: 'doc', content: [{ type: 'paragraph' }] });
-// 填空题题干：用 3 个以上下划线当空位占位，切成 text / blank 交替节点（FAIL-017）
-const quizFillDoc = text => {
+const quizDocText = d => {
+  const walk = n => !n ? '' : n.type === 'text' ? String(n.text || '') : (n.content || []).map(walk).join('');
+  return walk(d).trim();
+};
+// 填空题（FAIL-017，实测结论见 _run/probe_fill6.js）：
+//   平台不认「题干里的 blank 节点 + 顶层 answer」，它要的是
+//   ① 题干里放内联节点 { type:'quizBlank', attrs:{ id, blankIndex } }（camelCase，缺 blankIndex 直接 400）
+//   ② 题级 blanks:[{ id, blank_index, answer: 富文本 }]，空位 id 与内联节点一一对应
+//   ③ 顶层 answer 必须为空数组、has_answer 与 blanks 里的答案保持一致
+//   ④ 题干里 >=3 个连续下划线视作一个空位；没有下划线时按 answers 的个数补空位
+const quizFillDoc = (text, answers = []) => {
   const parts = String(text).split(/_{3,}/);
+  const gaps = parts.length - 1;
+  const need = gaps || Math.max(answers.length, 1);
+  const ids = [];
   const nodes = [];
-  parts.forEach((p, i) => {
-    if (p) nodes.push({ type: 'text', text: p });
-    if (i < parts.length - 1) nodes.push({ type: 'blank', id: `blank-${i + 1}` });
-  });
-  return { type: 'doc', content: [{ type: 'paragraph', content: nodes.length ? nodes : [{ type: 'text', text: '' }] }] };
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i]) nodes.push({ type: 'text', text: parts[i] });
+    if (i < parts.length - 1 || (!gaps && i === parts.length - 1 && !ids.length)) {
+      const id = `b-${crypto.randomBytes(4).toString('hex')}`;
+      ids.push(id);
+      nodes.push({ type: 'quizBlank', attrs: { id, blankIndex: ids.length } });
+    }
+  }
+  while (ids.length < need) {
+    const id = `b-${crypto.randomBytes(4).toString('hex')}`;
+    ids.push(id);
+    nodes.push({ type: 'quizBlank', attrs: { id, blankIndex: ids.length } });
+  }
+  return {
+    question: { type: 'doc', content: [{ type: 'paragraph', content: nodes.length ? nodes : [{ type: 'text', text: '' }] }] },
+    blanks: ids.map((id, i) => ({ id, blank_index: i + 1, answer: quizDoc(String((answers || [])[i] ?? '')) }))
+  };
 };
 
 const QUIZ_SETTINGS_DEFAULT = {
@@ -448,15 +473,16 @@ function quizMakeQuestion({ type = 'single_choice', stem = '', options, answer, 
       ? ['A', 'B', 'C', 'D'].map(v => ({ label: quizDoc(''), value: v }))
       : undefined;
   const isFill = /^(fill_in_the_blank|fill|blank|fill_in_blank)$/.test(String(type));
+  const fill = isFill ? quizFillDoc(stem, answer) : null;
   const q = {
     id,
     question_type: type,
     question_index: 0,
     points: Number(points),
-    question: isFill ? quizFillDoc(stem) : quizDoc(stem),
+    question: isFill ? fill.question : quizDoc(stem),
     unscored: false,
-    has_answer: !!(answer && answer.length),
-    answer: answer || [],
+    has_answer: isFill ? fill.blanks.some(b => quizDocText(b.answer)) : !!(answer && answer.length),
+    answer: isFill ? [] : (answer || []),
     analysis: analysis ? quizDoc(analysis) : quizEmptyDoc(),
     analysis_attachments: [],
     question_attachments: [],
@@ -464,15 +490,54 @@ function quizMakeQuestion({ type = 'single_choice', stem = '', options, answer, 
     cognitive_schema: quizEmptyDoc(),
     sub_problems: subProblems || []
   };
+  if (fill) q.blanks = fill.blanks;
   if (labels) q.options = labels;
   return q;
 }
 
+/** 模块类型（带缓存）：间隔复习模块要特殊处理 spaced_review，得先知道这个节点是什么模块 */
+const nodeTypeCache = new Map();
+async function nodeModuleType(courseId, nodeId) {
+  const key = `${courseId}:${nodeId}`;
+  if (nodeTypeCache.has(key)) return nodeTypeCache.get(key);
+  let type = null;
+  try {
+    const rows = buildTree(await draftNavigation(courseId));
+    const hit = rows.find(n => n.courseNodeId === nodeId);
+    type = hit ? (hit.moduleType || hit.nodeType || null) : null;
+  } catch { type = null; }
+  nodeTypeCache.set(key, type);
+  return type;
+}
+
+/** 间隔复习：按当前根题集合重算 assignments，老题保留原天数、新题给默认天数
+ * 平台规则（_run/probe_sr2.js 实测）：间隔复习模块**每次保存**都必须带覆盖全部根题恰好一次的
+ * spaced_review.assignments，漏一次就 400；而且 questions 不能为空数组。 */
+function srNormalizeContent(content, { days = SR_DAYS.slice(0, 3) } = {}) {
+  const sr = content.spaced_review || {};
+  const old = new Map(((sr.assignments) || []).map(a => [a.root_question_id, a.review_days]));
+  const roots = (content.questions || []).filter(q => !q.parent_question_id);
+  const assignments = roots.map(q => ({
+    root_question_id: q.id,
+    review_days: [...new Set(old.get(q.id) || days.map(Number))].sort((a, b) => a - b)
+  }));
+  return { ...sr, version: sr.version || 1, assignments };
+}
+
 /** 首次保存用：content 为空对象时不能带 expectedContentDigest */
-async function quizSaveContent(courseId, nodeId, content, digest) {
+async function quizSaveContent(courseId, nodeId, content, digest, { bodyExtra, srDays } = {}) {
   const d = await quizDraft(courseId, nodeId);
   const mv = d.moduleVersionId;
-  const saved = await srSave(courseId, nodeId, content, mv, digest ?? d.contentDigest ?? null);
+  const type = await nodeModuleType(courseId, nodeId);
+  const isSpaced = !!content.spaced_review || /spaced/i.test(String(type || ''));
+  let body = content;
+  if (isSpaced) {
+    if (!(content.questions || []).length) {
+      throw new Error('间隔复习模块不允许空题：平台拒绝 questions must be a non-empty array，先加至少一道题再保存');
+    }
+    body = { ...content, spaced_review: srNormalizeContent(content, { days: srDays }) };
+  }
+  const saved = await srSave(courseId, nodeId, body, mv, digest ?? d.contentDigest ?? null, bodyExtra || {});
   return saved;
 }
 
@@ -515,21 +580,23 @@ function quizSettingsView(content) {
 }
 
 /** 改设置开关（浅合并到 settings）
- * 两个实测规则：
+ * 两条实测规则：
  * ① 重新开启 AI 批阅时，body 顶层必须带 feedforwardEnableIntent:true（否则平台拒绝，FAIL-013）
- * ② 改外层 unlock 等待分钟时，各附卷内层的 unlock_delay_minutes 要同步，否则两处不一致（FAIL-015）
+ * ② 外层 unlock 与附卷内层 unlock 是两个独立字段：只改外层时内层保持原值，否则会毁掉
+ *    每份附卷各自的等待时长（1218 回归指出的副作用）。要全部拉平得显式传 syncVariantUnlock。
  */
 async function quizPatchSettings(courseId, nodeId, patch) {
+  const { syncVariantUnlock, ...settingsPatch } = patch;
   const o = await quizOpenContent(courseId, nodeId);
-  const settings = { ...o.content.settings, ...patch };
-  if (patch.mastery_unlock_delay_minutes !== undefined) {
+  const settings = { ...o.content.settings, ...settingsPatch };
+  if (syncVariantUnlock && settingsPatch.mastery_unlock_delay_minutes !== undefined) {
     settings.mastery_variants = (settings.mastery_variants || []).map(v => ({
-      ...v, unlock_delay_minutes: Number(patch.mastery_unlock_delay_minutes)
+      ...v, unlock_delay_minutes: Number(settingsPatch.mastery_unlock_delay_minutes)
     }));
   }
   const content = { ...o.content, settings };
-  const extra = patch.feedforward_enabled === true ? { feedforwardEnableIntent: true } : {};
-  return srSave(courseId, nodeId, content, o.moduleVersionId, o.digest ?? null, extra);
+  const extra = settingsPatch.feedforward_enabled === true ? { feedforwardEnableIntent: true } : {};
+  return quizSaveContent(courseId, nodeId, content, o.digest, { bodyExtra: extra });
 }
 
 /**
@@ -2383,6 +2450,10 @@ if (require.main === module) {
         if (opt('nopass') !== undefined) patch.mastery_enabled = false;
         if (opt('multi') !== undefined) patch.mastery_multiple_papers_enabled = onoff(opt('multi'));
         if (opt('lock') !== undefined) patch.mastery_unlock_delay_minutes = Number(opt('lock'));
+        if (opt('lock-all') !== undefined) {
+          patch.mastery_unlock_delay_minutes = Number(opt('lock-all'));
+          patch.syncVariantUnlock = true;
+        }
         if (opt('review') !== undefined) patch.review_required = onoff(opt('review'));
         if (opt('ai') !== undefined) patch.feedforward_enabled = onoff(opt('ai'));
         if (opt('time') !== undefined) {
@@ -2639,11 +2710,13 @@ if (require.main === module) {
       }
       case 'sr-init': {
         // sr-init <courseId> <nodeId> [--days=1,3,7]
-        // 间隔复习模块草稿里没有 spaced_review 时用它补骨架（FAIL-012），之后才能 sr-set
+        // 只用于给「已长期遗留、有题但没 spaced_review」的草稿补一段；新模块直接用 qz-add 即可（会自动带 assignments）
         const daysArg = (process.argv.slice(2).find(x => /^--days=/.test(x)) || '').replace('--days=', '');
         const days = daysArg ? daysArg.split(',').map(x => x.trim()).filter(Boolean) : [1, 3, 7];
         const res = await srInit(a1, a2, days);
-        console.log(`已给 ${res.assigned} 道根题补上 spaced_review，天数 ${days.join('/')}，摘要 ${res.contentDigest}`);
+        const after = await srRead(a1, a2);
+        const daysDesc = (after.questions || []).map(q => `第${q.index}题 ${q.days.join('/') || '未设'}`).join('，');
+        console.log(`已补 spaced_review（${res.assigned} 道根题）：${daysDesc}；摘要 ${res.contentDigest}`);
         break;
       }
       case 'quiz-draft': {
@@ -2729,9 +2802,10 @@ if (require.main === module) {
         const arr = Array.isArray(list) ? list : list.items || [];
         for (const p of (a1 ? arr.filter(x => x.name === a1 || x.id === a1) : arr)) {
           const r = await projectProgress(p.id);
-          // 空班（无学生/无内容）时平台返回 null，不是 0（FAIL-002）
+          // 平台算不出进度时返回 null（不是 0）。触发条件是「班级没有任何学习内容」，
+          // 和人数无关——46 人但没内容的班同样是 null（FAIL-002 文案按此修正）
           const pct = r.overallProgressPercent === null || r.overallProgressPercent === undefined
-            ? '0%（空班，平台原始值 null）' : `${r.overallProgressPercent}%`;
+            ? '0%（无内容可算，平台原始值 null）' : `${r.overallProgressPercent}%`;
           console.log(`${p.name}\t${pct}`);
         }
         break;
@@ -2933,7 +3007,8 @@ if (require.main === module) {
         const rowMsg = r => (r.errors || []).map(e => (typeof e === 'string' ? e : (e && (e.message || e.code)) || '')).join('；');
         const effectiveInvalid = (d.rows || []).filter(r => (r.errors || []).length && !dupRe.test(rowMsg(r))).length;
         if (st.invalid > 0 && effectiveInvalid === 0) {
-          console.log(`无效 ${st.invalid} 行全部是「已在班级中」，按已存在处理，继续导入`);
+          console.log(`注意：平台 statistics 把 invalid 记为 ${st.invalid}（重复行也算无效），`
+            + `实际上这 ${st.invalid} 行都是「已在班级中」的重复行；CLI 按已存在处理，继续导入其余有效行`);
         }
         if (effectiveInvalid > 0 && !process.argv.includes('--force')) {
           console.log(`存在 ${effectiveInvalid} 行真实无效数据，已停止（加 --force 可只导入有效行）`);
