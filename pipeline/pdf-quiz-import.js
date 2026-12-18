@@ -82,7 +82,8 @@ function renderQuestion(sq, idx, st, { withOptions = true } = {}) {
 }
 
 async function saveQuestions(base, questions) {
-  return pc.quizSaveContent(CID, state.nodeId, { ...base, questions }, null);
+  // 全量替换是幂等的，写通道瞬时无响应可以直接重试；409/422 这类确定性错误不重试（在 writeRetry 里区分）
+  return pc.writeRetry('保存草稿', () => pc.quizSaveContent(CID, state.nodeId, { ...base, questions }, null));
 }
 
 (async () => {
@@ -125,9 +126,11 @@ async function saveQuestions(base, questions) {
     // 上传
     const up = [];
     for (let k = 0; k < imgs.length; k++) {
-      const r = await pc.mediaUpload(CID, state.nodeId, path.join(SPEC_DIR, imgs[k].file),
-        { questionId: st.qid, surface: k < nStem ? 'question' : 'analysis', kind: 'image' });
-      up.push({ k, surface: k < nStem ? 'question' : 'analysis', ...r });
+      const surface = k < nStem ? 'question' : 'analysis';
+      // 上传带幂等键，重试不会重复落资产
+      const r = await pc.writeRetry(`上传图 ${k + 1}`, () => pc.mediaUpload(CID, state.nodeId,
+        path.join(SPEC_DIR, imgs[k].file), { questionId: st.qid, surface, kind: 'image' }));
+      up.push({ k, surface, ...r });
     }
     console.log(`题 ${no}: 上传 ${up.length} 张（题干 ${nStem} / 解析 ${up.length - nStem}）`);
 
@@ -172,8 +175,8 @@ async function saveQuestions(base, questions) {
     console.log(`汇总保存：${Object.keys(state.done).length} 题`);
   }
 
-  // 闸门
-  const d = await pc.quizDraft(CID, state.nodeId);
+  // 闸门（大卷保存后立即读会被后端转存阻塞，这里同样按写通道口径重试）
+  const d = await pc.writeRetry('回读草稿', () => pc.quizDraft(CID, state.nodeId), { tries: 4, base: 5000 });
   const report = (d.content.questions || []).map((q, i) => {
     let imgs = 0, left = 0;
     const walk = n => { if (!n || typeof n !== 'object') return; if (n.type === 'image') imgs++;

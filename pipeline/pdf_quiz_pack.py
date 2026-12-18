@@ -32,21 +32,31 @@ BARE = re.compile(r'[A-Za-z0-9×÷≤≥±]')
 def page_stats(page):
     raw = page.get_text("text")
     chars = len(re.sub(r'\s', '', raw))
+    cjk = len(re.findall(r'[\u4e00-\u9fff]', raw))
     info = page.get_image_info()
     small = sum(1 for it in info
                 if (it['bbox'][2] - it['bbox'][0]) <= 40 and (it['bbox'][3] - it['bbox'][1]) <= 40)
-    return {"p": page.number + 1, "chars": chars, "imgs": len(info),
+    return {"p": page.number + 1, "chars": chars, "cjk": cjk, "imgs": len(info),
             "small_imgs": small, "draws": len(page.get_drawings())}
 
 
 def classify(stats):
+    """判型三条硬依据，全部来自实测：
+      1) 每页字数 < 40  -> 整页扫描/拍平，没有可用文字层
+      2) 中文占全部字符 < 5% -> 伪文字层（匿名子集字体吐出的字形编号），对抄题贡献为零
+      3) 小图（<=40pt）每份 >= 5 张 -> 公式是独立位图
+    """
     chars = sum(s['chars'] for s in stats)
+    cjk = sum(s['cjk'] for s in stats)
     small = sum(s['small_imgs'] for s in stats)
+    ratio = cjk / chars if chars else 0
     if chars < 40 * len(stats):
-        return "C", "整页扫描/拍平：文字层几乎为 0，公式是排版图形，只能视觉转写"
+        return "C", f"整页扫描/拍平：文字层几乎为 0（中文占比 {ratio:.1%}），公式是排版图形，只能视觉转写"
+    if ratio < 0.05:
+        return "C", f"伪文字层：抽出 {chars} 字符但中文只占 {ratio:.1%}，是字形编号不是字，按无文字层处理"
     if small >= 5:
-        return "B", "文字层有洞：公式是独立小图，可裁图 1:1 或转写"
-    return "A", "文字层完整：符号是文本，可规则化转 LaTeX"
+        return "B", f"文字层有洞：中文占比 {ratio:.1%}，公式是独立小图（小图 {small} 张），可裁图或转写"
+    return "A", f"文字层可用：中文占比 {ratio:.1%}，符号是文本，可规则化转 LaTeX"
 
 
 def cmd_probe(a):
@@ -56,9 +66,9 @@ def cmd_probe(a):
     out = {"pdf": os.path.abspath(a.pdf), "pages": len(stats), "class": kind, "reason": why,
            "detail": stats}
     print(json.dumps({k: v for k, v in out.items() if k != "detail"}, ensure_ascii=False, indent=1))
-    print(f"{'页':>3} {'字数':>6} {'图':>4} {'小图':>4} {'矢量':>5}")
+    print(f"{'页':>3} {'字数':>6} {'中文':>5} {'图':>4} {'小图':>4} {'矢量':>5}")
     for s in stats:
-        print(f"{s['p']:>3} {s['chars']:>6} {s['imgs']:>4} {s['small_imgs']:>4} {s['draws']:>5}")
+        print(f"{s['p']:>3} {s['chars']:>6} {s['cjk']:>5} {s['imgs']:>4} {s['small_imgs']:>4} {s['draws']:>5}")
     if a.out:
         os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
         json.dump(out, open(a.out, "w", encoding="utf8"), ensure_ascii=False, indent=1)
@@ -146,7 +156,7 @@ def cmd_build(a):
         sys.exit("题稿缺 pdf 字段，请加 --pdf <原PDF>")
     doc = fitz.open(pdf)
     os.makedirs(a.out, exist_ok=True)
-    qs, issues, imgs, maths = [], [], 0, 0
+    qs, issues, imgs, maths, solve = [], [], 0, 0, []
 
     for q in data["questions"]:
         stem = compile_blocks(q.get("stem", ""), q, doc, a.out)
@@ -173,6 +183,12 @@ def cmd_build(a):
                         issues.append(f"题{q['no']} {where}: 正文残留裸字母/数字 -> {BARE.search(probe).group()}")
         if not q.get("answer"):
             issues.append(f"题{q['no']}: 没有答案")
+        # 答案来源必须声明：paper=抄自卷面/参考答案页，solve=自行求解（必须双解互校后再上）
+        src = q.get("ansrc")
+        if not src:
+            issues.append(f"题{q['no']}: 缺 ansrc（paper=卷面答案 / solve=自解）")
+        elif str(src).startswith("solve"):
+            solve.append(q["no"])
 
     spec = {"title": data["title"], "source": {"student": pdf, "teacher": pdf},
             "questions": qs}
@@ -181,6 +197,8 @@ def cmd_build(a):
     print(f"编译 {len(qs)} 题 -> {path} | 公式 {maths} | 配图 {imgs} | 体检查出 {len(issues)} 条")
     for i in issues[:15]:
         print("  -", i)
+    if solve:
+        print(f"自解答案待双解互校：{len(solve)} 题 -> {', '.join('题%d' % n for n in solve)}")
     if a.strict and issues:
         sys.exit(1)
 

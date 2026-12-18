@@ -62,6 +62,28 @@ async function api(reqPath, { method = 'GET', body, headers = {}, timeout = 9000
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// ---------- 写通道故障处理（实测教训） ----------
+// 故障形态：/health 说 connected、bridge.log 打印「插件已连接」，但写请求长时间无响应后超时；
+// 同一时刻轻量读（如错 digest 探针）146ms 就返回 409。所以「插件未连接」这句文案是错的，
+// 会把排查引向检查扩展。这里统一成「写通道无响应」，并且只对这类瞬时故障重试。
+const CHANNEL_TIMEOUT = /等待插件超时|Empty reply|fetch failed|ECONNRESET|socket hang up|remote end hung up/i;
+const isChannelTimeout = e => CHANNEL_TIMEOUT.test(String((e && e.message) || e));
+
+async function writeRetry(label, fn, { tries = 3, base = 4000 } = {}) {
+  let last;
+  for (let i = 1; i <= tries; i++) {
+    try { return await fn(); } catch (e) {
+      last = e;
+      if (!isChannelTimeout(e)) throw e;          // 409/422/400 这类确定性错误不重试
+      console.warn(`[写通道] ${label} 第 ${i}/${tries} 次无响应：${String(e.message).slice(0, 60)}`);
+      if (i < tries) await sleep(base * i * i);   // 4s → 16s 退避
+    }
+  }
+  const err = new Error(`写通道无响应（重试 ${tries} 次仍失败；健康检查可能仍显示已连接，不要据此去查扩展）：${String(last.message).slice(0, 80)}`);
+  err.cause = last;
+  throw err;
+}
+
 // ---------- 课程 ----------
 // 课程主数据在 `/teacher/courses/*`（无 /api 前缀）；带 /api 的只有测验/视频/批阅等子域。
 // 早先这里写成 /api/teacher/courses/...，实测返回的是前端页面 HTML（404 路由），拿不到数据。
@@ -2346,7 +2368,8 @@ async function previewNode(courseId, courseNodeId) {
 }
 
 module.exports = {
-  api, call, courseGet, courseList, courseStructurePut,
+  api, call, writeRetry, isChannelTimeout, sleep,
+  courseGet, courseList, courseStructurePut,
   courseConfig, courseUpdateSettings, scopeSetOrganization, scopeSetPlatform,
   scopeSetProjects, scopePreviewProjects,
   courseCoverUpload, courseCoverGenerate, courseCoverStatus, courseCoverWait, courseCoverGenerateAndApply,
