@@ -167,8 +167,10 @@ def cmd_build(a):
                         pass
                 if b["t"] == "img":
                     imgs += 1
-                if b["t"] == "text" and BARE.search(b["v"]):
-                    issues.append(f"题{q['no']} {where}: 正文残留裸字母/数字 -> {BARE.search(b['v']).group()}")
+                if b["t"] == "text":
+                    probe = re.sub(r'[（(]\s*\d+\s*[）)]', '', b["v"])   # 小问编号（1）（2）不是数学
+                    if BARE.search(probe):
+                        issues.append(f"题{q['no']} {where}: 正文残留裸字母/数字 -> {BARE.search(probe).group()}")
         if not q.get("answer"):
             issues.append(f"题{q['no']}: 没有答案")
 
