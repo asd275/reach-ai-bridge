@@ -2,6 +2,9 @@
 const WS_URL = 'ws://127.0.0.1:8787/ws';
 const HOST = 'https://teacher.reachacademy.cn';
 const NET_CAP = 400;
+// 扩展唯一来源（2026-12-19 起）：浏览器直接加载本仓库的 extension，不再有第二份。
+// build 会随 ping 返回：改了扩展就用它确认"浏览器里跑的是不是这份"。
+const BUILD = '2026-12-19-merge';
 
 let sock = null;
 let retryMs = 1000;
@@ -74,7 +77,7 @@ async function ensureAutoTab(url) {
 
 /* ---------- 指令分发 ---------- */
 async function handle(method, p) {
-  if (method === 'ping') return { pong: Date.now(), tabs: (await chrome.tabs.query({ url: HOST + '/*' })).length };
+  if (method === 'ping') return { pong: Date.now(), tabs: (await chrome.tabs.query({ url: HOST + '/*' })).length, build: BUILD };
 
   if (method === 'tabs') {
     const tabs = await chrome.tabs.query({ url: HOST + '/*' });
