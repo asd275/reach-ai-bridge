@@ -110,6 +110,7 @@ async function saveQuestions(base, questions) {
   for (let i = FROM; i < spec.questions.length; i++) {
     const sq = spec.questions[i];
     const no = sq.no;
+    const qT0 = Date.now();   // 逐题计时（缺这块时“一卷到底多久”只能靠猜）
     if (state.done[no]) { console.log(`题 ${no} 已完成，跳过`); continue; }
     const st = { qid: `q1-${crypto.randomBytes(4).toString('hex')}`, canon: [], cursor: 0 };
     const meta = [];   // 图片元信息（render 过程中自动收集）
@@ -165,6 +166,8 @@ async function saveQuestions(base, questions) {
     const fin = renderQuestion(sq, i, st);
     await saveQuestions(base0, [...finalizeAll(), fin]);
     state.done[no] = fin;
+    state.timing = state.timing || {};
+    state.timing[no] = Date.now() - qT0;
     persist();
     console.log(`题 ${no} 完成（内联 ${st.canon.filter(Boolean).length}/${imgs.length}）`);
   }
