@@ -1,0 +1,93 @@
+---
+name: reach-deck
+description: 无垠学堂课件的读写与生成通道。用户说做一节课件、生成几页、把这个 PPT/PPTX 传上去、加一页、改某页内容、配讲稿、配音、预览这节课、发布课件时使用。包含 PPTX 批量导入（preflight+apply）。不负责题目（reach-quiz），也不负责课程结构（reach-course）。
+---
+
+# 课件（reach-deck）
+
+## 一、先拿到 ids.json（所有课件命令的唯一钥匙）
+
+课件命令不吃"课程id+节点id"两个参数，吃一个 `ids.json`，里面是平台要求的六个 id：
+
+```powershell
+node pipeline/discover-ids.js <课程id>                # 只打印清单，安全预览
+node pipeline/discover-ids.js <课程id> --write        # 产出 course-ids-<hash>.json
+node pipeline/discover-ids.js <课程id> --pick 3 --write  # 直接写成 course-ids.json（取清单第 3 个节点）
+```
+
+序列号按全部节点算，**测验节点也占位**，所以"第 3 个"不一定是第 3 个课件。挑错了先 `deck-doc` 看一眼页数对不对。
+
+`ids.json` 里六个字段：organizationId、courseId、courseNodeId、moduleId、moduleVersionId、courseWorkspaceType（默认 draft）。
+
+## 二、读（改动前必做）
+
+```powershell
+node pipeline/platform-client.js deck-doc <ids.json>   # 页数 / revision / digest / 前 3 页讲稿字数
+node pipeline/platform-client.js pages    <ids.json>   # 逐页体检：元素数、讲稿字数、音频、分段、动画、时长
+```
+
+`pages` 是验收主命令：`缺音频 0 / 缺讲稿 0` 才算这节课能播。
+
+## 三、讲稿与配音
+
+```powershell
+node pipeline/platform-client.js narration <ids.json>            # 全量，串行，慢
+node pipeline/platform-client.js narration <ids.json> 2 5 7      # 只跑第 2、5、7 页
+```
+
+平台侧生成讲稿 + TTS + 分段，无需本地算力。跑完必须再 `pages` 复核，别只信返回。
+
+## 四、预览与发布
+
+```powershell
+node pipeline/platform-client.js preview      <ids.json>          # 草稿预览会话
+node pipeline/platform-client.js preview-node <课程id> <节点id>    # 已发布版本预览
+node pipeline/platform-client.js publish-node <课程id> <节点id>    # 发布（课件会自动走 deck 发布）
+```
+
+发布 = 学生可见。执行前复述"发到哪门课、哪个课件、当前几页"。
+
+## 五、PPTX 导入（走平台原生通道）
+
+一句话原理：平台的"上传 PPT → 转成课件"是 preflight（预检）+ apply（落库）两笔，跑的是一次 17 秒级的批量写入，不是逐页拼。
+
+```powershell
+node tools/deck-pptx.js <ids.json> <课件.pptx>                       # 追加到末尾
+node tools/deck-pptx.js <ids.json> <课件.pptx> --mode=create         # 新建课件
+node tools/deck-pptx.js <ids.json> <课件.pptx> --mode=insert-after --after=<pageId>
+node tools/deck-pptx.js <ids.json> <课件.pptx> --degraded            # 允许降级（丢版式保内容）
+```
+
+多份就循环：
+
+```powershell
+Get-ChildItem <ppt目录>\*.pptx | ForEach-Object {
+  node tools/deck-pptx.js <ids.json> $_.FullName
+}
+```
+
+实测：9 份 PPT、180 页、**17.1 秒**、0 失败。`tools/deck-pptx-batch.py` 是当时那台机器的批量版，**路径写死在本机**，别直接拿去给别人跑；跨机用上面的 PowerShell 循环。
+
+导入后必须 `pages <ids.json>` 复核页数，再 `narration` 补讲稿。
+
+## 六、课件页的三种型
+
+- **slide**：普通幻灯片，正文是平台 native slide JSON，不是 HTML。
+- **quiz**：课件里直接放题——不必另建测验模块。
+- **GenUI**：互动页（正弦波这类可操作页面），有独立编写规范（`docs/GenUI互动页编写规范.md`）。
+
+所以用户说"这页放两道题"时，先问清是要课件里的 quiz 页，还是独立测验模块——两者写法完全不同。
+
+## 七、坑（都真撞过）
+
+| 坑 | 说明 |
+|---|---|
+| 整篇回写，不是页级 CRUD | 加一页 = 读全篇 → 改 → rematerialize 整篇。别承诺"只改这一页不影响别的" |
+| 新模块没有 materialization | 模块从没在前端打开过时，`materialized-document` 返回 `{"materialized":false}`，增量推送会崩；`push-native.js` 已自动建空白文档兜底 |
+| 大响应过不了桥 | 课件文档很大，读的时候必须限长/流式，否则超时 |
+| 生成课件不在本仓库 | 一句话出课走 course-studio（另一仓库）；本仓库只负责渲染、推送、讲稿、发布 |
+| publish 不传播到轨道 | 课件改了内容再发布，班级轨道上挂的仍认旧版本，要逐条保存 |
+
+## 八、验收标准
+
+发完了要能回答三个数字：**几页、每页都有讲稿吗、每页都有音频吗**。缺一个都不算完。
