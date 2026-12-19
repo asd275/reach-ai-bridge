@@ -77,7 +77,7 @@ node tools/deck-render.js deck <deck.json> out.html   # 渲染成 1600×900 的 
 | `push-native.js` / `add-lesson.js` | 课件入平台草稿 / 建模块并推送 |
 | `gen-narration-platform.js` | 平台写讲稿 + TTS + 时间轴 |
 | `pipeline/platform-client.js` | 121 个子命令的统一客户端（课程/测验/班级/轨道…） |
-| `pdf_batch.py` / `pdf-quiz-import.js` | PDF 试卷批量入库（见 `skills/pdf-quiz-import`） |
+| `pdf_batch.py` / `pdf-quiz-import.js` | PDF 试卷批量入库（细节见 `skills/reach-academy/references/pdf-quiz-import.md`） |
 | `tools/deck-pptx.js` | PPTX 原生导入 |
 | `tools/deck-decksmith.js` | 平台对话式改造课件 |
 | `tools/gen-course.py` | 平台「一键备课」式生成（走平台接口） |

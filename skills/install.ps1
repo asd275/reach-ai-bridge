@@ -1,17 +1,30 @@
-# Install reach-* skills into the local agent skills directory.
+# Install the reach-academy identity skill into the local agent skills directory.
 # Usage: cd skills ; powershell -File .\install.ps1
+# Copies the whole skill folder (SKILL.md + references\) and removes the old
+# split skills that used to point at each other.
+
 $src = $PSScriptRoot
 $dest = Join-Path $env:USERPROFILE ".agents\skills"
 if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Force $dest | Out-Null }
 
+# 1) drop legacy skills so the AI carries one identity only
+$legacy = @("reach-hub", "reach-course", "reach-deck", "reach-quiz", "reach-class", "pdf-quiz-import")
+foreach ($l in $legacy) {
+  $p = Join-Path $dest $l
+  if (Test-Path $p) { Remove-Item -Recurse -Force $p; Write-Host ("removed legacy: " + $l) }
+}
+
+# 2) install every folder that has a SKILL.md, including its subfolders
 $skills = Get-ChildItem $src -Directory | Where-Object { Test-Path (Join-Path $_.FullName "SKILL.md") }
 if (-not $skills) { Write-Host "No skill folder with SKILL.md found."; exit 1 }
 
 foreach ($s in $skills) {
   $target = Join-Path $dest $s.Name
+  if (Test-Path $target) { Remove-Item -Recurse -Force $target }
   New-Item -ItemType Directory -Force $target | Out-Null
-  Get-ChildItem $s.FullName -File | Copy-Item -Destination $target -Force
-  Write-Host ("installed: " + $s.Name)
+  Copy-Item -Path (Join-Path $s.FullName "*") -Destination $target -Recurse -Force
+  $n = (Get-ChildItem $target -Recurse -File).Count
+  Write-Host ("installed: " + $s.Name + " (" + $n + " files)")
 }
 
 Write-Host ""
