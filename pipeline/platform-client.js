@@ -52,8 +52,9 @@ async function call(tool, payload, timeout = 90000) {
 }
 
 /** 通用 API 调用：在页面上下文里 fetch */
-async function api(reqPath, { method = 'GET', body, headers = {}, timeout = 90000 } = {}) {
+async function api(reqPath, { method = 'GET', body, headers = {}, timeout = 90000, tabId } = {}) {
   const payload = { path: reqPath, method, maxMs: timeout };
+  if (tabId) payload.tabId = tabId;          // 指定页签：多开窗口并行读时用，绕过单页签排队
   if (body !== undefined) payload.body = typeof body === 'string' ? body : JSON.stringify(body);
   if (Object.keys(headers).length) payload.headers = headers;
   const res = await call('api', payload, timeout + 30000);
@@ -88,9 +89,20 @@ async function writeRetry(label, fn, { tries = 3, base = 4000 } = {}) {
 // 课程主数据在 `/teacher/courses/*`（无 /api 前缀）；带 /api 的只有测验/视频/批阅等子域。
 // 早先这里写成 /api/teacher/courses/...，实测返回的是前端页面 HTML（404 路由），拿不到数据。
 const courseGet = id => courseConfiguration(id);
-// 课程列表没有 /teacher/courses 这种 GET，真实分页接口是 portal 的 track-catalog；
-// 注意 pageSize 上限 30，传 50/100 服务端会返回空（total=undefined）。
-const courseList = (opts = {}) => trackCatalog({ collection: 'created', page: 1, pageSize: 30, ...opts });
+// 课程列表：用 portal 的 /api/portal/teacher/courses（实测 90~600 ms 返回）。
+// 不要用 track-catalog（/courses/track-catalog/page）：实测 15 s 仍无响应，会把 courses 命令拖成一次超时。
+// portal 响应是 { code, data:[{courseId,name,moduleCount,gradeLevel,subjectCode,...}], message, requestId }，
+// 条目里没有 nodes[]，模块数要看 moduleCount（调用方已按此兜底）。
+const courseList = (opts = {}) => {
+  const page = opts.page || 1;
+  const pageSize = Math.min(opts.pageSize || 50, 100);
+  return api(`/api/portal/teacher/courses?page=${page}&pageSize=${pageSize}`).then(r => {
+    const body = (r && r.data) || r || {};
+    const items = body.data || body.items || [];
+    const total = body.total != null ? body.total : items.length;
+    return { items, total, source: 'portal' };
+  });
+};
 const courseStructurePut = (courseId, nodes, expectedLockVersion) =>
   api(`/api/portal/teacher/courses/${courseId}/structure`, {
     method: 'PUT', body: { nodes, expectedLockVersion }
@@ -2457,7 +2469,7 @@ if (require.main === module) {
         // track-catalog 直接返回 { items, total }（已 unwrap），兼容旧的 .data 包裹形态
         const list = (r && (r.items || r.courses)) || (r.data && (r.data.items || r.data.courses || r.data)) || r;
         (Array.isArray(list) ? list : []).forEach(c =>
-          console.log(`${c.courseId || c.id}\t${c.title || c.name || ''}\t${c.gradeLevel || c.subject || ''}\t${(c.nodes || []).length} 模块`));
+          console.log(`${c.courseId || c.id}\t${c.name || c.title || ''}\t${c.gradeLevel || c.subjectCode || c.subject || ''}\t${(c.nodes || []).length || c.moduleCount || 0} 模块`));
         if (!Array.isArray(list) || !list.length) console.log(`（共 ${r.total ?? 0} 个课程，列表为空或需翻页）`);
         break;
       }
