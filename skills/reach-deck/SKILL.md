@@ -85,7 +85,7 @@ Get-ChildItem <ppt目录>\*.pptx | ForEach-Object {
 | 整篇回写，不是页级 CRUD | 加一页 = 读全篇 → 改 → rematerialize 整篇。别承诺"只改这一页不影响别的" |
 | 新模块没有 materialization | 模块从没在前端打开过时，`materialized-document` 返回 `{"materialized":false}`，增量推送会崩；`push-native.js` 已自动建空白文档兜底 |
 | 大响应过不了桥 | 课件文档很大，读的时候必须限长/流式，否则超时 |
-| 生成课件不在本仓库 | 一句话出课走 course-studio（另一仓库）；本仓库只负责渲染、推送、讲稿、发布 |
+| 本仓库不生成课件 | 内容来自外部 PPTX（`tools/deck-pptx.js`）或平台一键备课；本仓库只负责推送、讲稿、发布、验收 |
 | publish 不传播到轨道 | 课件改了内容再发布，班级轨道上挂的仍认旧版本，要逐条保存 |
 
 ## 八、验收标准

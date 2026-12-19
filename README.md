@@ -6,16 +6,20 @@
 
 > **用 AI 操作本项目之前，先读 [`AGENTS.md`](AGENTS.md)。** 里面是两条硬规矩（不确定先问、任务结束问是否删记录）和一份给完全新手教师的最小可用路径。AI 读完再动手，别上来就改。
 
-## 只想出课？直接看 pipeline
+## 内容从哪来（只有两条路）
 
-如果你要的是"一句话题目 → 平台草稿里能播的一节课"（native slide + 平台讲稿 + 平台 TTS），不用读完下面这些底层细节，直接跳到 **[`pipeline/README.md`](pipeline/README.md)**：
+本仓库只负责"把内容写进平台并发布"，不自带出课引擎：
+
+- **豆包/第三方做好的 PPT** → 存成 `.pptx` → `node tools/deck-pptx.js <ids.json> <课件.pptx>` 原生导入；
+- **平台自己的能力** → 平台「一键备课」、编辑器，或 `tools/gen-course.py`、`tools/deck-decksmith.js`（都走平台接口）。
+
+想直接开干，跳到 **[`skills/README.md`](skills/README.md)**：装一次技能，之后说人话就行。
 
 ```powershell
-pwsh .\pipeline\setup.ps1                                    # 先自检，缺什么它会说
-pwsh .\pipeline\make-course.ps1 -Topic "全球航路的开辟" -Pages 6
+pwsh .\pipeline\setup.ps1        # 先自检：Node / 桥 / 扩展 / 登录 / 课程 ids
 ```
 
-配套的生成器仓库是 **asd275/course-studio**，克隆到本仓库的同级目录即可（`pipeline` 会自动找）。下面讲的是桥本身怎么工作。
+下面讲的是桥本身怎么工作。
 
 ## 为什么需要它
 
@@ -98,35 +102,6 @@ MCP 侧封装了更高层的动作，AI 直接调这些就行：
 
 高层工具只回摘要，是为了绕开扩展消息通道的体积上限 —— 几 MB 的课件文档直接回传会把 IPC 堵死。
 
-## 自由画布风格蒸馏
-
-平台的 native slide 只有五样元素：矩形、椭圆、custom path、文字、直线。字体固定、填充只有纯色。原来那套 HTML 自由画布（粗描边卡片、圆角、纹理、纸片叠层）没法直接搬过来。
-
-`styles/free-canvas/` 解决的是这个问题：把自由画布的**设计判断**蒸馏成平台能表达的形式，而不是照抄它的实现。
-
-- `tokens.json` —— 设计令牌。色板、字号阶梯、描边、圆角、间距。原稿 1280×720，平台 1600×900，所有数值乘 1.25。
-- `BRIEF-SLIDE.md` —— 映射契约。原稿十一条规则逐条判定成「保留 / 变形 / 降级 / 放弃」，写清哪些损失必须接受、怎么绕过去。
-- `tools/deck-style.js` —— 生成器。内容 JSON + 每页一个 `intent` → 七种骨架的 native slide，带动画时间轴。
-
-```bash
-node tools/deck-style.js tools/deck-style.example.json cache/out.json
-```
-
-**保得住的**：米白底、粗黑描边、高饱和色块、字重层级、一页一论点、结构和内容的匹配（时间上轴、并列上栏、对比走对称、核心走发散），以及**插画**——船、罗盘、地球、王冠都是用 `custom path` 画出来的，见 `styles/free-canvas/figures.js`。
-
-**保不住的**：纹理、纸片叠层、噪点、撕边。这些在渲染器里没有对应元素，硬画只会变成一堆脏形状。
-
-**绕过去的**：
-
-- 圆角只能用 `custom path` 硬画。viewBox 必须等于元素实际尺寸，否则描边会被非等比拉伸，上下边和左右边粗细不一样。
-- 卡片高度靠字数估算。平台不会像 HTML 那样自动撑开，估低就是文字溢出。估完还要用 `minH` 撑到版面高度、内容垂直居中，否则卡片会缩成一小团挤在上半页。
-- 分步显隐换成 `animations` 时间轴，按旁白时间点触发。
-- 图元的 `style.fill` 直接省略表示不填充；写 `"none"` 或 `"transparent"` 会被拒（要求 `#RRGGBB`）。
-
-选骨架看的是「这一页让学生干什么」，不是按顺序轮换。轮换会让内容被硬塞进模板——该讲先后顺序的地方撞上四格网格，学生记住的是"有四件事"，不是"事情怎么一步步发生"。
-
-生成器会自己报教学警告：块太多、标题超 26 字、正文超 56 字、缺 tag、空间放不下。这些不是格式错误，是学生真会卡住的地方。
-
 ## 配套脚本
 
 `tools/` 下是命令行工具，也可以被 AI 调用：
@@ -135,11 +110,10 @@ node tools/deck-style.js tools/deck-style.example.json cache/out.json
 | --- | --- |
 | `deck.js` | 课件读写。`read` 拉整份、`texts` 看文字、`replace` 批量替换（支持 `--dry` 干跑） |
 | `deck-render.js` | 把课件或备课产物渲染成 1600×900 的 HTML，可再打印成 PDF |
-| `deck-pptx.js` | 转成可编辑的 .pptx |
+| `deck-pptx.js` | .pptx 原生导入平台课件 |
 | `quiz-import.js` | Word 题库导入全链路：`draft` `count` `upload` `start` `wait` `apply` `revert` |
 | `structure.js` | 课程结构：`tree` 看树、`add` 加节点、`move` 批量调序 |
 | `prep-export.js` | 把一次备课 run 导出成 Markdown 教案 |
-| `native-pages.js` | 把页面内容转成原生 slide 的元素树（纯矢量，无位图） |
 
 ## 静默模式
 

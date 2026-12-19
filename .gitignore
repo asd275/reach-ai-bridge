@@ -27,7 +27,6 @@ config/secrets/
 pipeline/_en_*.js
 pipeline/_nav_probe.js
 pipeline/en-*.js
-pipeline/mk-course-en.js
 pipeline/mk-module-en.js
 pipeline/nonwei_native*.json
 
