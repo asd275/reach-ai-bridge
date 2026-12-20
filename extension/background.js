@@ -4,29 +4,51 @@ const HOST = 'https://teacher.reachacademy.cn';
 const NET_CAP = 400;
 // 扩展唯一来源（2026-12-19 起）：浏览器直接加载本仓库的 extension，不再有第二份。
 // build 会随 ping 返回：改了扩展就用它确认"浏览器里跑的是不是这份"。
-const BUILD = '2026-12-19-merge';
+const BUILD = '2026-12-21-writefix';
 
 let sock = null;
 let retryMs = 1000;
 let lastError = '';
+// 断开期间攒下的回包：重连后补发，别让桥那边等到超时（2026-12-21 修写入通道故障）
+const outbox = [];
 
 /* ---------- 连接 ---------- */
 function connect() {
   if (sock && (sock.readyState === 0 || sock.readyState === 1)) return;
   try { sock = new WebSocket(WS_URL); } catch (e) { lastError = String(e); return schedule(); }
-  sock.onopen = () => { retryMs = 1000; lastError = ''; badge('ON', '#2e7d32'); };
+  sock.onopen = () => {
+    retryMs = 1000; lastError = ''; badge('ON', '#2e7d32');
+    // 把断线期间没发出去的回包补上
+    const s = sock;
+    while (outbox.length) {
+      const payload = outbox.shift();
+      try { s.send(payload); } catch (e) { outbox.unshift(payload); break; }
+    }
+  };
   sock.onclose = () => { badge('', '#000'); schedule(); };
   sock.onerror = () => { lastError = '连不上本机桥，确认 bridge 是否在跑'; };
   sock.onmessage = async ev => {
+    const s = sock;                       // 绑定"收到这条消息的连接"，不用全局变量回包
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    let out;
     try {
-      const result = await handle(m.method, m.params || {});
-      sock.send(JSON.stringify({ id: m.id, ok: true, result }));
+      out = { id: m.id, ok: true, result: await handle(m.method, m.params || {}) };
     } catch (e) {
-      sock.send(JSON.stringify({ id: m.id, ok: false, error: String((e && e.message) || e) }));
+      out = { id: m.id, ok: false, error: String((e && e.message) || e) };
     }
+    reply(s, JSON.stringify(out));
   };
 }
+
+/** 回包：连接还在就直接发；断了就排队，重连后补发（桥那边也会在断线时立刻失败，双保险） */
+function reply(s, payload) {
+  if (s && s === sock && s.readyState === 1) {
+    try { s.send(payload); return; } catch (e) { /* 落到排队 */ }
+  }
+  if (outbox.length > 50) outbox.shift();
+  outbox.push(payload);
+}
+
 function schedule() {
   setTimeout(connect, retryMs);
   retryMs = Math.min(retryMs * 1.6, 15000);
@@ -113,7 +135,7 @@ async function handle(method, p) {
   }
 
   if (method === 'net') {
-    const { net = [] } = await chrome.storage.local.get('net');
+    const net = netCache || (await chrome.storage.local.get('net')).net || [];
     const limit = Math.max(1, Math.min(p.limit || 100, NET_CAP));
     return net.slice(-limit);
   }
@@ -124,7 +146,8 @@ async function handle(method, p) {
   }
 
   if (method === 'netClear') {
-    await chrome.storage.local.set({ net: [] });
+    netCache = [];
+    queueFlush();
     return { cleared: true };
   }
 
@@ -385,13 +408,17 @@ async function handle(method, p) {
     const out = await chrome.scripting.executeScript({
       target: { tabId },
       world: 'ISOLATED',
-      args: [JSON.stringify({ path: p.path, method: p.method || 'GET', body: p.body, headers: p.headers || {} })],
+      args: [JSON.stringify({ path: p.path, method: p.method || 'GET', body: p.body, headers: p.headers || {}, maxMs: p.maxMs || 60000 })],
       func: async (raw) => {
         const a = JSON.parse(raw);
+        // 页面里也要有闸门：接口真慢就主动 abort，别把整条通道连带拖死
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), a.maxMs);
         try {
           const res = await fetch(a.path, {
             method: a.method,
             credentials: 'include',
+            signal: ac.signal,
             headers: Object.assign({ 'Content-Type': 'application/json' }, a.headers),
             body: a.body === undefined || a.body === null ? undefined
               : (typeof a.body === 'string' ? a.body : JSON.stringify(a.body))
@@ -401,8 +428,9 @@ async function handle(method, p) {
           try { data = JSON.parse(text); } catch (e) { }
           return { ok: true, status: res.status, data, length: text.length };
         } catch (e) {
-          return { ok: false, error: String((e && e.stack) || e) };
-        }
+          const aborted = e && (e.name === 'AbortError' || /aborted/i.test(String(e.message || e)));
+          return { ok: false, error: aborted ? `平台接口超时（页面侧 ${a.maxMs}ms 闸门已 abort）` : String((e && e.stack) || e) };
+        } finally { clearTimeout(timer); }
       }
     });
     const r = out && out[0] && out[0].result;
@@ -573,6 +601,30 @@ async function handle(method, p) {
 }
 
 /* ---------- 请求监听：把 /api 调用记下来 ---------- */
+// 2026-12-21 改：原来是「每来一条请求就读一次 storage、整份序列化写回一次」，
+// 一次请求写两遍（onBeforeRequest + onBeforeSendHeaders），160 次写请求 ≈ 320 次全量写，
+// 直接堵住 SW 主线程。现在改成内存缓存 + 1.5 秒合并落盘。
+let netCache = null;
+let netDirty = false;
+let netTimer = null;
+
+async function loadNet() {
+  if (netCache) return netCache;
+  const { net = [] } = await chrome.storage.local.get('net');
+  netCache = net;
+  return netCache;
+}
+function queueFlush() {
+  netDirty = true;
+  if (netTimer) return;
+  netTimer = setTimeout(async () => {
+    netTimer = null;
+    if (!netDirty) return;
+    netDirty = false;
+    try { await chrome.storage.local.set({ net: netCache }); } catch (e) { /* 落盘失败不影响业务 */ }
+  }, 1500);
+}
+
 function decodeBody(rb) {
   if (!rb) return null;
   if (rb.formData) return { formData: rb.formData };
@@ -591,13 +643,12 @@ function decodeBody(rb) {
 }
 
 const WANT = new Set(['next-action', 'content-type', 'x-requested-with', 'rsc', 'next-router-state-tree']);
-function save(item) {
-  return chrome.storage.local.get('net').then(({ net = [] }) => {
-    const hit = net.findIndex(x => x.rid === item.rid);
-    if (hit >= 0) net[hit] = item; else net.push(item);
-    if (net.length > NET_CAP) net = net.slice(-NET_CAP);
-    return chrome.storage.local.set({ net });
-  });
+async function save(item) {
+  const net = await loadNet();
+  const hit = net.findIndex(x => x.rid === item.rid);
+  if (hit >= 0) net[hit] = item; else net.push(item);
+  if (net.length > NET_CAP) net.splice(0, net.length - NET_CAP);
+  queueFlush();
 }
 
 chrome.webRequest.onBeforeRequest.addListener(
@@ -626,12 +677,11 @@ chrome.webRequest.onBeforeSendHeaders.addListener(
       const k = (h.name || '').toLowerCase();
       if (WANT.has(k)) hdrs[k] = h.value;
     });
-    chrome.storage.local.get('net').then(({ net = [] }) => {
-      const it = net.find(x => x.rid === d.requestId);
-      if (!it) return;
-      it.headers = hdrs;
-      chrome.storage.local.set({ net });
-    });
+    if (!netCache) return;                       // 还没建缓存就不为一条头信息去读整份 storage
+    const it = netCache.find(x => x.rid === d.requestId);
+    if (!it) return;
+    it.headers = hdrs;
+    queueFlush();
   },
   { urls: ['https://teacher.reachacademy.cn/*'] },
   ['requestHeaders', 'extraHeaders']

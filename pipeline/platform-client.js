@@ -52,12 +52,14 @@ async function call(tool, payload, timeout = 90000) {
 }
 
 /** 通用 API 调用：在页面上下文里 fetch */
-async function api(reqPath, { method = 'GET', body, headers = {}, timeout = 90000, tabId } = {}) {
+async function api(reqPath, { method = 'GET', body, headers = {}, timeout = 90000, gateMs, tabId } = {}) {
   const payload = { path: reqPath, method, maxMs: timeout };
   if (tabId) payload.tabId = tabId;          // 指定页签：多开窗口并行读时用，绕过单页签排队
   if (body !== undefined) payload.body = typeof body === 'string' ? body : JSON.stringify(body);
   if (Object.keys(headers).length) payload.headers = headers;
-  const res = await call('api', payload, timeout + 30000);
+  // gateMs：桥侧超时。页面里的 maxMs 靠 setTimeout+AbortController，隐藏/最小化标签页会被节流，
+  // 实测给 5000 仍能跑到 35s，所以真正能收口的是桥这一侧。默认 timeout+30s（写接口留余量）。
+  const res = await call('api', payload, gateMs || timeout + 30000);
   return res;   // { status, data, ... }
 }
 
@@ -107,6 +109,34 @@ const courseStructurePut = (courseId, nodes, expectedLockVersion) =>
   api(`/api/portal/teacher/courses/${courseId}/structure`, {
     method: 'PUT', body: { nodes, expectedLockVersion }
   });
+
+/** 提交结构前的本地自检：平台只回 400/409，不说是哪个 nodeId（实测代价是两轮全量返工）。
+ *  这里先把「重复 id」「平台有而这次没提交的」「这次提交了平台没有的」直接列出来。 */
+function collectIds(x, out = new Set(), depth = 0) {
+  if (!x || depth > 8 || typeof x !== 'object') return out;
+  if (Array.isArray(x)) { x.forEach(v => collectIds(v, out, depth + 1)); return out; }
+  const id = x.courseNodeId || x.course_node_id || x.nodeId || null;
+  if (id && (x.nodeType || x.node_type || x.type || x.title)) out.add(id);
+  for (const k of Object.keys(x)) if (typeof x[k] === 'object') collectIds(x[k], out, depth + 1);
+  return out;
+}
+async function structurePrecheck(courseId, nodes) {
+  const counts = new Map();
+  nodes.forEach(n => counts.set(n.courseNodeId, (counts.get(n.courseNodeId) || 0) + 1));
+  const duplicates = [...counts.entries()].filter(([, n]) => n > 1).map(([id, n]) => `${id}×${n}`);
+  let missing = [], extra = [], readonly = null;
+  try {
+    const nav = await draftNavigation(courseId);
+    const live = collectIds(nav);
+    readonly = live.size;
+    const sent = new Set(nodes.map(n => n.courseNodeId));
+    missing = [...live].filter(id => !sent.has(id));
+    extra = [...sent].filter(id => !live.has(id));
+  } catch (e) {
+    return { duplicates, missing, extra, readonly: null, note: '回读结构失败，只做了重复 id 自检：' + String(e.message).slice(0, 60) };
+  }
+  return { duplicates, missing, extra, readonly };
+}
 
 // ---------- 课程结构（authoring/ops：章 / 节 / 模块 全生命周期） ----------
 // 这条路径不带 /api 前缀，属于 /teacher 路由组；写操作全部要 Idempotency-Key。
@@ -2019,16 +2049,27 @@ async function assignTrackPlan(templateId, projectRef, {
   if (!studentIds.length) throw new Error(`班级 ${p.name} 没有学生`);
 
   // 防重复：同一模板已经发给过这个班就别再发，否则每人会多一条轨道
+  // 2026-12-21：这个查重依赖 `assignment-plans/page` 列表接口，而实测该接口在服务端就挂住
+  // （用浏览器主框架直接导航到该 URL，44 秒仍无响应，不是桥的问题）。
+  // 所以查重降级：给 3 秒闸门（该接口实测 25s/45s 都不回，3 秒足够判它不可用），
+  // 超时就跳过查重继续发，并在结果里标 duplicateCheck=skipped。
+  let dupCheck = 'ok';
   if (!force) {
-    const tpl = await defaultTrack(templateId);
-    const list = await assignmentPlans({ pageSize: 50 });
-    const same = (list.items || []).filter(x => x.templateName === tpl.title);
-    for (const x of same) {
-      const d = await api(`/api/portal/teacher/default-tracks/assignment-plans/${x.planId}`);
-      const rec = d.data?.data?.activeRecipients || [];
-      if (rec.some(r => r.projectId === p.id)) {
-        throw new Error(`「${tpl.title}」已经分发给 ${p.name}（planId=${x.planId}，${x.startDate}~${x.endDate}）。确实要再发一遍加 --force。`);
+    try {
+      const tpl = await defaultTrack(templateId);
+      const list = await api('/api/portal/teacher/default-tracks/assignment-plans/page?page=1&pageSize=50', { timeout: 3000, gateMs: 3000 }).then(unwrap1);
+      const same = (list.items || []).filter(x => x.templateName === tpl.title);
+      for (const x of same) {
+        const d = await api(`/api/portal/teacher/default-tracks/assignment-plans/${x.planId}`, { timeout: 8000 });
+        const rec = (d.data && d.data.data && d.data.data.activeRecipients) || [];
+        if (rec.some(r => r.projectId === p.id)) {
+          throw new Error(`「${tpl.title}」已经分发给 ${p.name}（planId=${x.planId}，${x.startDate}~${x.endDate}）。确实要再发一遍加 --force。`);
+        }
       }
+    } catch (e) {
+      if (/已经分发给/.test(String(e.message))) throw e;          // 真查到了重复，照旧拦
+      dupCheck = 'skipped';
+      console.warn(`[查重降级] 列表接口不可用（${String(e.message).slice(0, 70)}），跳过查重继续分发`);
     }
   }
 
@@ -2046,7 +2087,7 @@ async function assignTrackPlan(templateId, projectRef, {
   const planId = r.data?.data?.planId || r.data?.data?.id;
   const v = await api(`/api/portal/teacher/default-tracks/assignment-plans/${planId}`);
   const vd = v.data?.data || {};
-  return { planId, project: p.name, projectId: p.id, students: studentIds.length, activeRecipientCount: vd.activeRecipientCount, startDate: vd.startDate, endDate: vd.endDate, settings };
+  return { planId, project: p.name, projectId: p.id, students: studentIds.length, activeRecipientCount: vd.activeRecipientCount, startDate: vd.startDate, endDate: vd.endDate, settings, duplicateCheck: dupCheck };
 }
 
 /** 撤掉分配计划：平台没有可用接口（DELETE/PATCH/PUT 全 405），只能去 UI 操作 */
@@ -2829,6 +2870,16 @@ if (require.main === module) {
           courseNodeId: n.courseNodeId, nodeType: n.nodeType,
           parentNodeId: n.parentNodeId ?? null, sortKey: (i + 1) * 1024
         }));
+        // 提交前自检：把平台不告诉你的那部分（哪个 nodeId 重复/缺失/多出来）自己先说清楚
+        const chk = await structurePrecheck(a1, nodes);
+        if (chk.note) console.log('[自检] ' + chk.note);
+        if (chk.duplicates.length) {
+          console.log('[自检] 同一 nodeId 在本次提交里出现多次（平台会回 409）：' + chk.duplicates.join('、'));
+          if (!process.argv.slice(2).includes('--force')) { console.log('已停下，没发请求。确认无误要硬发就加 --force。'); break; }
+        }
+        if (chk.missing.length) console.log(`[自检] 平台有、这次没提交的节点（平台可能回 400）：${chk.missing.join('、')}`);
+        if (chk.extra.length) console.log(`[自检] 这次提交了、平台没有的节点：${chk.extra.join('、')}`);
+        console.log(`[自检] 提交 ${nodes.length} 个节点，平台回读 ${chk.readonly == null ? '（失败）' : chk.readonly} 个`);
         const r = await api(`/api/portal/teacher/courses/${a1}/structure`, {
           method: 'PUT', body: { nodes, expectedLockVersion: mf.lockVersion }
         });
@@ -3182,6 +3233,7 @@ if (require.main === module) {
         console.log(`主轨道顺序学=${s.mainTrackSequential} 自学顺序学=${s.selfStudySequential} 课件顺序学=${s.coursewarePageSequential}`);
         console.log(`允许学生提变更=${s.allowStudentChanges} 每日截止=${s.defaultDueTime}`);
         if (!r.dry) console.log(`轨道 ${r.activeRecipientCount} 条 · planId=${r.planId}`);
+        if (r.duplicateCheck === 'skipped') console.log('注意：列表接口不可用，本次跳过了「是否已分发过」的查重（要绝对稳妥，先看平台「分配记录」再发。）');
         break;
       }
       case 'track-unassign': {

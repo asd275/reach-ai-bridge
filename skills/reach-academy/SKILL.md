@@ -61,10 +61,12 @@ description: 无垠学堂平台的操盘身份。你是替老师直接动手的�
 try { (Invoke-WebRequest http://127.0.0.1:8787/health -TimeoutSec 4).Content } catch { "桥没起" }
 ```
 
-- 期望 `{"ok":true,"connected":true,"pending":0}`。
+- 期望 `{"ok":true,"connected":true,"alive":true,"pending":0,"build":"…"}`。
 - 桥没起：`bridge\start.cmd`（窗口别关）。
 - `connected:false`：浏览器里没有加载扩展的教师端页面。用带扩展的 Chrome 打开 `https://teacher.reachacademy.cn` **人工登录**（替不了）。
-- **health=true 不等于能用**：僵尸连接也显示 true。以一次真实读取为准——`node pipeline/platform-client.js courses` 240ms 出 30 门课才算通。
+- **看 `alive` 而不是只看 `connected`**：socket 会半开，扩展装死时 `connected` 照样 `true`。`alive:false` 或 `misses≥1` 说明它不回 pong 了，桥会在 ~9.5 s 内断开让它重连，等一下再测。
+- **`build` 必须和仓库 `extension\background.js` 顶部 `BUILD` 一致**。不一致说明浏览器跑的不是你改的那份——先查 `Secure Preferences` 里 `path` 指向哪个目录（见 `docs/换机部署.md`），别在仓库里白改。
+- 以一次真实读取为准——`node pipeline/platform-client.js courses` 1 秒内出课表才算通。
 
 ## 口语 → 意图 → 读哪一册
 
@@ -106,7 +108,11 @@ node pipeline/platform-client.js projects                         # 我有哪些
 
 | 签名 | 真相 | 动作 |
 |---|---|---|
-| `等待插件超时：api`（health 仍 true） | 多半是**这个端点本身卡住**（如 `track-catalog/page` 实测 15~30 s 无响应），不是 socket 僵尸；扩展侧给 `api` 加超时也打断不了它（页内 abort 实测失效），只能由桥的 timeout 收口 | 先用同一端点短超时探针复验；能换端点就换（课程列表已改走 `/api/portal/teacher/courses`）。真僵尸才重启浏览器 |
+| `插件主动断开（发出 close）` | 扩展被重载/被杀，桥在 0.4 秒内把在途请求全打回（不再干等） | 直接重试；同一批任务不要连发，等 `/health` 回到 `alive:true` |
+| `插件无响应（心跳连续 2 次失败）` | 连接还在但不回包（半开）。桥约 9.5 s 判死并主动断开，扩展会自动重连 | 等 10 秒再测一次 `/health`；连续两次这样，重启浏览器或 `selfReload` |
+| `等待插件超时：api`（health 仍 true） | 多半是**这个端点本身卡住**（如 `track-catalog/page` 实测 15~30 s 无响应），不是 socket 僵尸；页内 abort 在隐藏标签页里会被定时器节流，靠不住，只能由桥的 timeout 收口 | 先用同一端点短超时探针复验；能换端点就换（课程列表已改走 `/api/portal/teacher/courses`）。若同一端点必然卡，就是平台侧问题，别改桥 |
+| `[查重降级] 列表接口不可用` | `assignment-plans/page` 在平台侧本身挂死（主框架直接导航 44 s 0 字），没有可替代的列表接口 | 继续分发，事后用计划详情 `assignment-plans/{planId}` 核对收件人（这个接口是快的） |
+| 自己写的短超时不生效、还是等很久 | `{timeout}` 里那个 `maxMs` 只是页内 AbortController，隐藏标签页会被节流（给 5 s 实测跑 35 s）。要短就**同时给 `{timeout, gateMs}`**，`gateMs` 才是桥侧闸门 | 探针/降级类调用一律带 `gateMs`，别指望 `maxMs` |
 | `没有打开的无垠学堂教师端标签页` | 没登录/没开页面 | 人工登录 |
 | `JWT actor cannot manage the course`（403） | 账号不是该课 owner | 别猜，让用户确认账号或换课 |
 | `quiz module creation does not match the active draft course scope`（422） | 浏览器所在草稿课 ≠ 目标课 | 先 `add-node` 建模块，再 `--node <id>` 导入 |

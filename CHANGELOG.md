@@ -1,5 +1,23 @@
 # 变更记录
 
+## v0.5.1 —— 写入通道故障修复（2026-12-21）
+
+一份外部故障报告把「写请求随机卡 90–120 秒」归因为 SW 被回收。实测更正：SW 回忆只是背景条件，**直接放大器是桥的缺陷**——请求只在自己定时器到点时失败，socket 断开/出错时既不 reject 也不清账。修完的实测数据：
+
+- `bridge/server.js`：断线 / error / end 一律 `failAllPending` 立刻打回；新连接顶掉旧连接并作废旧请求；`wsSend` 无连接时直接抛错而不是静默；心跳 3 秒 + 2.5 秒 pong 闸门 + 连续 2 次无 pong 判死并主动断开；`/health` 新增 `alive`/`build`/`connects`/`lastPongMsAgo`/`misses`；可选 `BRIDGE_LOG` 落运行日志；`/tool/*` 响应带 `ms`。
+- `extension/background.js`（0.4.2，BUILD=`2026-12-21-writefix`）：回包绑定 receiving 端口，断开进 `outbox` 等 `onopen` 补发；`api` 支持 `maxMs`；网络日志改内存缓存 + 合并落盘，`onBeforeSendHeaders` 不再回回整份读 storage。
+- `pipeline/platform-client.js`：`assignTrackPlan` 查重降级（列表接口不可用就跳查重继续分发，返回值带 `duplicateCheck`）；`structure` 提交前本地自检重复 nodeId / 平台有而本次未提交 / 本次提交平台没有；`api()` 新增 `gateMs`——桥侧超时。页面里的 `maxMs` 靠 setTimeout+AbortController，隐藏标签页会被节流（实测给 5000 仍跑到 35 s），**只有桥侧闸门真能收口**；查重那条列表请求因此从 33.5 s 降到 3.7 s。
+
+实测对照（同一台机、同一条通道）：
+
+| 场景 | 修前 | 修后 |
+|---|---|---|
+| 插件被杀/重载后，在途请求多久报错 | 60.0 s | 3.4 s |
+| 插件装死（连着但不回包） | 60.0 s 后报「等待插件超时」 | 9.5 s 报「插件无响应（心跳连续 2 次失败）」 |
+| 40 次真实写 + 68 次读 | 随机 90–120 s 卡死 | p50 101 ms / p95 193 ms / max 302 ms，超 5 s 零条 |
+
+报告里两条结论已被实测推翻：`/health` 不是只看 CDP（它看的就是扩展连接，但 socket 可以半开）；`assignment-plans` 列表接口不是「必然卡 120 秒等桥超时」，该路由在服务端本身就挂（主框架直接导航 44 秒 0 字），桥只是受害者。
+
 ## v0.4.0 —— 测验闭环打通 + MCP 重构
 
 - **测验导入端到端跑通**：upload → runs → wait → apply → 回读，实测 17 题变 21 题，再 PUT 回滚 17 题、digest 精确复原。
