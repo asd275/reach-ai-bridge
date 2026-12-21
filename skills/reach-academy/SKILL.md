@@ -110,9 +110,10 @@ node pipeline/platform-client.js projects                         # 我有哪些
 - **撤销分发能走 API**：`track-unassign <planId>`（内部两步 `delete-preview` → `DELETE {previewDigest}`）。旧版写「只能页面手点」是错的。
 - **写模板的铁律**：提交体必须带 `stage.id` + `module.id`，且读回是 `null` 的字段（`stageDay`/`estimatedMinutes`/`estimatedLearningDays`）必须原样发 `null`。两样都做对，追加模块只多一条挂载、阶段 id 不变、学生进度不动；丢了 id 或把 null 填成默认值，47 条轨道会被判重算并出现重复模块。
 - **删模块要先按学生移除条目，再删模板**（顺序反了会在每人轨道里留一条清不掉的残留）：用 `track-entry-rm <模板> <模块id前缀|序号|标题> --dry` 先看影响，再去掉 `--dry`。它内部逐条 `PUT /me/tracks/{id}/arrangement` + `removedTemplateEntryIds`，全部成功才动模板。
-- **要指定位置就加 `--at=N`，不要写"追加"**：`track-stage-add … --at=3` 会插到第 3 位并把后面模块的 `moduleOrder` 顺位后移。学生端渲染只认 `moduleOrder`，追加到队尾会让人在学生端翻不到新模块。已实测：重排已有模块的 `moduleOrder` 不清进度（2026-12-21 真实 47 条轨道，两个探针插到第 3、5 位后，陈彦硕仍是 3/19、张长乐 4/19）。
-- **判"学生看到的顺序"只看 `projection`，绝不能看原始列表**：`arrangement.projection.stages[].modules[]`（按 `moduleOrder`）才是学生端顺序；`mainTrack.courses[].modules` 和 `stages[].moduleSelectionIds` 是**选择项创建顺序**，新加的条目永远排在末尾。拿后者下结论会把正常状态误判成"新模块在第 18、19 位、只能重建 47 条轨道"，而且 `PUT …/arrangement` 重排无效（不是平台不支持，是不需要）。核对一律用 `track-order-check <模板id>`，它会输出"顺序正确 N/N + 每人进度"。
-- **改结构的命令自带人话体检**：`track-stage-add` / `track-entry-rm` / `template-edit` 成功后自动打印"学生端顺序 + 轨道数 + 进度"，最后一句固定是「使用者不需要做任何操作」。**汇报给老师时照这个口径说，不准出现 projection / moduleOrder / mainTrack / 挂载 / 重建 这些词**，也不准把"去页面拖拽"当解法推给老师——她要的是"课已经对了"，不是一个待办。
+- **要指定位置就加 `--at=N`，不要写"追加"**：`track-stage-add … --at=3` 会插到第 3 位并把后面模块的 `moduleOrder` 顺位后移。不加 `--at` 才是追加到队尾。
+- **改结构的命令自带闸门，不需要额外记规则**：`track-stage-add` / `track-entry-rm` / `template-edit` 写前拍快照、写后比对四条不变量（① 进度分子不得下降 ② 学生端顺序必须等于模板 ③ 同一条轨道不得出现重复条目 ④ 条目数必须等于模板条目数），最后一行是「没有学生受损，使用者不需要做任何操作」或具体违规。想单查现状用 `structure-guard <模板id>`，只读。**闸门报了违规就停下**，不要继续下一步、不要用"重建/清空重来"兜底。
+- **关于现状的任何结论，只准来自仓库的状态接口，不准自己读原始 JSON 推断**：顺序、进度、有没有重复，用 `structure-guard` / `track-order-check`；它们内部已处理"哪份字段才是学生端顺序"。自己读 `arrangement` 里的原始数组（尤其 `mainTrack.courses[].modules`、`stages[].moduleSelectionIds`）下判断，历史上直接把正常状态误报成"新模块在第 18、19 位、只能重建 47 条轨道"，逼得学生差一点丢进度。同理：**"平台做不到 / 只能人工点 / 只能重建" 这类否定结论，没有 `--dry` 或闸门实测支撑就不许说出口**。
+- **汇报口径（通用，不只针对某一次）**：只回答三件事——学生现在看到什么顺序、有没有人受损、使用者需不需要动手。不出现任何字段名/接口名，不把"去页面拖拽"当解法派给使用者，也不提"重建轨道"这种代价选项。说错一次，代价是几十个学生的进度。
 
 ## 失败长什么样（先认签名，别乱重试）
 

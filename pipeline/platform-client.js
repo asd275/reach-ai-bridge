@@ -1273,7 +1273,84 @@ async function trackOrderCheck(templateId) {
 }
 
 
-/** 结构改动后的「人话体检」：直接告诉使用者学生端长什么样、进度在不在。
+/** 结构快照：模板 + 它名下每条学生轨道「学生端可见的状态」。
+ *  通用闸门的前半段，任何写操作前后各拍一次，比对即知有没有损失。
+ */
+async function structureSnapshot(templateId) {
+  const tpl = await defaultTrack(templateId);
+  const stages = (tpl.stages || []).map(s => ({ id: s.id, title: s.title }));
+  const entries = (tpl.stages || []).flatMap(s => (s.modules || []).map(m => ({
+    id: m.id, order: m.moduleOrder, node: m.courseNodeId || m.usageKey, title: m.titleSnapshot
+  })));
+  const tracks = [];
+  for (let p = 1; ; p += 1) {
+    const r = await trackPage({ trackName: tpl.title, pageSize: 100, page: p });
+    const it = r.items || [];
+    for (const t of it.filter(x => x.sourceTemplateId === templateId)) {
+      const a = await trackArrangement(t.id);
+      const proj = (a.projection?.stages || []).flatMap(s => (s.modules || []).slice().sort((x, y) => x.moduleOrder - y.moduleOrder).map(m => m.courseNodeId));
+      const raw = (a.mainTrack?.courses || []).flatMap(cs => cs.modules || []);
+      const ids = raw.map(m => m.moduleId);
+      tracks.push({
+        id: t.id, name: t.studentName,
+        completed: t.completedModules, total: t.totalModules,
+        count: ids.length, uniq: new Set(ids).size, order: proj
+      });
+    }
+    if (!it.length || p * 100 >= (r.total || 0)) break;
+  }
+  return { templateId, title: tpl.title, version: tpl.version, stages, entries, tracks };
+}
+
+/** 比对两次快照，只回答一件事：这次写有没有让任何人吃亏。
+ *  这里不针对某一种改法，而是四条对所有结构写都成立的不变量：
+ *   ① 进度分子不得下降 ② 学生端顺序必须等于模板顺序 ③ 同一条轨道不得出现重复条目 ④ 条目数必须等于模板条目数
+ *  违反就报违规；没违反就明确告诉使用者"可以放心，什么都不用做"。
+ */
+function compareSnapshots(before, after, { allowTrackGone = false } = {}) {
+  const violations = [];
+  const tplOrder = after.entries.slice().sort((a, b) => a.order - b.order).map(e => e.node);
+  const byName = new Map(before.tracks.map(t => [t.id, t]));
+  const gone = before.tracks.filter(t => !after.tracks.some(x => x.id === t.id));
+  if (gone.length && !allowTrackGone) violations.push(`有 ${gone.length} 条学生轨道消失了：${gone.slice(0, 4).map(t => t.name).join('、')}`);
+  after.tracks.forEach(t => {
+    const b = byName.get(t.id);
+    if (b && t.completed < b.completed) violations.push(`${t.name} 进度被清：${b.completed}→${t.completed}`);
+    if (t.uniq !== t.count) violations.push(`${t.name} 出现 ${t.count - t.uniq} 条重复模块`);
+    if (t.count !== after.entries.length) violations.push(`${t.name} 条目数 ${t.count} ≠ 模板 ${after.entries.length}`);
+    if (t.order.length === tplOrder.length && t.order.some((n, i) => n !== tplOrder[i])) {
+      violations.push(`${t.name} 学生端顺序与模板不一致`);
+    }
+  });
+  const progress = after.tracks.map(t => `${t.name} ${t.completed}/${t.total}`);
+  return { ok: violations.length === 0, violations, progress: progress.slice(0, 6), trackCount: after.tracks.length, entries: after.entries };
+}
+
+function printGuard(r) {
+  const e = r.entries;
+  const st = new Map();
+  (e || []).forEach(x => { if (!st.has(x.title)) st.set(x.title, []); });
+  console.log('—— 写后自动校验（四条不变量：进度不清零 / 顺序=模板 / 无重复 / 条目数对齐）——');
+  console.log(`  模板现 ${e.length} 个模块：${e.slice().sort((a, b) => a.order - b.order).map((x, i) => `${i + 1}.${x.title}`).join(' → ')}`);
+  console.log(`  学生轨道 ${r.trackCount} 条：${r.progress.join(' / ')}${r.progress.length >= 6 ? ' …' : ''}`);
+  if (r.ok) console.log('  结论：没有学生受损。使用者不需要做任何操作，不要重建轨道、不要去页面拖拽。');
+  else {
+    console.log('  结论：这次写有问题，先别继续 ——');
+    r.violations.slice(0, 6).forEach(v => console.log('   · ' + v));
+  }
+}
+
+/** 通用闸门：包住任何会改模板结构的写操作。写前拍快照 → 执行 → 写后比对 → 报结论。 */
+async function withStructureGuard(templateId, fn, opts = {}) {
+  const before = await structureSnapshot(templateId);
+  const result = await fn();
+  if (opts.skipAfter) return { result, guard: null };
+  const after = await structureSnapshot(templateId);
+  const guard = compareSnapshots(before, after, opts);
+  return { result, guard };
+}
+
+/** 结构改动后的「人话体检」（保留给单次状态查询用）：直接告诉使用者学生端长什么样、进度在不在。
  *  设计目的：老师/使用者不该被要求理解 projection、moduleOrder、mainTrack 这些字段，
  *  也不该被建议"重建轨道"。任何改模板结构的命令跑完自动调它，输出只讲人看得懂的事。
  */
@@ -2584,6 +2661,7 @@ module.exports = {
   courseConfig, courseUpdateSettings, patchSummary,
   trackTemplateFromCourse, stagesFromNodes, assignTrackPlan,
   trackArrangement, trackArrangementSave, trackPolicy, trackArchive, trackEntryRemove,
+  structureSnapshot, compareSnapshots, withStructureGuard,
   planDetail, planEdit, trackStageAdd,
   trackSelfStudyAdd, trackSelfStudyClear,
   templateEdit, templateStagesFrom,
@@ -3400,11 +3478,26 @@ if (require.main === module) {
         console.log(`进度：${r.progress.slice(0, 8).join(' / ')}${r.progress.length > 8 ? ' …' : ''}`);
         break;
       }
+      case 'structure-guard': {
+        // structure-guard <templateId>   只读体检：当前状态是否满足四条不变量（不改任何东西）
+        if (!a1) { console.log('用法: structure-guard <templateId>'); break; }
+        const s = await structureSnapshot(a1);
+        printGuard(compareSnapshots(s, s));
+        break;
+      }
       case 'track-entry-rm': {
         // track-entry-rm <templateId> <模块id前缀|序号|标题> [--dry]
         // 删模板里的一个模块，且学生轨道不留残留：先按学生移除条目 → 再删模板（顺序反了会留幽灵，见函数注释）
         if (!a2) { console.log('用法: track-entry-rm <templateId> <模块id前缀|序号|标题> [--dry]'); break; }
-        const r = await trackEntryRemove(a1, a2, { dry: process.argv.includes('--dry') });
+        const dry = process.argv.includes('--dry');
+        const noCheck = process.argv.includes('--no-check');
+        let r, guard = null;
+        if (dry || noCheck) {
+          r = await trackEntryRemove(a1, a2, { dry });
+        } else {
+          const gd = await withStructureGuard(a1, () => trackEntryRemove(a1, a2, { dry: false }));
+          r = gd.result; guard = gd.guard;
+        }
         if (r.dry) {
           console.log(`模板「${r.template}」v${r.version} · 阶段「${r.stage}」`);
           console.log(`将移除：${r.title}（${r.entryId}）`);
@@ -3418,7 +3511,7 @@ if (require.main === module) {
           break;
         }
         console.log(`已移除「${r.title}」：${r.tracks} 条轨道，移除 ${r.changed} 条、本就无挂载 ${r.skipped} 条；模板已同步删除`);
-        if (!process.argv.includes('--no-check')) printHumanReport(await structureHumanReport(a1));
+        if (guard) printGuard(guard);
         break;
       }
       case 'track-unassign': {
@@ -3581,7 +3674,15 @@ if (require.main === module) {
         } else {
           g.modules.push(entry);
         }
-        const r = await templateEdit(a1, { stages }, { dry: args.includes('--dry'), forceTopology: args.includes('--force-topology') });
+        const dry = args.includes('--dry');
+        const noCheck = args.includes('--no-check');
+        let r, guard = null;
+        if (dry || noCheck) {
+          r = await templateEdit(a1, { stages }, { dry, forceTopology: args.includes('--force-topology') });
+        } else {
+          const gd = await withStructureGuard(a1, () => templateEdit(a1, { stages }, { dry: false, forceTopology: args.includes('--force-topology') }));
+          r = gd.result; guard = gd.guard;
+        }
         if (!r.ok) { console.log('失败', r.step, r.status, r.error || '', r.hint || ''); break; }
         if (r.dry) {
           const pv = r.preview || {};
@@ -3589,7 +3690,7 @@ if (require.main === module) {
           break;
         }
         console.log(`已加模块到阶段「${g.title}」，现 ${g.modules.length} 个`);
-        if (!args.includes('--no-check')) printHumanReport(await structureHumanReport(a1));
+        if (guard) printGuard(guard);
         break;
       }
       case 'track-catalog': {
@@ -3627,16 +3728,18 @@ if (require.main === module) {
         if (!a1) { console.log('用法: template-edit <templateId> [--title=] [--dry] [--force-topology]'); break; }
         const args = process.argv.slice(2);
         const opt = k => { const h = args.find(x => x.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : undefined; };
-        const r = await templateEdit(a1, { title: opt('title') }, {
-          dry: args.includes('--dry'), forceTopology: args.includes('--force-topology')
-        });
+        const dry = args.includes('--dry');
+        const noCheck = args.includes('--no-check');
+        const before = dry ? null : (noCheck ? null : await structureSnapshot(a1));
+        const run = () => templateEdit(a1, { title: opt('title') }, { dry, forceTopology: args.includes('--force-topology') });
+        const r = await run();
         if (r.preview) console.log('影响：计划', r.preview.affectedActivePlanCount, '/ 轨道', r.preview.affectedActiveTrackCount,
           '/ 拓扑变化', r.preview.topologyAffectingChange);
         if (r.dry) { console.log('仅预览，未提交'); break; }
         if (r.blocked) { console.log('已拦截：' + r.hint); break; }
         if (!r.ok) { console.log('失败', r.step, r.status, r.error || ''); break; }
         console.log('已提交 →', r.title, 'v' + r.version);
-        if (r.preview && (r.preview.affectedActiveTrackCount > 0) && !args.includes('--no-check')) printHumanReport(await structureHumanReport(a1));
+        if (before) printGuard(compareSnapshots(before, await structureSnapshot(a1)));
         break;
       }
       case 'market': {
