@@ -69,4 +69,12 @@
 ## v0.1.0 —— 跑通
 
 - 桥 + 插件 + MCP 打通；`api` / `net` / `dom` / `nav` 可用。
-- eval 因 CSP 移除，改为固定动作集。
+- eval 因 CSP 移除，改为固定动作集。## v0.5.3 —— 改结构不再让老师当"接口工程师"（2026-12-21）
+
+起因：真实模板「1数列大题」被另一台机器加了两个探针后，那个 AI 读 `mainTrack` 原始列表判顺序，误判"探针在学生轨道第 18、19 位、只能重建 47 条轨道"，把一次正常追加说成灾难。用户的话是"这对老师门槛太高了，老师根本想不到"。
+
+- `track-order-check <模板id>`：只按 `projection.stages[].modules[].moduleOrder` 比对渲染顺序，输出「顺序正确 N/N + 每人进度 + 重复条目数」。实测 47/47 一致、进度分子未清零（陈彦硕 3/19、张长乐 4/19）。
+- `track-stage-add … --at=N`：插到第 N 位并顺位重写 `moduleOrder`，不再永远追加到队尾（新增模块在学生端"翻不到"的根因）。实测重排已有模块顺序不清进度。
+- `track-stage-add` / `track-entry-rm` / `template-edit` **成功后自动打印人话体检**：学生端顺序、轨道数、进度，末句「使用者不需要做任何操作」，可用 `--no-check` 关闭。
+- SKILL 增两条铁律：判顺序只看 `projection`，绝不看 `mainTrack`/`moduleSelectionIds`；向老师汇报不准出现 projection / moduleOrder / 挂载 / 重建 等词，也不准把"去页面拖拽"当解法。
+- docs 新增 FAIL-042（含证据与"PUT 200 但顺序没变"的真实解释）。

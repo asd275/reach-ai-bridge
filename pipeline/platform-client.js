@@ -1273,6 +1273,29 @@ async function trackOrderCheck(templateId) {
 }
 
 
+/** 结构改动后的「人话体检」：直接告诉使用者学生端长什么样、进度在不在。
+ *  设计目的：老师/使用者不该被要求理解 projection、moduleOrder、mainTrack 这些字段，
+ *  也不该被建议"重建轨道"。任何改模板结构的命令跑完自动调它，输出只讲人看得懂的事。
+ */
+async function structureHumanReport(templateId) {
+  const r = await trackOrderCheck(templateId);
+  const tpl = await defaultTrack(templateId);
+  const stages = (tpl.stages || []).map(s => ({
+    title: s.title,
+    mods: (s.modules || []).slice().sort((a, b) => a.moduleOrder - b.moduleOrder).map(m => m.titleSnapshot || m.usageKey)
+  }));
+  return { ...r, stages };
+}
+
+function printHumanReport(r) {
+  console.log('—— 学生端自动核对（只看学生真正看到的顺序）——');
+  r.stages.forEach(s => console.log(`  ${s.title}：${s.mods.map((t, i) => `${i + 1}.${t}`).join(' → ')}`));
+  console.log(`  轨道 ${r.tracks} 条：顺序正确 ${r.ok}/${r.tracks}${r.bad.length ? `；异常：${r.bad.slice(0, 5).join('、')}` : ''}${r.dup ? `；重复条目 ${r.dup} 条` : ''}`);
+  console.log(`  进度：${r.progress.slice(0, 6).join(' / ')}${r.progress.length > 6 ? ' …' : ''}`);
+  console.log('  结论：使用者不需要做任何操作，不要重建轨道、不要去页面拖拽。');
+}
+
+
 /** 从模板里删一个模块条目，并且不留残留（2026-12-21 实测路径）
  *  顺序绝对不能反：先按学生移除条目（PUT /me/tracks/{id}/arrangement 带 removedTemplateEntryIds），
  *  再从模板删。反过来先删模板，学生轨道里那条挂载会留下（available=true、仍算 active_stage），
@@ -3395,6 +3418,7 @@ if (require.main === module) {
           break;
         }
         console.log(`已移除「${r.title}」：${r.tracks} 条轨道，移除 ${r.changed} 条、本就无挂载 ${r.skipped} 条；模板已同步删除`);
+        if (!process.argv.includes('--no-check')) printHumanReport(await structureHumanReport(a1));
         break;
       }
       case 'track-unassign': {
@@ -3534,7 +3558,7 @@ if (require.main === module) {
           : stages.findIndex(s => s.title === a2 || s.title.includes(String(a2)));
         if (idx < 0 || idx >= stages.length) { console.log(`找不到阶段 ${a2}（现有：${stages.map(s => s.title).join(' / ')}）`); break; }
         const g = stages[idx];
-        g.modules.push({
+        const entry = {
           courseId: a3,
           courseOrganizationId: orgId(),
           courseNodeId: a4,
@@ -3545,7 +3569,18 @@ if (require.main === module) {
           titleSnapshot: opt('title') || '新模块',
           estimatedMinutes: Number(opt('minutes') || 20),
           stageDay: Number(opt('day') || 1)
-        });
+        };
+        // --at=N（从 1 数）：直接插到第 N 位，而不是永远追加到队尾。
+        // 这是"放在某模块后面"的唯一正确做法：moduleOrder 决定学生端渲染顺序，
+        // 只追加到队尾会让使用者在学生端反复找不到新模块（2026-12-21 现场的根因之一）。
+        const at = Number(opt('at'));
+        if (Number.isInteger(at) && at >= 1 && at <= g.modules.length + 1) {
+          g.modules.splice(at - 1, 0, entry);
+          g.modules.forEach((m, i) => { m.moduleOrder = i; });
+          console.log(`插到第 ${at} 位（其后模块顺序后移，进度不受影响）`);
+        } else {
+          g.modules.push(entry);
+        }
         const r = await templateEdit(a1, { stages }, { dry: args.includes('--dry'), forceTopology: args.includes('--force-topology') });
         if (!r.ok) { console.log('失败', r.step, r.status, r.error || '', r.hint || ''); break; }
         if (r.dry) {
@@ -3554,6 +3589,7 @@ if (require.main === module) {
           break;
         }
         console.log(`已加模块到阶段「${g.title}」，现 ${g.modules.length} 个`);
+        if (!args.includes('--no-check')) printHumanReport(await structureHumanReport(a1));
         break;
       }
       case 'track-catalog': {
@@ -3600,6 +3636,7 @@ if (require.main === module) {
         if (r.blocked) { console.log('已拦截：' + r.hint); break; }
         if (!r.ok) { console.log('失败', r.step, r.status, r.error || ''); break; }
         console.log('已提交 →', r.title, 'v' + r.version);
+        if (r.preview && (r.preview.affectedActiveTrackCount > 0) && !args.includes('--no-check')) printHumanReport(await structureHumanReport(a1));
         break;
       }
       case 'market': {
