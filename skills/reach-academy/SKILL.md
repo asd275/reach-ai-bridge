@@ -107,7 +107,8 @@ node pipeline/platform-client.js projects                         # 我有哪些
 - **平台没有**：学案、教案、跨课程题库。别顺着用户说法编。
 - **没有批量写接口**的地方：轨道挂载、发布传播到已挂轨道——一次一条，别承诺秒级。
 - **单通道**：写入串行，别同时跑两个批。并行实测（2026-12-19）：只读请求 3 个页签并行比单页签快约 1.2~1.4 倍（12 条 318 ms vs 串行），单条往返本身就 70~100 ms，平台延迟占主导，**多开窗口拿不到线性加速**；写入侧的 409/423（draftRevision、DeckSmith 租约、rematerialize）还会互相打。所以「并行跑十卷」要如实说成「排队跑，只是准备好素材能同时做」。
-- **撤销分发走不通**：平台 DELETE/PATCH/PUT 全 405，只能进"学习轨道 → 分配记录"手点。
+- **撤销分发能走 API**：`track-unassign <planId>`（内部两步 `delete-preview` → `DELETE {previewDigest}`）。旧版写「只能页面手点」是错的。
+- **写模板的铁律**：提交体必须带 `stage.id` + `module.id`，且读回是 `null` 的字段（`stageDay`/`estimatedMinutes`/`estimatedLearningDays`）必须原样发 `null`。两样都做对，追加模块只多一条挂载、阶段 id 不变、学生进度不动；丢了 id 或把 null 填成默认值，47 条轨道会被判重算并出现重复模块。
 
 ## 失败长什么样（先认签名，别乱重试）
 
@@ -128,7 +129,7 @@ node pipeline/platform-client.js projects                         # 我有哪些
 | `TEMPLATE_CONFIRMATION_REQUIRED`（409） | 不是没权限，是漏了第一步；平台确实暴露了 preview/confirm 两个端点 | `template-edit <id> --dry` 先看影响（计划/轨道/拓扑变化），再决定是否 `--force-topology` |
 | `portal_teacher_assigned_track_route_rejected`「已分配轨道路径不受支持」（404） | 学生轨道不按子资源改，结构由模板维护 | 回模板改；自学轨道用 `track-self-add/clear` |
 | 桥直调 `resources/track-templates` 404 `Endpoint not found: /api/v1/teachers/...` | 桥把 portal 重写成 v1，`resources` 这族是 portal BFF，不在映射表 | 用 `default-tracks` 一族；别再猜 resources 的写口 |
-| 模板改结构后学生轨道里同一模块出现多份（FAIL-041） | 每次 confirm 平台给阶段重发 id，旧挂载降级成 `unclassified` 不删除；实测 1→3→4 份，`arrangement` 回写 200 也清不掉 | **别对活跃计划的模板改结构**；非改不可就先跟用户讲清代价（N 条轨道各多几份，只能页面手清） |
+| 模板改结构后学生轨道里同一模块出现多份（FAIL-041） | **不是平台缺陷，是提交体写错了**：丢了 `stage.id`/`module.id` 或把读回的 `null` 填成 `stageDay:1`/`estimatedMinutes:20`。平台据此判「结构全变」，给阶段重发 id、旧挂载降级 `unclassified` 不删，实测 1→3→4 份、进度 1/1→0/1 | 用 CLI（已修：原样回搬、保 id、保 null）。`template-edit --dry` 内容不变必须报 `0/0/false`；报 47 就是 body 又被填了默认值。追加后阶段 id 不变、只多一条挂载 |
 
 **认不出签名就查表**：`node pipeline/platform-client.js explain <原样 code 或文案>`（表在 `pipeline/error-hints.json`，每条都是实测记录）。**禁止对着 4xx 靠猜端点名字硬试**——这次有人把 `/topology-preview`、`/confirm` 试了个遍，最后写成「平台没暴露接口」，实际是名字猜错。
 

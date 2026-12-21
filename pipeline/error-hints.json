@@ -7,7 +7,7 @@
       "truth": "对模板整条 PUT 时，涉及增/删/移位模块要先走两步式；单发 PUT 不是没权限，是少了第一步。",
       "right": "POST /api/portal/teacher/default-tracks/{id}/update-preview → 拿 proposalDigest（同时读 affectedActivePlanCount / affectedActiveTrackCount / topologyAffectingChange）→ POST /api/portal/teacher/default-tracks/{id}/update-confirm，body 必须同时带 `proposal`（就是 preview 那份 body）和 `proposalDigest`。",
       "cmd": "template-edit <templateId> [--dry] [--force-topology]；往某个阶段追加单个模块：track-stage-add <templateId> <阶段> <courseId> <courseNodeId> [--dry]",
-      "risk": "重建 body 提交恒被判 topologyAffectingChange=true —— 没有「无损」confirm，一定会重算这些学生轨道；已分发过方案的模板再改结构会出现重复模块（FAIL-041）。加 --dry 先看影响数。"
+      "risk": "只有「body 写错」才会重算轨道：丢了 stage.id/module.id，或把读回的 null 填成 stageDay:1/estimatedMinutes:20。正确做法是原样回搬（带 id、保留 null）；实测内容不变时 preview 报 0 计划/0 轨道/topology=false，追加 1 个模块只多 1 条挂载、阶段 id 不变、学生进度不动。CLI 已按此修正。"
     },
     {
       "since": "2026-12-21",
@@ -15,7 +15,7 @@
       "truth": "这个子路径（/modules、/stages、/selections、/topology-preview、/preview、/confirm）不是写入口，只有 GET 读口。405 是路由级拒绝，和业务 4xx 不是同一族，不代表「整族写不了」。",
       "right": "整模板写 → 两步式 update-preview/update-confirm；追加单模块 → 改 stages 数组后走两步式（track-stage-add）。",
       "cmd": "template-edit / track-stage-add；读回 defaultTracks / defaultTrack / defaultTrackModules",
-      "risk": "同 TEMPLATE_CONFIRMATION_REQUIRED：会触发轨道重算。"
+      "risk": "先 --dry 看 affectedActiveTrackCount；报「内容不变却 47 轨道」= body 缺 id 或被填了默认值，不要直接 confirm。"
     },
     {
       "since": "2026-12-21",
@@ -47,7 +47,7 @@
       "truth": "删分配计划要两步：先取 previewDigest，再带 digest 删；缺 body 就报这个。",
       "right": "POST /api/portal/teacher/default-tracks/assignment-plans/{planId}/delete-preview → DELETE 同路径，body 传 {previewDigest}。",
       "cmd": "track-unassign",
-      "risk": "分发撤销在页面上只有手点，DELETE/PATCH/PUT 平台全 405，别指望脚本撤分发。"
+      "risk": "撤销分发是能走脚本的（delete-preview → DELETE 带 digest，实测 200 且学生轨道随之消失）；旧文档写「只能手点」是错的。"
     },
     {
       "since": "2026-12-09",

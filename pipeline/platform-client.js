@@ -1234,26 +1234,22 @@ async function trackSelfStudyClear(trackId) {
   return { status: r.status, message: r.data?.message };
 }
 
-/** 把读回的模板 stages 还原成可提交形态（读回只有 courseKey/usageKey，写要 courseId/courseNodeId/org） */
+/** 把读回的模板 stages 还原成可提交形态（读回只有 courseKey/usageKey，写要 courseId/courseNodeId/org）
+ *  ⚠️ 必须原样带回 stage.id 与 module.id（=templateEntryId）。
+ *  2026-12-21 实测：不带这两个 id 时，平台把每次提交都当成「全新结构」，
+ *  会给阶段重新发 id、把每个已挂模块按新阶段再挂一遍 —— 学生轨道里同一模块 1→2→3 份，
+ *  且进度绑在旧挂载上（显示 x/1 → 0/1）。带回 id 后阶段 id 稳定，只多一条新挂载，旧记录不动。
+ */
 function templateStagesFrom(t, org = orgId()) {
+  // 原样回搬：保留 id、保留 null（stageDay/estimatedMinutes 读回是 null 就发 null），只补写入口要的 courseId/courseNodeId/org。
+  // 实测：把 null 填成 1 / 20 这类默认值，平台就判「内容变了」→ topologyAffectingChange=true → 47 条轨道全部重算。
   return (t.stages || []).map(s => ({
-    title: s.title,
-    stageOrder: s.stageOrder,
-    estimatedLearningDays: s.estimatedLearningDays ?? 1,
-    modules: (s.modules || []).map((m, j) => ({
+    ...s,
+    modules: (s.modules || []).map(m => ({
+      ...m,
       courseId: m.courseId || m.courseKey,
-      courseOrganizationId: m.courseOrganizationId || org,
       courseNodeId: m.courseNodeId || m.usageKey,
-      courseKey: m.courseKey || m.courseId,
-      usageKey: m.usageKey || m.courseNodeId,
-      moduleOrder: j, moduleType: m.moduleType, titleSnapshot: m.titleSnapshot,
-      estimatedMinutes: m.estimatedMinutes ?? 20, stageDay: m.stageDay ?? 1,
-      moduleVersionId: m.moduleVersionId ?? null,
-      executionMode: m.executionMode ?? null, learningGoal: m.learningGoal ?? null,
-      submissionRequirement: m.submissionRequirement ?? null,
-      defaultStartOffset: m.defaultStartOffset ?? null,
-      defaultDueOffset: m.defaultDueOffset ?? null,
-      metadataSnapshot: m.metadataSnapshot || {}
+      courseOrganizationId: m.courseOrganizationId || org
     }))
   }));
 }
@@ -1276,6 +1272,9 @@ async function templateEdit(templateId, patch = {}, { dry = false, forceTopology
     srlInstances: full.srlInstances || [],
     stages: patch.stages ?? templateStagesFrom(full)
   };
+  // 安全阀：提交体里丢掉 stage.id / module.id = 平台按“全新结构”重建，会给每条学生轨道多挂一份重复内容。
+  const lostStageIds = body.stages.some((s, i) => (full.stages || [])[i]?.id && !s.id);
+  if (lostStageIds && !patch.stages) console.log('[警告] 提交体缺少 stage.id，平台会重建阶段并产生重复挂载');
   const pv = await api(`/api/portal/teacher/default-tracks/${templateId}/update-preview`, { method: 'POST', body, timeout: 180000 });
   if (pv.status !== 200) return { ok: false, step: 'preview', status: pv.status, error: pv.data?.message };
   const d = pv.data?.data || {};
@@ -3260,10 +3259,20 @@ if (require.main === module) {
         break;
       }
       case 'track-unassign': {
-        // 平台路由层不接受任何删除轨道的写法，这里只做提示
-        console.log('撤销走不通：DELETE/PATCH/PUT 全被判 405「路由不受支持」。');
-        console.log('要撤回已分发的轨道，只能进平台「学习轨道 / 分配记录」手动取消。');
-        if (a1) console.log(`计划 ${a1} · 查详情：node platform-client.js plans`);
+        // track-unassign <planId> [--dry]
+        // 撤回分发（删分配计划）走两步：POST /assignment-plans/{id}/delete-preview 拿 previewDigest
+        //   → DELETE 同路径，body {previewDigest}。缺 digest 会 409 DELETION_SCOPE_CHANGED。
+        // 实测 2026-12-21：delete-preview 200（assignedTrackCount/planCount/studentCount）→ DELETE 200，
+        //   学生轨道随之消失（不需要去页面手点；旧版这里写“走不通”是错的）。
+        if (!a1) { console.log('用法: track-unassign <planId> [--dry]   （planId 见 plans / track-arr 的 assignmentPlanId）'); break; }
+        const base = `/api/portal/teacher/default-tracks/assignment-plans/${a1}`;
+        const pv = await api(`${base}/delete-preview`, { method: 'POST', body: {}, timeout: 120000 });
+        const d = pv.data?.data || {};
+        console.log(`预览：计划 ${d.planCount} / 轨道 ${d.assignedTrackCount} / 自学轨道 ${d.selfStudyTrackCount} / 学生 ${d.studentCount}`);
+        if (pv.status !== 200 || !d.previewDigest) { console.log('拿不到 previewDigest，停：', pv.status, pv.data?.message || ''); break; }
+        if (process.argv.includes('--dry')) { console.log('仅预览，未删除'); break; }
+        const del = await api(base, { method: 'DELETE', body: { previewDigest: d.previewDigest }, timeout: 120000 });
+        console.log('删除', del.status, del.status === 200 ? 'ok（学生轨道已撤销）' : (del.data?.message || ''));
         break;
       }
       case 'track-arr': {
