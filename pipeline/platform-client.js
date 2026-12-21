@@ -1234,6 +1234,76 @@ async function trackSelfStudyClear(trackId) {
   return { status: r.status, message: r.data?.message };
 }
 
+/** 从模板里删一个模块条目，并且不留残留（2026-12-21 实测路径）
+ *  顺序绝对不能反：先按学生移除条目（PUT /me/tracks/{id}/arrangement 带 removedTemplateEntryIds），
+ *  再从模板删。反过来先删模板，学生轨道里那条挂载会留下（available=true、仍算 active_stage），
+ *  而且之后再传 removedTemplateEntryIds 会被 409 Template placement association is missing 拒掉，清不掉。
+ *  实测：先移除 → 轨道 2 条变 1 条、进度分母 2→1；再删模板 → 轨道仍是 1 条、阶段 id 不变、无残留。
+ */
+async function trackEntryRemove(templateId, entryRef, { dry = false } = {}) {
+  const full = await defaultTrack(templateId);
+  const stages = templateStagesFrom(full);
+  const mods = stages.flatMap((s, si) => (s.modules || []).map((m, mi) => ({ s, si, m, mi })));
+  const ref = String(entryRef || '');
+  const hit = mods.find(x => x.m.id === ref)
+    || mods.find(x => /^\d+$/.test(ref) && x.mi === Number(ref) - 1)
+    || mods.find(x => x.m.id && x.m.id.startsWith(ref))
+    || mods.find(x => (x.m.titleSnapshot || '').includes(ref));
+  if (!hit) throw new Error(`模板里找不到模块「${entryRef}」`);
+  const entryId = hit.m.id;
+  const stageTitle = hit.s.title;
+  if (!entryId) throw new Error('这个模块读回没有 id（模板自身数据异常），不能安全删除');
+
+  // 找这个模板下的学生轨道
+  let page = 1, all = [];
+  for (;;) {
+    const r = await trackPage({ trackName: full.title, pageSize: 100, page });
+    const items = r.items || [];
+    all.push(...items.filter(t => t.sourceTemplateId === templateId));
+    if (!items.length || page * 100 >= (r.total || 0)) break;
+    page += 1;
+  }
+
+  if (dry) return { dry: true, template: full.title, version: full.version, stage: stageTitle, entryId, title: hit.m.titleSnapshot, tracks: all.length, perTrack: all.map(t => `${t.studentName} ${t.completedModules}/${t.totalModules}`) };
+  if (!all.length) return { done: false, reason: '这个模板没有学生轨道，直接改模板就行', entryId };
+
+  // 第一步：逐个轨道移除该条目（失败就不许动模板，否则会留下清不掉的残留）
+  const failed = [];
+  let changed = 0, skipped = 0;
+  for (const t of all) {
+    try {
+      const a = await trackArrangement(t.id);
+      const has = (a.mainTrack?.courses || []).some(cs => (cs.modules || []).some(m => m.moduleId === entryId));
+      if (!has) { skipped += 1; continue; }
+      const pol = a.learningSettings?.planPolicy || {};
+      const r = await trackArrangementSave(t.id, {
+        baseline: a.baseline,
+        removedTemplateEntryIds: [entryId],
+        deadlineOverrides: [],
+        selfStudy: a.selfStudyTrack,
+        coursewarePagePolicies: [],
+        learningSettingsIntent: 'keep',
+        policy: { allowStudentChanges: pol.allowStudentChanges, mainTrackSequential: pol.mainTrackSequential, selfStudySequential: pol.selfStudySequential }
+      });
+      if (r.status !== 200) throw new Error(`${t.studentName}: ${r.status} ${(r.data && r.data.message) || ''}`);
+      changed += 1;
+    } catch (e) {
+      failed.push(`${t.studentName || t.id}: ${e.message}`);
+    }
+    if (failed.length >= 3) break;   // 连挂三条就停，别把半截状态铺开
+  }
+  if (failed.length) return { done: false, failed, changed, skipped, entryId };
+
+  // 第二步：从模板删掉这个条目
+  const st2 = templateStagesFrom(await defaultTrack(templateId));
+  const t2 = st2.find(s => s.title === stageTitle);
+  t2.modules = t2.modules.filter(m => m.id !== entryId);
+  const r = await templateEdit(templateId, { stages: st2 }, { forceTopology: true });
+  if (!r.ok) return { done: false, step: r.step, status: r.status, error: r.error, entryId, changed, skipped };
+  return { done: true, entryId, title: hit.m.titleSnapshot, tracks: all.length, changed, skipped };
+}
+
+
 /** 把读回的模板 stages 还原成可提交形态（读回只有 courseKey/usageKey，写要 courseId/courseNodeId/org）
  *  ⚠️ 必须原样带回 stage.id 与 module.id（=templateEntryId）。
  *  2026-12-21 实测：不带这两个 id 时，平台把每次提交都当成「全新结构」，
@@ -2451,7 +2521,7 @@ module.exports = {
   studentCandidates, deleteProject, importPreview, importConfirm, postMultipart,
   courseConfig, courseUpdateSettings, patchSummary,
   trackTemplateFromCourse, stagesFromNodes, assignTrackPlan,
-  trackArrangement, trackArrangementSave, trackPolicy, trackArchive,
+  trackArrangement, trackArrangementSave, trackPolicy, trackArchive, trackEntryRemove,
   planDetail, planEdit, trackStageAdd,
   trackSelfStudyAdd, trackSelfStudyClear,
   templateEdit, templateStagesFrom,
@@ -3256,6 +3326,26 @@ if (require.main === module) {
         console.log(`允许学生提变更=${s.allowStudentChanges} 每日截止=${s.defaultDueTime}`);
         if (!r.dry) console.log(`轨道 ${r.activeRecipientCount} 条 · planId=${r.planId}`);
         if (r.duplicateCheck === 'skipped') console.log('注意：列表接口不可用，本次跳过了「是否已分发过」的查重（要绝对稳妥，先看平台「分配记录」再发。）');
+        break;
+      }
+      case 'track-entry-rm': {
+        // track-entry-rm <templateId> <模块id前缀|序号|标题> [--dry]
+        // 删模板里的一个模块，且学生轨道不留残留：先按学生移除条目 → 再删模板（顺序反了会留幽灵，见函数注释）
+        if (!a2) { console.log('用法: track-entry-rm <templateId> <模块id前缀|序号|标题> [--dry]'); break; }
+        const r = await trackEntryRemove(a1, a2, { dry: process.argv.includes('--dry') });
+        if (r.dry) {
+          console.log(`模板「${r.template}」v${r.version} · 阶段「${r.stage}」`);
+          console.log(`将移除：${r.title}（${r.entryId}）`);
+          console.log(`影响 ${r.tracks} 条学生轨道：${r.perTrack.slice(0, 8).join(' / ')}${r.tracks > 8 ? ' …' : ''}`);
+          console.log('仅预览，未改动');
+          break;
+        }
+        if (!r.done) {
+          console.log('没做成：', r.reason || r.error || '');
+          if (r.failed) r.failed.forEach(x => console.log('  失败', x));
+          break;
+        }
+        console.log(`已移除「${r.title}」：${r.tracks} 条轨道，移除 ${r.changed} 条、本就无挂载 ${r.skipped} 条；模板已同步删除`);
         break;
       }
       case 'track-unassign': {

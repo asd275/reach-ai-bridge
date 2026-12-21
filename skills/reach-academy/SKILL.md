@@ -109,6 +109,7 @@ node pipeline/platform-client.js projects                         # 我有哪些
 - **单通道**：写入串行，别同时跑两个批。并行实测（2026-12-19）：只读请求 3 个页签并行比单页签快约 1.2~1.4 倍（12 条 318 ms vs 串行），单条往返本身就 70~100 ms，平台延迟占主导，**多开窗口拿不到线性加速**；写入侧的 409/423（draftRevision、DeckSmith 租约、rematerialize）还会互相打。所以「并行跑十卷」要如实说成「排队跑，只是准备好素材能同时做」。
 - **撤销分发能走 API**：`track-unassign <planId>`（内部两步 `delete-preview` → `DELETE {previewDigest}`）。旧版写「只能页面手点」是错的。
 - **写模板的铁律**：提交体必须带 `stage.id` + `module.id`，且读回是 `null` 的字段（`stageDay`/`estimatedMinutes`/`estimatedLearningDays`）必须原样发 `null`。两样都做对，追加模块只多一条挂载、阶段 id 不变、学生进度不动；丢了 id 或把 null 填成默认值，47 条轨道会被判重算并出现重复模块。
+- **删模块要先按学生移除条目，再删模板**（顺序反了会在每人轨道里留一条清不掉的残留）：用 `track-entry-rm <模板> <模块id前缀|序号|标题> --dry` 先看影响，再去掉 `--dry`。它内部逐条 `PUT /me/tracks/{id}/arrangement` + `removedTemplateEntryIds`，全部成功才动模板。
 
 ## 失败长什么样（先认签名，别乱重试）
 
