@@ -124,6 +124,12 @@ node pipeline/platform-client.js projects                         # 我有哪些
 | `JWT actor cannot manage the course`（403） | 账号不是该课 owner | 别猜，让用户确认账号或换课 |
 | `quiz module creation does not match the active draft course scope`（422） | 浏览器所在草稿课 ≠ 目标课 | 先 `add-node` 建模块，再 `--node <id>` 导入 |
 | 读 draft 超时但内容已变 | 一次 PUT 附件太多，服务端转存阻塞 | 逐题推进，别一次塞上百张图 |
+| `portal_teacher_default_track_route_rejected`「默认轨道路径不受支持」（405） | 这个子路径不是写口（`/modules`、`/stages`、`/topology-preview`、`/confirm` 都只是猜的名字），只有 GET 读口 | 整模板写走 `update-preview → update-confirm`；单模块追加用 `track-stage-add` |
+| `TEMPLATE_CONFIRMATION_REQUIRED`（409） | 不是没权限，是漏了第一步；平台确实暴露了 preview/confirm 两个端点 | `template-edit <id> --dry` 先看影响（计划/轨道/拓扑变化），再决定是否 `--force-topology` |
+| `portal_teacher_assigned_track_route_rejected`「已分配轨道路径不受支持」（404） | 学生轨道不按子资源改，结构由模板维护 | 回模板改；自学轨道用 `track-self-add/clear` |
+| 桥直调 `resources/track-templates` 404 `Endpoint not found: /api/v1/teachers/...` | 桥把 portal 重写成 v1，`resources` 这族是 portal BFF，不在映射表 | 用 `default-tracks` 一族；别再猜 resources 的写口 |
+
+**认不出签名就查表**：`node pipeline/platform-client.js explain <原样 code 或文案>`（表在 `pipeline/error-hints.json`，每条都是实测记录）。**禁止对着 4xx 靠猜端点名字硬试**——这次有人把 `/topology-preview`、`/confirm` 试了个遍，最后写成「平台没暴露接口」，实际是名字猜错。
 
 ## 交账口径
 

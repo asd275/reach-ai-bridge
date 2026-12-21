@@ -1,0 +1,77 @@
+{
+  "note": "错误签名 → 正确姿势。任何 4xx 先在这里查，不要靠猜端点名字。所有条目都来自实测，日期见 since。",
+  "entries": [
+    {
+      "since": "2026-12-09",
+      "match": ["TEMPLATE_CONFIRMATION_REQUIRED", "require preview and confirmation", "拓扑变更"],
+      "truth": "对模板整条 PUT 时，涉及增/删/移位模块要先走两步式；单发 PUT 不是没权限，是少了第一步。",
+      "right": "POST /api/portal/teacher/default-tracks/{id}/update-preview → 拿 proposalDigest（同时读 affectedActivePlanCount / affectedActiveTrackCount / topologyAffectingChange）→ POST /api/portal/teacher/default-tracks/{id}/update-confirm，body 必须同时带 `proposal`（就是 preview 那份 body）和 `proposalDigest`。",
+      "cmd": "template-edit <templateId> [--dry] [--force-topology]；往某个阶段追加单个模块：track-stage-add <templateId> <阶段> <courseId> <courseNodeId> [--dry]",
+      "risk": "重建 body 提交恒被判 topologyAffectingChange=true —— 没有「无损」confirm，一定会重算这些学生轨道；已分发过方案的模板再改结构会出现重复模块（FAIL-041）。加 --dry 先看影响数。"
+    },
+    {
+      "since": "2026-12-21",
+      "match": ["portal_teacher_default_track_route_rejected", "默认轨道路径不受支持"],
+      "truth": "这个子路径（/modules、/stages、/selections、/topology-preview、/preview、/confirm）不是写入口，只有 GET 读口。405 是路由级拒绝，和业务 4xx 不是同一族，不代表「整族写不了」。",
+      "right": "整模板写 → 两步式 update-preview/update-confirm；追加单模块 → 改 stages 数组后走两步式（track-stage-add）。",
+      "cmd": "template-edit / track-stage-add；读回 defaultTracks / defaultTrack / defaultTrackModules",
+      "risk": "同 TEMPLATE_CONFIRMATION_REQUIRED：会触发轨道重算。"
+    },
+    {
+      "since": "2026-12-21",
+      "match": ["portal_teacher_assigned_track_route_rejected", "已分配轨道路径不受支持"],
+      "truth": "模板分配出来的学生轨道不按子资源改（/modules、/module-selections、/stages、/selections 全 404）。结构由「模板 + 分配计划」维护。",
+      "right": "改结构 → 回到模板两步式；自学轨道 → track-self-add / track-self-clear；主轨道整条替换 → PUT /api/portal/teacher/me/tracks/{trackId}（接口确切，未在真实学生上演练，先读回原 body 再改）。",
+      "cmd": "track / track-arr / track-self-add / track-self-clear / track-save",
+      "risk": "不要在学生轨道上手工塞模块，会跟模板重算打架；改模板才是正路。"
+    },
+    {
+      "since": "2026-12-21",
+      "match": ["Endpoint not found: /api/v1/teachers/resources", "resources/track-templates"],
+      "truth": "桥把 /api/portal/teacher/* 重写成 /api/v1/teachers/*，resources 这一族（页面走 portal BFF）不在映射表里，所以桥直调 404，页面却能通。",
+      "right": "模板的读写在 default-tracks 一族（桥已完整映射）；resources/track-templates 只是页面自用，别依赖。",
+      "cmd": "templates / template-edit / track-stage-add",
+      "risk": "这是桥侧路由表缺口，不是平台不给你。需要时补映射，别在调用方绕过。"
+    },
+    {
+      "since": "2026-12-09",
+      "match": ["proposal: 不能为null", "proposalDigest: 不能为空"],
+      "truth": "confirm 只带 digest 不合法，平台要重放整份 proposal 再比对 digest。",
+      "right": "body = { ...preview那次的body, proposal: 同一份body, proposalDigest }。",
+      "cmd": "template-edit（内部已处理）；plan-edit 同理走 update-preview → update-confirm",
+      "risk": "缺失时不落库，重试安全。"
+    },
+    {
+      "since": "2026-12-09",
+      "match": ["DELETION_SCOPE_CHANGED"],
+      "truth": "删分配计划要两步：先取 previewDigest，再带 digest 删；缺 body 就报这个。",
+      "right": "POST /api/portal/teacher/default-tracks/assignment-plans/{planId}/delete-preview → DELETE 同路径，body 传 {previewDigest}。",
+      "cmd": "track-unassign",
+      "risk": "分发撤销在页面上只有手点，DELETE/PATCH/PUT 平台全 405，别指望脚本撤分发。"
+    },
+    {
+      "since": "2026-12-09",
+      "match": ["插入边界已变化", "insertion boundary"],
+      "truth": "课程广场复制/引用单条 /nodes/{nodeId}/copy 会因边界漂移 409。",
+      "right": "走批次端点：POST /batches 建批次 → 反复 /advance 到 completed。",
+      "cmd": "course-copy / node-copy / node-reuse（内部已走批次）",
+      "risk": "单条 copy 反复重试只会反复 409。"
+    },
+    {
+      "since": "2026-12-21",
+      "match": ["canApply=false", "external_url", "external_css", "preflight"],
+      "truth": "互动 HTML 的 preflight 会扫 src/href：<audio src=\"data:...\"> 被判 external_url；CSS 里 url(\"data:image/svg+xml...xmlns...\") 被判 external_css（平台会把 url() 载荷解码后再查，任何百分号编码都躲不过）。",
+      "right": "音频改 data-src，脚本里运行时赋 a.src；CSS 里的 svg 噪点纹整段删掉（换成 none）。",
+      "cmd": "genui-upload / dbg-preflight",
+      "risk": "改完必须重跑 preflight 到 canApply=true 再 apply，否则白等。"
+    },
+    {
+      "since": "2026-12-21",
+      "match": ["Page", "does not exist in this Reach Deck"],
+      "truth": "对还不存在的 pageId 做 preflight。",
+      "right": "先 rematerialize 建占位互动页，再 preflight/apply。",
+      "cmd": "genui-upload 的 rematerialize 子命令 / prune-pages",
+      "risk": "不要靠重试。"
+    }
+  ]
+}

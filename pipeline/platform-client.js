@@ -2500,6 +2500,29 @@ if (require.main === module) {
   };
   (async () => {
     switch (cmd) {
+      case 'explain': {
+        // explain <错误码/文案/端点片段>  |  explain --list
+        // 目的：平台拒绝时不要靠猜端点名字。先把真实的 code/message 原文丢进来，查「哪个才是真写口」。
+        const hintsPath = require('path').join(__dirname, 'error-hints.json');
+        const hints = JSON.parse(fs.readFileSync(hintsPath, 'utf8')).entries;
+        if (!a1 || a1 === '--list') {
+          console.log('用法: explain <错误码或文案片段>   例: explain TEMPLATE_CONFIRMATION_REQUIRED');
+          console.log('可查签名：');
+          hints.forEach(h => console.log('  - ' + h.match.join(' / ')));
+          break;
+        }
+        const q = process.argv.slice(2).filter(x => x !== 'explain').join(' ').toLowerCase();
+        const hit = hints.filter(h => h.match.some(m => q.includes(String(m).toLowerCase()) || String(m).toLowerCase().includes(q)));
+        if (!hit.length) { console.log('没有匹配的签名。可查：' + hints.map(h => h.match[0]).join('、')); break; }
+        hit.forEach(h => {
+          console.log('\n【' + h.match.join(' / ') + '】（' + h.since + ' 实测）');
+          console.log('  真相：' + h.truth);
+          console.log('  正确：' + h.right);
+          console.log('  命令：' + h.cmd);
+          console.log('  风险：' + h.risk);
+        });
+        break;
+      }
       case 'course': {
         const r = await courseGet(a1);
         console.log(JSON.stringify(r.data || r, null, 1).slice(0, 3000));
