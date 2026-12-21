@@ -1,5 +1,17 @@
 # 变更记录
 
+## v0.5.2 —— 批量上传 HTML 成 GenUI 互动页（2026-12-21）
+
+新增 `tools/genui-upload.js`：一份 HTML 一页，批量落进同一个课件模块，端到端实测通过。
+
+- 流程：激活 workspace → 读 `materialized-document` → 建占位互动页（一次 `rematerialize`）→ 逐份 `preflight` → `apply` → 轮询回读确认。
+- apply 的四个必带值（这次才定的）：`pageId` + `sourceDigest` + `candidateDigest` + `targetContentDigest`/`targetDraftRevision`。少 candidateDigest 报 409「requires the exact sourceDigest and candidateDigest」，少 targetIdentity 报 409「requires the target identity returned by preflight」，多带 `applicationId` 报 400「unsupported multipart fields」。
+- **apply 回包不可靠**：实测服务端已落库（回读该页 7790 B、revision +1），但 HTTP 响应体长时间不结束，桥侧 120 s 超时。所以脚本不靠回包判成功，改为轮询该页 `documentHtml` 字节数是否等于 preflight 的 `candidate.documentHtmlUtf8Bytes`。
+- 目标页必须先存在：对不存在的 pageId 做 preflight → 409 `Page ... does not exist in this Reach Deck`。所以先建页再传，不能靠 apply 建页。
+- 平台会改写 HTML（补 head/body、内联内置库），`candidateDigest` 不是原文 sha256；核对落地结果要跟 preflight 的 `candidate.page.scene.documentHtml` 比，不要拿本地文件哈希比。
+- 实测样本（测试课「空白环境验证-可删的」模块「秦的统一」）：3 份 HTML → 2 份落地（0.6 KiB / 7.4 KiB，各在 43 s 内由轮询确认）、1 份外链图片被 preflight 拦下（`html.interactive.external_url/error`）；再 `deckPublish` 200 发布。验证完已把草稿恢复成原来的 2 页（digest 回到 `6b1a4a08…`）。
+- 顺手更正规范两处：`document_incomplete` 实测触发不了（fragment 会被解析器补全）；自动注入 `ReachInteractive.ready` 只发生在上传通道，走 `rematerialize` 写 `documentHtml` 不会注入。
+
 ## v0.5.1 —— 写入通道故障修复（2026-12-21）
 
 一份外部故障报告把「写请求随机卡 90–120 秒」归因为 SW 被回收。实测更正：SW 回忆只是背景条件，**直接放大器是桥的缺陷**——请求只在自己定时器到点时失败，socket 断开/出错时既不 reject 也不清账。修完的实测数据：

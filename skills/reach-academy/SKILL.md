@@ -92,8 +92,13 @@ node pipeline/platform-client.js tree <课程id>                     # 章/节/�
 node pipeline/platform-client.js qz <课程id> <节点id>              # 测验草稿与题清单
 node pipeline/discover-ids.js <课程id> --pick 3 --write            # 课件要的六个 id
 node tools/deck-pptx.js course-ids.json 课件.pptx                 # PPTX 原生导入
+node tools/genui-upload.js course-ids.json .\html\ --publish      # 批量 HTML → GenUI 互动页（一份一页）
 node pipeline/platform-client.js projects                         # 我有哪些班
 ```
+
+`genui-upload` 只做两件事：给每份 HTML 建一个互动页、把 HTML 落进那一页。单文件 ≤512 KiB；
+外链图片/iframe 会被服务端拦（`external_url` / `forbidden_tag`）。**它不给页面加讲稿、不配色、不改结构**，
+所以别答应用户"顺便帮我把这些页排好讲稿"。
 
 ## 能力边界（想清楚再答应）
 
@@ -112,6 +117,8 @@ node pipeline/platform-client.js projects                         # 我有哪些
 | `插件无响应（心跳连续 2 次失败）` | 连接还在但不回包（半开）。桥约 9.5 s 判死并主动断开，扩展会自动重连 | 等 10 秒再测一次 `/health`；连续两次这样，重启浏览器或 `selfReload` |
 | `等待插件超时：api`（health 仍 true） | 多半是**这个端点本身卡住**（如 `track-catalog/page` 实测 15~30 s 无响应），不是 socket 僵尸；页内 abort 在隐藏标签页里会被定时器节流，靠不住，只能由桥的 timeout 收口 | 先用同一端点短超时探针复验；能换端点就换（课程列表已改走 `/api/portal/teacher/courses`）。若同一端点必然卡，就是平台侧问题，别改桥 |
 | `[查重降级] 列表接口不可用` | `assignment-plans/page` 在平台侧本身挂死（主框架直接导航 44 s 0 字），没有可替代的列表接口 | 继续分发，事后用计划详情 `assignment-plans/{planId}` 核对收件人（这个接口是快的） |
+| 互动 HTML 的 `apply` 等很久、回包不来 | 平台已落库但 HTTP 响应体不结束（实测回读该页字节数已等于 preflight 声明值、revision +1） | **不要重放**（会 409 或写第二遍）；回读该页 `documentHtml` 字节数，对上 `candidate.documentHtmlUtf8Bytes` 就算成功 |
+| `Page ... does not exist in this Reach Deck`（409） | 对还不存在的 pageId 做 preflight | 先用 `rematerialize` 建占位互动页，再 preflight/apply |
 | 自己写的短超时不生效、还是等很久 | `{timeout}` 里那个 `maxMs` 只是页内 AbortController，隐藏标签页会被节流（给 5 s 实测跑 35 s）。要短就**同时给 `{timeout, gateMs}`**，`gateMs` 才是桥侧闸门 | 探针/降级类调用一律带 `gateMs`，别指望 `maxMs` |
 | `没有打开的无垠学堂教师端标签页` | 没登录/没开页面 | 人工登录 |
 | `JWT actor cannot manage the course`（403） | 账号不是该课 owner | 别猜，让用户确认账号或换课 |

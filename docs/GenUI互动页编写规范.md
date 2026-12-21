@@ -278,6 +278,10 @@ CSS `@import` 必须位于样式块开头，不支持转义、条件导入或混
 ```
 
 > ⏱ 页面必须在 **10 秒内**完成初始化，否则学生端会显示加载失败。
+>
+> ⚠️ 2026-12-21 实测补充：**自动注入只发生在上传通道**（preflight/apply 那条路）。
+> 如果是用整份 `rematerialize` 直接把 `documentHtml` 写进 scene，平台不会注入激活脚本，
+> 这时必须自己在页面里调 `window.ReachInteractive.ready({})`，否则就是 10 秒未就绪超时。
 
 ---
 
@@ -384,6 +388,13 @@ body {
 | `tailwind_version_replacement` | ⚠️ 警告，不阻断                                | Play CDN 3.x 已换成平台 4.3.0，检查类名差异 |
 | `three_version_replacement`    | ⚠️ 警告，不阻断                                | 已换成平台 three 0.185.1，检查渲染差异      |
 | `scene_invalid`                | 结构或脚本语法有问题                           | 按提示修正                                  |
+
+> 2026-12-21 实测修正：`document_incomplete` 基本触发不了。只写
+> `<!doctype html><html><p>only a p</p></html>` 也照样 `canApply: true`——
+> 平台用解析器把它补成 `<html><head></head><body>…` 再回写。所以它列在这里，
+> 但不要指望它拦住缺 head/body 的文件；真正拦人的是外链、禁用标签、禁用 API 和体积。
+> 另外空文件报的是 `must not be empty`（HTTP 400 文本），超过 512 KiB 报 HTTP 413，
+> 这两个也不走诊断码。
 
 ---
 
@@ -647,10 +658,52 @@ body {
 
 ---
 
-## 12. 上传方式（老师操作）
+## 12. 上传方式
+
+### 12.1 老师手动（编辑器 UI）
 
 1. 在 Reach Deck 编辑器里新建一个**互动**页面，或选中一个已有的互动页面。
 2. 空白页上点「上传 HTML」；已有内容的互动页在右侧「属性」里点「上传 HTML」。
 3. 选择文件后会先出现**预览**：页面在真实沙箱里跑一遍，并列出所有诊断。
 4. 没有红色错误就可以确认应用；确认后当前页被替换。
 5. 想改就改完 HTML 再传一次，走同一个入口。
+
+### 12.2 批量（命令行，`tools/genui-upload.js`）
+
+一份 HTML 一页，传一批：
+
+```powershell
+# ids.json 六字段：organizationId / courseId / courseWorkspaceType / courseNodeId / moduleId / moduleVersionId
+node tools/genui-upload.js ids.json .\html目录\        # 目录下所有 .html 按文件名排序
+node tools/genui-upload.js ids.json a.html b.html      # 也可指名文件
+node tools/genui-upload.js ids.json .\html目录\ --dry   # 只看计划，不发请求
+```
+
+脚本做的事（与平台接口一一对应，2026-12-21 实测）：
+
+1. `GET /api/reach-deck/workspace` 激活会话 → 读 `materialized-document`
+2. 给每份 HTML 建一个**占位互动页**（一次 `rematerialize` 写回整份 document），回读确认页数
+3. 逐份 `POST /imports/interactive-html/preflight`，读诊断
+4. `POST /imports/interactive-html/apply`，**必须带四个值**：
+   `pageId` + `sourceDigest` + `candidateDigest` + `targetContentDigest` / `targetDraftRevision`
+   （前三项来自 preflight 回包，后两项来自回包里的 `targetIdentity`）
+5. 不靠 apply 回包判成功：apply 常在服务端已落库但响应体长时间不结束，
+   脚本改为轮询 `materialized-document`，直到该页 `documentHtml` 字节数等于 preflight 的
+   `candidate.documentHtmlUtf8Bytes` 且不再是占位内容
+
+### 12.3 硬门槛（踩过才知道）
+
+| 门槛 | 实测表现 |
+| --- | --- |
+| 单文件 ≤ **512 KiB** | 超过直接 HTTP **413** `exceeds the 512 KiB input byte limit`，不是诊断码 |
+| `Idempotency-Key` 头（≤200 字符） | 缺则 400 `requires a non-empty idempotency-key` |
+| multipart 有且只有一个非空 `pageId` 字段 | 否则 400 `must contain exactly one non-empty pageId field`；传两个也报这个 |
+| 目标页必须**已存在** | 对不存在的 pageId 做 preflight → 409 `Page ... does not exist in this Reach Deck` |
+| apply 的四个 digest 必须就是 preflight 给的那次 | 缺 candidateDigest → 409 `requires the exact sourceDigest and candidateDigest...`；缺 targetIdentity → 409 `requires the target identity returned by preflight` |
+| apply 不能带 `applicationId` 等额外字段 | 400 `contains unsupported multipart fields`（字段白名单校验） |
+
+### 12.4 平台会改写你的 HTML
+
+preflight 回包里的 `candidate.page.scene.documentHtml` 就是**改写后**的最终内容（`candidateDigest` 是它的摘要，
+不是原文的 sha256）。落库字节数 = `candidate.documentHtmlUtf8Bytes`。所以核对落地结果要拿回读内容跟
+preflight 的 candidate 比，不要拿本地文件哈希去比。

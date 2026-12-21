@@ -73,6 +73,8 @@ Get-ChildItem <ppt目录>\*.pptx | ForEach-Object {
 - **slide**：普通幻灯片，正文是平台 native slide JSON，不是 HTML。
 - **quiz**：课件里直接放题——不必另建测验模块。
 - **GenUI**：互动页（正弦波这类可操作页面），有独立规范（`docs/GenUI互动页编写规范.md`）。
+  批量把本地 HTML 变成互动页：`node tools/genui-upload.js ids.json <html目录> [--publish]`，
+  一份 HTML 一页；先建页再 preflight/apply，成功口径是回读字节数等于 preflight 的 `candidate.documentHtmlUtf8Bytes`。
 
 用户说"这页放两道题"时先问清：要课件里的 quiz 页，还是独立测验模块？两者写法完全不同。
 
