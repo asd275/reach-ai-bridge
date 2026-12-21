@@ -1234,6 +1234,45 @@ async function trackSelfStudyClear(trackId) {
   return { status: r.status, message: r.data?.message };
 }
 
+/** 核对模板与其学生轨道的「渲染顺序」是否一致。
+ *  ⚠️ 别拿 arrangement 的 mainTrack.courses[].modules 或 stages[].moduleSelectionIds 判顺序——
+ *  那是选择项的创建顺序（新加的条目永远排在末尾），跟学生看到的顺序无关。
+ *  学生端渲染走的是 arrangement.projection.stages[].modules[]，按 moduleOrder 排；
+ *  实测 2026-12-21：47/47 条轨道 projection 顺序与模板 0..N-1 完全一致。
+ */
+async function trackOrderCheck(templateId) {
+  const tpl = await defaultTrack(templateId);
+  const stages0 = tpl.stages || [];
+  const nodes = stages0.flatMap(s => (s.modules || []).slice().sort((a, b) => a.moduleOrder - b.moduleOrder).map(m => m.courseNodeId || m.usageKey));
+  const list = [];
+  for (let p = 1; ; p += 1) {
+    const r = await trackPage({ trackName: tpl.title, pageSize: 100, page: p });
+    const it = r.items || [];
+    list.push(...it.filter(t => t.sourceTemplateId === templateId));
+    if (!it.length || p * 100 >= (r.total || 0)) break;
+  }
+  const bad = [], dup = [], progress = [];
+  for (const t of list) {
+    const a = await trackArrangement(t.id);
+    const projStages = a.projection?.stages || [];
+    let same = projStages.length === stages0.length;
+    if (same) {
+      for (let i = 0; i < projStages.length && same; i += 1) {
+        const pn = (projStages[i].modules || []).slice().sort((x, y) => x.moduleOrder - y.moduleOrder).map(m => m.courseNodeId);
+        const tn = (stages0[i].modules || []).slice().sort((x, y) => x.moduleOrder - y.moduleOrder).map(m => m.courseNodeId || m.usageKey);
+        if (pn.length !== tn.length || pn.some((n, j) => n !== tn[j])) same = false;
+      }
+    }
+    if (!same) bad.push(t.studentName);
+    const raw = (a.mainTrack?.courses || []).flatMap(cs => cs.modules || []);
+    const seen = new Set();
+    raw.forEach(m => { const k = m.moduleId; if (seen.has(k)) dup.push(t.studentName); else seen.add(k); });
+    progress.push(`${t.studentName} ${t.completedModules}/${t.totalModules}`);
+  }
+  return { template: tpl.title, version: tpl.version, nodes: nodes.length, tracks: list.length, ok: list.length - bad.length, bad, dup: dup.length, progress };
+}
+
+
 /** 从模板里删一个模块条目，并且不留残留（2026-12-21 实测路径）
  *  顺序绝对不能反：先按学生移除条目（PUT /me/tracks/{id}/arrangement 带 removedTemplateEntryIds），
  *  再从模板删。反过来先删模板，学生轨道里那条挂载会留下（available=true、仍算 active_stage），
@@ -3326,6 +3365,16 @@ if (require.main === module) {
         console.log(`允许学生提变更=${s.allowStudentChanges} 每日截止=${s.defaultDueTime}`);
         if (!r.dry) console.log(`轨道 ${r.activeRecipientCount} 条 · planId=${r.planId}`);
         if (r.duplicateCheck === 'skipped') console.log('注意：列表接口不可用，本次跳过了「是否已分发过」的查重（要绝对稳妥，先看平台「分配记录」再发。）');
+        break;
+      }
+      case 'track-order-check': {
+        // track-order-check <templateId>   核对模板与每条学生轨道的渲染顺序是否一致（只看 projection，不看原始列表）
+        if (!a1) { console.log('用法: track-order-check <templateId>'); break; }
+        const r = await trackOrderCheck(a1);
+        console.log(`模板「${r.template}」v${r.version} · ${r.nodes} 个模块 · ${r.tracks} 条学生轨道`);
+        console.log(`渲染顺序与模板一致：${r.ok}/${r.tracks}${r.bad.length ? `；不一致：${r.bad.slice(0, 5).join('、')}` : ''}`);
+        if (r.dup) console.log(`有重复条目：${r.dup} 条轨道`);
+        console.log(`进度：${r.progress.slice(0, 8).join(' / ')}${r.progress.length > 8 ? ' …' : ''}`);
         break;
       }
       case 'track-entry-rm': {
