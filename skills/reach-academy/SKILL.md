@@ -128,6 +128,7 @@ node pipeline/platform-client.js projects                         # 我有哪些
 | `TEMPLATE_CONFIRMATION_REQUIRED`（409） | 不是没权限，是漏了第一步；平台确实暴露了 preview/confirm 两个端点 | `template-edit <id> --dry` 先看影响（计划/轨道/拓扑变化），再决定是否 `--force-topology` |
 | `portal_teacher_assigned_track_route_rejected`「已分配轨道路径不受支持」（404） | 学生轨道不按子资源改，结构由模板维护 | 回模板改；自学轨道用 `track-self-add/clear` |
 | 桥直调 `resources/track-templates` 404 `Endpoint not found: /api/v1/teachers/...` | 桥把 portal 重写成 v1，`resources` 这族是 portal BFF，不在映射表 | 用 `default-tracks` 一族；别再猜 resources 的写口 |
+| 模板改结构后学生轨道里同一模块出现多份（FAIL-041） | 每次 confirm 平台给阶段重发 id，旧挂载降级成 `unclassified` 不删除；实测 1→3→4 份，`arrangement` 回写 200 也清不掉 | **别对活跃计划的模板改结构**；非改不可就先跟用户讲清代价（N 条轨道各多几份，只能页面手清） |
 
 **认不出签名就查表**：`node pipeline/platform-client.js explain <原样 code 或文案>`（表在 `pipeline/error-hints.json`，每条都是实测记录）。**禁止对着 4xx 靠猜端点名字硬试**——这次有人把 `/topology-preview`、`/confirm` 试了个遍，最后写成「平台没暴露接口」，实际是名字猜错。
 
