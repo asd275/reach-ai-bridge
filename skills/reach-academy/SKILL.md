@@ -110,7 +110,8 @@ node pipeline/platform-client.js projects                         # 我有哪些
 - **撤销分发能走 API**：`track-unassign <planId>`（内部两步 `delete-preview` → `DELETE {previewDigest}`）。旧版写「只能页面手点」是错的。
 - **写模板的铁律**：提交体必须带 `stage.id` + `module.id`，且读回是 `null` 的字段（`stageDay`/`estimatedMinutes`/`estimatedLearningDays`）必须原样发 `null`。两样都做对，追加模块只多一条挂载、阶段 id 不变、学生进度不动；丢了 id 或把 null 填成默认值，47 条轨道会被判重算并出现重复模块。
 - **删模块要先按学生移除条目，再删模板**（顺序反了会在每人轨道里留一条清不掉的残留）：用 `track-entry-rm <模板> <模块id前缀|序号|标题> --dry` 先看影响，再去掉 `--dry`。它内部逐条 `PUT /me/tracks/{id}/arrangement` + `removedTemplateEntryIds`，全部成功才动模板。
-- **要指定位置就加 `--at=N`，不要写"追加"**：`track-stage-add … --at=3` 会插到第 3 位并把后面模块的 `moduleOrder` 顺位后移。不加 `--at` 才是追加到队尾。
+- **结构改动只有一个入口 `track-structure`**：`track-structure <模板id> --add=courseId:courseNodeId:位置:标题:类型 --rm=条目id前缀|序号|标题 --move=条目:新位置 [--dry]`。增/删/移一次调用做完，写前后各拍一次快照，最后输出一句话结论（或违规清单）。**不要再单独调 `track-stage-add` / `track-entry-rm` / `template-edit` 去改结构**，它们只作兼容保留。
+- **别加同一个 `courseNodeId` 的第二个条目**：平台会在每人轨道留一条学生看不见、API 也清不掉的挂载残留（FAIL-043 实测）。要重复练同一课，走复制课程或新建测验节点。
 - **改结构的命令自带闸门，不需要额外记规则**：`track-stage-add` / `track-entry-rm` / `template-edit` 写前拍快照、写后比对四条不变量（① 进度分子不得下降 ② 学生端顺序必须等于模板 ③ 同一条轨道不得出现重复条目 ④ 条目数必须等于模板条目数），最后一行是「没有学生受损，使用者不需要做任何操作」或具体违规。想单查现状用 `structure-guard <模板id>`，只读。**闸门报了违规就停下**，不要继续下一步、不要用"重建/清空重来"兜底。
 - **关于现状的任何结论，只准来自仓库的状态接口，不准自己读原始 JSON 推断**：顺序、进度、有没有重复，用 `structure-guard` / `track-order-check`；它们内部已处理"哪份字段才是学生端顺序"。自己读 `arrangement` 里的原始数组（尤其 `mainTrack.courses[].modules`、`stages[].moduleSelectionIds`）下判断，历史上直接把正常状态误报成"新模块在第 18、19 位、只能重建 47 条轨道"，逼得学生差一点丢进度。同理：**"平台做不到 / 只能人工点 / 只能重建" 这类否定结论，没有 `--dry` 或闸门实测支撑就不许说出口**。
 - **汇报口径（通用，不只针对某一次）**：只回答三件事——学生现在看到什么顺序、有没有人受损、使用者需不需要动手。不出现任何字段名/接口名，不把"去页面拖拽"当解法派给使用者，也不提"重建轨道"这种代价选项。说错一次，代价是几十个学生的进度。
