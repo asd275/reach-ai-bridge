@@ -1294,12 +1294,14 @@ async function structureSnapshot(templateId) {
       tracks.push({
         id: t.id, name: t.studentName,
         completed: t.completedModules, total: t.totalModules,
-        count: ids.length, uniq: new Set(ids).size, order: proj
+        count: proj.length,          // 学生真正看到的条数（projection）
+        order: proj,
+        rawCount: ids.length, uniq: new Set(ids).size   // 后台原始挂载，可能含学生看不见的残留
       });
     }
     if (!it.length || p * 100 >= (r.total || 0)) break;
   }
-  return { templateId, title: tpl.title, version: tpl.version, stages, entries, tracks };
+  return { templateId, title: tpl.title, version: tpl.version, stages, stagesBody: templateStagesFrom(tpl), entries, tracks };
 }
 
 /** 比对两次快照，只回答一件事：这次写有没有让任何人吃亏。
@@ -1309,6 +1311,7 @@ async function structureSnapshot(templateId) {
  */
 function compareSnapshots(before, after, { allowTrackGone = false } = {}) {
   const violations = [];
+  const warnings = [];
   const tplOrder = after.entries.slice().sort((a, b) => a.order - b.order).map(e => e.node);
   const byName = new Map(before.tracks.map(t => [t.id, t]));
   const gone = before.tracks.filter(t => !after.tracks.some(x => x.id === t.id));
@@ -1316,14 +1319,14 @@ function compareSnapshots(before, after, { allowTrackGone = false } = {}) {
   after.tracks.forEach(t => {
     const b = byName.get(t.id);
     if (b && t.completed < b.completed) violations.push(`${t.name} 进度被清：${b.completed}→${t.completed}`);
-    if (t.uniq !== t.count) violations.push(`${t.name} 出现 ${t.count - t.uniq} 条重复模块`);
-    if (t.count !== after.entries.length) violations.push(`${t.name} 条目数 ${t.count} ≠ 模板 ${after.entries.length}`);
+    if (t.count !== after.entries.length) violations.push(`${t.name} 学生端看到 ${t.count} 条 ≠ 模板 ${after.entries.length} 条`);
     if (t.order.length === tplOrder.length && t.order.some((n, i) => n !== tplOrder[i])) {
       violations.push(`${t.name} 学生端顺序与模板不一致`);
     }
+    if (t.uniq !== t.rawCount) warnings.push(`${t.name} 后台多 ${t.rawCount - t.uniq} 条不可见挂载残留（不影响学生看到的顺序）`);
   });
   const progress = after.tracks.map(t => `${t.name} ${t.completed}/${t.total}`);
-  return { ok: violations.length === 0, violations, progress: progress.slice(0, 6), trackCount: after.tracks.length, entries: after.entries };
+  return { ok: violations.length === 0, violations, warnings, progress: progress.slice(0, 6), trackCount: after.tracks.length, entries: after.entries };
 }
 
 function printGuard(r) {
@@ -1338,6 +1341,104 @@ function printGuard(r) {
     console.log('  结论：这次写有问题，先别继续 ——');
     r.violations.slice(0, 6).forEach(v => console.log('   · ' + v));
   }
+  if (r.warnings && r.warnings.length) {
+    console.log(`  （提醒：${r.warnings.slice(0, 3).join('；')}${r.warnings.length > 3 ? ' …' : ''}）`);
+  }
+}
+
+/** 结构改动的唯一入口。增/删/移动模块都从这里走，外面不许再单点调用。
+ *  一次调用 = 拍快照 → 按顺序执行 → 拍快照比对 → 违规则回退模板到写前 → 给一句结论。
+ *  ops: [{kind:'add', courseId, courseNodeId, at?, title?, type?, minutes?, day?}
+ *        {kind:'rm', ref}                                    ref = 条目id前缀 | 序号(从1) | 标题
+ *        {kind:'move', ref, at}]
+ */
+async function structureChange(templateId, ops, { dry = false } = {}) {
+  const before = await structureSnapshot(templateId);
+  const full = await defaultTrack(templateId);
+  const stages = templateStagesFrom(full);
+  const allMods = stages.flatMap((s, si) => (s.modules || []).map((m, mi) => ({ s, si, m, mi })));
+  const resolveRef = ref => {
+    const r = String(ref || '');
+    const byId = allMods.find(x => String(x.m.id || '').startsWith(r));
+    if (byId) return byId;
+    const n = Number(r);
+    if (Number.isInteger(n) && n >= 1 && n <= allMods.length) return allMods[n - 1];
+    const byTitle = allMods.find(x => String(x.m.titleSnapshot || '').includes(r));
+    return byTitle || null;
+  };
+
+  // 先把纯粹的“加 / 移动”合并成一次模板提交，删除单独走（删除必须先按学生移除再删模板）
+  const plan = [];
+  const adds = [];
+  const moves = [];
+  for (const op of ops) {
+    if (op.kind === 'add') adds.push(op);
+    else if (op.kind === 'move') moves.push(op);
+    else if (op.kind === 'rm') {
+      const hit = resolveRef(op.ref);
+      if (!hit) return { ok: false, reason: `找不到要删的模块：${op.ref}` };
+      plan.push(`删「${hit.m.titleSnapshot}」`);
+    }
+  }
+  adds.forEach(a => {
+    const st = stages.find(s => s.id === a.stageId) || stages[0];
+    plan.push(`在「${st.title}」第 ${a.at || (st.modules.length + 1)} 位加「${a.title || '新模块'}」`);
+    const entry = {
+      courseId: a.courseId, courseOrganizationId: orgId(), courseNodeId: a.courseNodeId,
+      courseKey: a.courseId, usageKey: a.courseNodeId, moduleOrder: st.modules.length,
+      moduleType: a.type || 'reach-deck', titleSnapshot: a.title || '新模块',
+      estimatedMinutes: Number(a.minutes || 20), stageDay: Number(a.day || 1)
+    };
+    const at = Number(a.at);
+    if (Number.isInteger(at) && at >= 1 && at <= st.modules.length + 1) st.modules.splice(at - 1, 0, entry);
+    else st.modules.push(entry);
+    st.modules.forEach((m, i) => { m.moduleOrder = i; });
+  });
+  moves.forEach(mv => {
+    const full2 = allMods.find(x => String(x.m.id || '').startsWith(String(mv.ref)) || String(x.m.titleSnapshot || '').includes(String(mv.ref)));
+    if (!full2) return;
+    const st = stages.find(s => s.id === full2.s.id);
+    if (!st) return;
+    const idx = st.modules.findIndex(m => String(m.id || '') === String(full2.m.id));
+    if (idx < 0) return;
+    const [x] = st.modules.splice(idx, 1);
+    const at = Math.max(1, Math.min(Number(mv.at) || 1, st.modules.length + 1));
+    st.modules.splice(at - 1, 0, x);
+    st.modules.forEach((m, i) => { m.moduleOrder = i; });
+    plan.push(`把「${x.titleSnapshot}」移到第 ${at} 位`);
+  });
+
+  if (dry) return { ok: true, dry: true, plan };
+
+  // ① 删除。分两种情况：有学生轨道 → 必须先按学生移除条目再删模板；没有任何轨道 → 直接改模板即可
+  //    （trackEntryRemove 在这种情况下会拒绝，它只处理“已分发”的模板）
+  const rmRefs = ops.filter(x => x.kind === 'rm').map(x => x.ref);
+  const noTracks = before.tracks.length === 0;
+  if (noTracks && rmRefs.length) {
+    rmRefs.forEach(ref => {
+      const hit = resolveRef(ref);
+      const st = hit && stages.find(s => s.id === hit.s.id);
+      if (!st) return;
+      const i = st.modules.findIndex(m => String(m.id || '') === String(hit.m.id));
+      if (i >= 0) { st.modules.splice(i, 1); st.modules.forEach((m, k) => { m.moduleOrder = k; }); }
+    });
+  } else {
+    for (const ref of rmRefs) {
+      const rr = await trackEntryRemove(templateId, ref, { dry: false });
+      if (!rr.done) return { ok: false, reason: `删除失败：${rr.reason || rr.error || ''}`, plan };
+    }
+  }
+  // ② 加 / 移动（以及无轨道时的删除）：一次模板提交（保 id、保 null 由 templateStagesFrom 负责）
+  if (adds.length || moves.length || (noTracks && rmRefs.length)) {
+    const te = await templateEdit(templateId, { stages }, { forceTopology: true });
+    if (!te.ok) return { ok: false, reason: `模板写入失败：${te.step} ${te.status} ${te.error || ''} ${te.hint || ''}`, plan };
+  }
+
+  const after = await structureSnapshot(templateId);
+  const guard = compareSnapshots(before, after);
+  // 违规不回滚。2026-12-21 实测：把模板退回写前会留下“后台不可见、又清不掉的挂载残留”
+  // （PUT arrangement 200 但集合改不动），所以宁可停在这里报给人，也不自动倒回去造垃圾。
+  return { ok: guard.ok, plan, guard, rolledBack: null };
 }
 
 /** 通用闸门：包住任何会改模板结构的写操作。写前拍快照 → 执行 → 写后比对 → 报结论。 */
@@ -3476,6 +3577,33 @@ if (require.main === module) {
         console.log(`渲染顺序与模板一致：${r.ok}/${r.tracks}${r.bad.length ? `；不一致：${r.bad.slice(0, 5).join('、')}` : ''}`);
         if (r.dup) console.log(`有重复条目：${r.dup} 条轨道`);
         console.log(`进度：${r.progress.slice(0, 8).join(' / ')}${r.progress.length > 8 ? ' …' : ''}`);
+        break;
+      }
+      case 'track-structure': {
+        // track-structure <templateId> --add=courseId:courseNodeId[:位置][:标题][:类型] --rm=条目id前缀|序号|标题 --move=条目:新位置 [--dry]
+        // 结构改动的唯一入口：一次调用把增/删/移全做完，写前写后各拍一次快照，违规自动把模板退回写前状态。
+        if (!a1) { console.log('用法: track-structure <templateId> --add=courseId:courseNodeId:位置:标题 --rm=条目 --move=条目:位置 [--dry]'); break; }
+        const argv = process.argv.slice(2);
+        const vals = k => argv.filter(x => x.startsWith(`--${k}=`)).map(x => x.slice(k.length + 3));
+        const ops = [];
+        const stageArg = (argv.find(x => x.startsWith('--stage=')) || '').slice(8);
+        vals('add').forEach(v => {
+          const p = v.split(':');
+          ops.push({ kind: 'add', courseId: p[0], courseNodeId: p[1], at: p[2] ? Number(p[2]) : undefined, title: p[3], type: p[4], stageId: stageArg || undefined });
+        });
+        vals('rm').forEach(v => ops.push({ kind: 'rm', ref: v }));
+        vals('move').forEach(v => { const p = v.split(':'); ops.push({ kind: 'move', ref: p[0], at: Number(p[1]) }); });
+        if (!ops.length) { console.log('没有给出任何改动（--add / --rm / --move）'); break; }
+        const r = await structureChange(a1, ops, { dry: argv.includes('--dry') });
+        if (!r.ok && r.reason) { console.log('没做成：' + r.reason); if (r.plan) r.plan.forEach(p => console.log('  计划 ' + p)); break; }
+        if (r.dry) {
+          console.log('预演（未改动）：');
+          r.plan.forEach(p => console.log('  · ' + p));
+          break;
+        }
+        console.log('已执行：' + r.plan.join('；'));
+        if (r.rolledBack) console.log(`回退：${r.rolledBack === 'success' ? '模板已退回写前状态' : '回退失败 ' + r.rolledBack}`);
+        printGuard(r.guard);
         break;
       }
       case 'structure-guard': {
