@@ -58,7 +58,7 @@ description: 无垠学堂全平台地图（老师 + 操作者共用）。第一�
 | “这门课有哪些章/节” | `tree <课ID>` | 哪门课？（若没说，列课程名） | — |
 | “把课弄一下 / 课改好” | `courses` | “想改哪门课？想改标题、加章节、还是传课件？” | 按回答进入下面某一条 |
 | “把这几个 PPT 变课件” | `courses` → `tree <课ID>` | 哪门课、哪个课件模块（列真实章/节/模块名；没有就先建）；文件本机路径 | `node tools/deck-pptx.js`（先导入不发布）→ `pages` 回读页数 → 老师确认后 `publish-deck` |
-| “把这套卷子传到平台” | `courses` → `tree <课ID>` | 哪门课、放哪个测验模块；是新建测验还是加进已有；是否发布 | AI 读完卷子 → `qz-add` 生成测验题 → 回读题数 → 确认后 `publish-quiz`；给的是本地 Word 卷子也可走 `import-word` |
+| “把这套卷子传到平台” | `courses` → `tree <课ID>` | 哪门课、放哪个测验模块；是新建测验还是加进已有；是否发布 | AI 读完卷子 → `qz-add` 生成测验题 → 回读题数 → 确认后 `publish-quiz`；Word 卷子同样走视觉转写（见 `reach-doc-quiz`），不用平台解析 |
 | “加一章，叫第三章导数” | `courses` → `tree <课ID>` | 哪门课？确认是加在顶层还是某章下 | `add-chapter` / `add-section` |
 | “把模块挂到 221 班 / 排进班” | `projects`、`templates`、`tracks` | 哪个模板、哪个班、从哪天到哪天、是否顺序学 | `track-assign`；发布不自动传播到旧轨道，需要重新分发/调整 |
 | “看看谁没交 / 做得怎么样” | `projects` → `students` / `progress` / `reviews` / `risks` | 哪个班？哪个测验/时间段？ | 只读汇总，用人数和份数汇报 |
@@ -90,8 +90,9 @@ description: 无垠学堂全平台地图（老师 + 操作者共用）。第一�
 6. 老师明确要发布，再 `publish-deck <ids.json>`，最后 `preview-node <课ID> <模块节点ID>` 确认平台预览页数。
 
 ### B. 卷子 → 测验
+0. **硬规矩：不走平台的 Word 解析**。`import-word`、`tools/quiz-import.js`（upload→ai-runtime→apply）、markitdown 全禁用；`.docx` 先用 Word COM 导成 PDF 再渲页图。整卷批量与题稿规范见独立技能 `reach-doc-quiz`；下面是少量题的简化路径。
 1. 定位课程和测验模块（`courses` → `tree <课ID>`）；新建则 `add-node <课ID> quiz <父节点> <标题>`。
-2. AI 直接读卷子（图片/PDF/Word），整理成题稿数组：`[{type, stem, options, answer, points, analysis}]`；单选 `single_choice`，多选 `multiple_choice`，填空 `fill_in_the_blank`；选择题答案用 `["A"]` 这种选项字母。
+2. AI 直接读卷子页图（PDF 渲页；`.docx` 先用 Word COM 转 PDF），整理成题稿数组：`[{type, stem, options, answer, points, analysis}]`；单选 `single_choice`，多选 `multiple_choice`，填空 `fill_in_the_blank`；选择题答案用 `["A"]` 这种选项字母。
    **公式硬规则**：题干、选项、解析里的所有数字和字母（含希腊字母/数学符号）都必须用 `$...$` 包起来（如 `$2(1)/(3)$`、`$2^{15}$`、`$−4$`、`$x^2$`、`$A(1,2)$`）；平台只会把 `$...$` 转成公式节点，裸写的数字字母在页面上就是普通文本。填空题 `answer` 数组保持普通文本用于判分。
 3. `qz-add` 把题稿写进测验草稿（默认不发布，参数见 `docs/能力清单.md` §1.4）；写完回读题数。
 4. 老师确认后 `publish-quiz <课ID> <节点ID>`。
@@ -118,7 +119,7 @@ description: 无垠学堂全平台地图（老师 + 操作者共用）。第一�
 - **坐标（只读）**：`courses`、`course <id>`、`tree <课ID>`、`structure <课ID>`、`projects`、`students <班级>`、`plans`、`tracks`、`templates`、`progress`、`risks <班级>`
 - **结构与发布**：`add-chapter`、`add-section`、`add-node`、`rename`、`rm-node`、`copy-node`、`node-reuse`、`node-convert`、`publish-node`、`unpublish`、`publish-course`
 - **课件**：`pages`、`deck-doc`、`narration`、`publish-deck`、`preview`、`preview-node`；PPTX 导入 `node tools/deck-pptx.js`
-- **测验**：`quiz-draft`、`qz`、`qz-set`、`qz-add`、`qz-edit`、`qz-rm`、`qz-points`、`qz-order`、`qz-sub`、`qz-attach`、`qz-variant`、`import-word`、`publish-quiz`
+- **测验**：`quiz-draft`、`qz`、`qz-set`、`qz-add`、`qz-edit`、`qz-rm`、`qz-points`、`qz-order`、`qz-sub`、`qz-attach`、`qz-variant`、`publish-quiz`（`import-word` 禁用，别用；见 `reach-doc-quiz`）
 - **间隔复习**：`sr`、`sr-init`、`sr-set`、`srl`
 - **视频**：`video`、`video-upload`、`video-abort`、`video-sub`、`video-sub-save`、`video-preview`、`video-retry`
 - **小组活动**：`gc`、`gc-save`、`gc-publish`、`gc-reviews`、`gc-review`、`gc-applications`

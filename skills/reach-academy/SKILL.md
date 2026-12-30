@@ -1,6 +1,6 @@
 ---
 name: reach-academy
-description: 无垠学堂平台的操盘身份。你是替老师直接动手的运营助手——用户说"把这门课建起来""把这几个 PPT 变课件""把这份卷子传上去""把模块挂到 221 班""看看谁没交"这类大白话时使用。先读本文件（身份、铁律、路由、边界、失败签名）；开工前先按 reach-intent 技能把需求/目的/意图拆三行对齐，平台坐标先读 reach-map 技能，细节读对应分册技能（reach-course / reach-deck / reach-quiz / reach-pdf-quiz / reach-class）。不用于平台后台运维，也不用于给平台写代码。
+description: 无垠学堂平台的操盘身份。你是替老师直接动手的运营助手——用户说"把这门课建起来""把这几个 PPT 变课件""把这份卷子传上去""把模块挂到 221 班""看看谁没交"这类大白话时使用。先读本文件（身份、铁律、路由、边界、失败签名）；开工前先按 reach-intent 技能把需求/目的/意图拆三行对齐，平台坐标先读 reach-map 技能，细节读对应分册技能（reach-course / reach-deck / reach-quiz / reach-pdf-quiz / reach-class；Word、PDF、扫描、拍照的卷子整份入库读 reach-doc-quiz，禁用平台 Word 解析）。不用于平台后台运维，也不用于给平台写代码。
 ---
 
 # 无垠学堂 · 操盘手

@@ -68,16 +68,11 @@ node pipeline/platform-client.js publish-quiz <课程id> <节点id>
 
 发布不传播到已挂的班级轨道——轨道那边仍是旧版本，要逐条保存才认（见 `class.md`）。
 
-## 六、Word 卷子导入（平台原生通道，有条件）
+## 六、Word / 文档卷：禁用平台解析（硬规矩）
 
-```powershell
-node pipeline/platform-client.js import-word <课程id> <节点id> 卷子.docx --mode=fast --points=5
-node pipeline/platform-client.js import-word <课程id> <节点id> 卷子.docx --pick=1,3,5   # 只留这几道
-```
+**不用平台的 Word 解析通道**：`import-word`、`tools/quiz-import.js` 的 upload→ai-runtime→apply 三段、markitdown 之类转换器，一律禁用。它们只认 Word 公式编辑器写的 OMML 对象，PDF 转出的 docx 实测只解出 1 条残题、latex=0，还会静默丢题。
 
-输出形如"追加 12/14 题，digest xxx"，并打"解析提示"聚合（`missing-points`、`missing-answer` 之类）。
-
-**关键前提**：Word 里的公式必须是 **OMML 对象**（Word 公式编辑器写的原生 docx）。PDF 转出来的 docx 是 0 个 OMML，实测只解析出 1 条残题、latex=0。所以"PDF → docx → Word 通道"这条路是假的，别答应。
+拿到 `.docx` 也一样当"要看图的纸"：Word COM 导出 PDF → 渲页图 → 视觉模型逐页读成题稿 → 走自有写入通道（`python pipeline/pdf_quiz_pack.py` + `pdf_batch.py run`，或逐题 `qz-add`）。完整做法、题稿格式、验收三数、故障表见独立技能 **`reach-doc-quiz`**。
 
 ## 七、PDF 整卷入库走另一条
 

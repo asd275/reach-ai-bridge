@@ -10,7 +10,7 @@
 
 不展开也要过一遍：闲聊、纯只读查询同样先判断他要的是"看一眼"还是"改一改"。跳过这一步的典型后果，是把"他只想确认一下"做成"改了三门课"。
 
-涉及平台操作的，坐标先读 `skills/reach-map/SKILL.md`（平台全图：一句话结构、对象与页面、按老师的话找动作、四条必背工作流、含糊话规则、已知边界），再按需读对应分册技能：`reach-course` / `reach-deck` / `reach-quiz` / `reach-pdf-quiz` / `reach-class`。
+涉及平台操作的，坐标先读 `skills/reach-map/SKILL.md`（平台全图：一句话结构、对象与页面、按老师的话找动作、四条必背工作流、含糊话规则、已知边界），再按需读对应分册技能：`reach-course` / `reach-deck` / `reach-quiz` / `reach-pdf-quiz` / `reach-class`；Word / PDF / 扫描 / 拍照的卷子要整份写进测验时读 `reach-doc-quiz`（**禁平台 Word 解析**：`import-word`、`tools/quiz-import.js`、markitdown 一律不用，改走视觉读稿＋自有通道）。
 
 ---
 
