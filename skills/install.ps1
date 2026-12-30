@@ -7,8 +7,11 @@ $src = $PSScriptRoot
 $dest = Join-Path $env:USERPROFILE ".agents\skills"
 if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Force $dest | Out-Null }
 
-# 1) drop legacy skills so the AI carries one identity only
-$legacy = @("reach-hub", "reach-course", "reach-deck", "reach-quiz", "reach-class", "pdf-quiz-import")
+# 1) drop legacy skills (old merged/split names that no longer exist in this repo)
+#    NOTE: reach-course / reach-deck / reach-quiz / reach-class are official skill
+#    folders again since 2026-12-30, so they must NOT be listed here — the loop
+#    below would delete them again after they are copied in step 2.
+$legacy = @("reach-hub", "pdf-quiz-import")
 foreach ($l in $legacy) {
   $p = Join-Path $dest $l
   if (Test-Path $p) { Remove-Item -Recurse -Force $p; Write-Host ("removed legacy: " + $l) }

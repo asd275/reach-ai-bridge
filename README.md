@@ -139,6 +139,7 @@ bridge/      本机桥，127.0.0.1:8787，零依赖，只用 Node 内置模块
 extension/   Chrome 插件（MV3），负责带登录态
 mcp/         MCP 服务，把桥的能力包成 AI 能调的工具
 tools/       命令行脚本
+skills/      技能包：一个身份 + 七份独立技能（地图 / 意图 / 课程 / 课件 / 测验 / PDF 导卷 / 班级），装法见 skills/README.md
 config/      Codex 配置片段
 docs/        接口地图（账号 ID 已脱敏）
 ```
