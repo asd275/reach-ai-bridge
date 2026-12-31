@@ -50,6 +50,12 @@ node bridge/server.js
 
 Windows 下双击 `bridge/start.cmd` 也行，`start-hidden.vbs` 是不留窗口的版本。看到「AI 桥已启动」就别关这个窗口。
 
+**开机自启与看门狗（Windows，可选）**
+
+- 自启：把 `bridge/start-hidden.vbs` 的快捷方式放进启动文件夹（`shell:startup`），登录后静默起桥。
+- 看门狗：用计划任务每 3 分钟跑一次 `bridge/watchdog.vbs`，桥没应答就自动拉起（示例：`wscript.exe "…\bridge\watchdog.vbs"`，重复间隔 PT3M）。
+- 看门狗只查 `GET /health`，**不杀进程**：端口已被占但 `/health` 不通时，留给人工排查，避免误杀。
+
 **2. 装扩展**
 
 打开 `chrome://extensions` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选 `extension/` 目录。
