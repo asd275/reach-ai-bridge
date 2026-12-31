@@ -206,12 +206,32 @@ const TOOLS = [
   }
 ];
 
-function callBridge(name, params) {
+// —— 多账号槽：先看有哪些账号，再决定用哪个
+TOOLS.unshift({
+  name: 'reach_accounts',
+  description: '列本机桥上的账号槽：槽 id、账号名、所属机构、是否已登录、是否可删。一台机器可能同时登着多个教师账号，动手前先调它；只有一个槽时直接用默认槽即可，多个时其它工具要带 acct。',
+  inputSchema: { type: 'object', properties: {}, required: [] }
+});
+
+// 除 reach_accounts / reach_cli 外，所有工具都接受可选 acct（槽 id 或账号名），不传走默认槽。
+// 默认槽 = 已登录且最近接入的那个，所以单账号场景 AI 不用关心这个参数。
+for (const t of TOOLS) {
+  if (t.name === 'reach_accounts' || !t.inputSchema || !t.inputSchema.properties) continue;
+  t.inputSchema.properties.acct = {
+    type: 'string',
+    description: '账号槽 id（如 c1）或账号名；不传用默认槽。多个老师账号同时在线时必须传，取值先调 reach_accounts。'
+  };
+  t.description = t.description + '（多账号环境用 acct 指定槽，先调 reach_accounts 看有哪些。）';
+}
+
+function callBridge(name, params, acct) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(params || {});
+    const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) };
+    // 多账号槽：带 X-Acct 就路由到那个槽，不带走默认槽（已登录且最近接入）
+    if (acct) headers['X-Acct'] = String(acct);
     const req = http.request(
-      { host: '127.0.0.1', port: 8787, path: '/tool/' + name, method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } },
+      { host: '127.0.0.1', port: 8787, path: '/tool/' + name, method: 'POST', headers },
       res => {
         let d = '';
         res.on('data', c => d += c);
@@ -231,20 +251,44 @@ function callBridge(name, params) {
 
 const decode = v => { if (typeof v === 'string' && v) { try { return JSON.parse(v); } catch (e) { } } return v; };
 
-async function api(pathname, method = 'GET', body, headers, timeout = 90000) {
-  const r = await callBridge('api', { path: pathname, method, body, headers, timeout });
-  return { status: r.status, data: decode(r.data) };
+async function api(pathname, method = 'GET', body, headers, timeout = 90000, acct) {
+  const r = await callBridge('api', { path: pathname, method, body, headers, timeout }, acct);
+  const out = { status: r.status, data: decode(r.data) };
+  // 桥会回 servicedBy/label：这是这次请求实际落在哪个账号槽、什么身份。
+  // 多账号环境靠它自证没走错账号，别丢。
+  if (r.servicedBy) out.servedBy = r.servicedBy;
+  if (r.label) out.身份 = r.label;
+  return out;
 }
 
-function runTool(script, args) {
+/** 读桥的账号槽列表（GET /accounts，不走 /tool/） */
+function getAccounts() {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: 8787, path: '/accounts', method: 'GET' },
+      res => {
+        let d = '';
+        res.on('data', c => d += c);
+        res.on('end', () => {
+          try { resolve(JSON.parse(d)); } catch (e) { reject(new Error('解析 /accounts 失败: ' + d.slice(0, 200))); }
+        });
+      });
+    req.on('error', e => reject(new Error('连不上本机桥，先启动 bridge/server.js：' + e.message)));
+    req.end();
+  });
+}
+
+function runTool(script, args, acct) {
   return new Promise(resolve => {
-    execFile(NODE, [path.join(TOOLS_DIR, script), ...args], { timeout: 300000, maxBuffer: 8 << 20 },
+    execFile(NODE, [path.join(TOOLS_DIR, script), ...args], {
+      timeout: 300000, maxBuffer: 8 << 20,
+      env: { ...process.env, ...(acct ? { REACH_ACCT: String(acct) } : {}) }
+    },
       (err, stdout, stderr) => resolve({ ok: !err, out: (stdout || '').trim(), err: (stderr || '').trim() || (err ? err.message : '') }));
   });
 }
 
 /** 跑平台 CLI（121 条子命令）：platform-client.js <cmd> [...args] */
-function runCli(cmd, args) {
+function runCli(cmd, args, acct) {
   if (cmd === 'help' || cmd === 'list') {
     const doc = path.join(TOOLS_DIR, 'commands.md');
     try {
@@ -258,7 +302,12 @@ function runCli(cmd, args) {
     execFile(NODE, argv, {
       timeout: 300000,
       maxBuffer: 8 << 20,
-      env: { ...process.env, REACH_BRIDGE: process.env.REACH_BRIDGE || 'http://127.0.0.1:8787' }
+      env: {
+        ...process.env,
+        REACH_BRIDGE: process.env.REACH_BRIDGE || 'http://127.0.0.1:8787',
+        // CLI 侧靠这个环境变量把 X-Acct 带给桥；不指定就沿用进程已有的值
+        ...(acct ? { REACH_ACCT: String(acct) } : {})
+      }
     }, (err, stdout, stderr) => resolve({
       ok: !err,
       cmd,
@@ -283,19 +332,19 @@ function plainText(node) {
   return plainText(node.content);
 }
 
-async function readDraft(courseId, courseNodeId) {
+async function readDraft(courseId, courseNodeId, acct) {
   const sink = path.join(CACHE, 'mcp-quiz-draft.json');
   await callBridge('download', {
     path: `/api/teacher/quiz/courses/${courseId}/nodes/${courseNodeId}/draft`,
     sink, maxMs: 120000, timeout: 180000
-  });
+  }, acct);
   const raw = JSON.parse(fs.readFileSync(sink, 'utf8'));
   const d = raw.data || raw;
   return { content: d.content, digest: d.contentDigest, questions: d.content?.questions || [] };
 }
 
-async function quizDraft({ courseId, courseNodeId, withText }) {
-  const d = await readDraft(courseId, courseNodeId);
+async function quizDraft({ courseId, courseNodeId, withText, acct }) {
+  const d = await readDraft(courseId, courseNodeId, acct);
   const byType = {};
   d.questions.forEach(q => byType[q.question_type] = (byType[q.question_type] || 0) + 1);
   const out = {
@@ -316,8 +365,8 @@ async function quizDraft({ courseId, courseNodeId, withText }) {
   return out;
 }
 
-async function quizPatch({ courseId, courseNodeId, patches }) {
-  const d = await readDraft(courseId, courseNodeId);
+async function quizPatch({ courseId, courseNodeId, patches, acct }) {
+  const d = await readDraft(courseId, courseNodeId, acct);
   const content = JSON.parse(JSON.stringify(d.content));
   const qs = content.questions || [];
   const applied = [];
@@ -331,8 +380,8 @@ async function quizPatch({ courseId, courseNodeId, patches }) {
     if (typeof p.points === 'number') { q.points = p.points; applied.push({ index: p.index, field: 'points' }); }
   }
   const r = await api(`/api/teacher/quiz/courses/${courseId}/nodes/${courseNodeId}/draft`, 'PUT',
-    { content, expectedContentDigest: d.digest }, {}, 300000);
-  const after = await readDraft(courseId, courseNodeId);
+    { content, expectedContentDigest: d.digest }, {}, 300000, acct);
+  const after = await readDraft(courseId, courseNodeId, acct);
   return {
     status: r.status,
     applied,
@@ -352,34 +401,34 @@ const PREP_INPUT = (req, obj) => ({
   sourceAssets: []
 });
 
-async function prepList({ courseId }) {
-  const r = await api(`/api/teacher/lesson-prep/runs?courseId=${courseId}`);
+async function prepList({ courseId, acct }) {
+  const r = await api(`/api/teacher/lesson-prep/runs?courseId=${courseId}`, 'GET', undefined, {}, 90000, acct);
   const runs = r.data?.data?.runs || r.data?.runs || [];
   return { count: runs.length, runs: runs.map(x => ({ runId: x.runId, status: x.status, updatedAt: x.updatedAt || x.createdAt })) };
 }
 
-async function prepNew({ courseId, requirements, objectives, start }) {
+async function prepNew({ courseId, requirements, objectives, start, acct }) {
   const runId = crypto.randomUUID();
   const input = PREP_INPUT(requirements, objectives);
 
   const draft = await api('/api/teacher/lesson-prep/runs', 'POST',
-    { mode: 'create-draft', runId, courseId, input }, {}, 60000);
+    { mode: 'create-draft', runId, courseId, input }, {}, 60000, acct);
   if (draft.status >= 300) return { step: 'create-draft', status: draft.status, data: draft.data };
 
   if (start === false) return { runId, started: false, status: draft.status };
 
   const r = await api('/api/teacher/lesson-prep/runs', 'POST',
     { runId, courseId, baseline: { expectedWorkspaceLockVersion: 0 }, input },
-    { 'idempotency-key': crypto.randomUUID() }, 120000);
+    { 'idempotency-key': crypto.randomUUID() }, 120000, acct);
   return { runId, started: r.status < 300, status: r.status, data: r.data };
 }
 
-async function prepGet({ courseId, runId }) {
+async function prepGet({ courseId, runId, acct }) {
   const sink = path.join(CACHE, `prep-run-${runId.slice(0, 8)}.json`);
   await callBridge('download', {
     path: `/api/teacher/lesson-prep/runs/${runId}?courseId=${courseId}`,
     sink, maxMs: 90000, timeout: 150000
-  });
+  }, acct);
   const j = JSON.parse(fs.readFileSync(sink, 'utf8'));
   const d = j.data || j;
   const pv = d.preview || {};
@@ -398,25 +447,25 @@ async function prepGet({ courseId, runId }) {
   };
 }
 
-async function prepApply({ courseId, runId, confirm }) {
+async function prepApply({ courseId, runId, confirm, acct }) {
   if (confirm !== true) return { refused: '需要 confirm:true 才会写课程' };
-  const info = await prepGet({ courseId, runId });
+  const info = await prepGet({ courseId, runId, acct });
   const loc = info.previewLocator;
   if (!loc?.artifactId || !loc?.approvalId) return { error: '还没有可确认的预览（先等 status 到 waiting_approval）', status: info.status };
 
   const ap = await api(`/api/teacher/lesson-prep/runs/${runId}/approve?courseId=${courseId}`, 'POST',
     { artifactId: loc.artifactId, approvalId: loc.approvalId, contentSha256: loc.contentSha256 },
-    {}, 120000);
+    {}, 120000, acct);
   if (ap.status >= 300) return { step: 'approve', status: ap.status, data: ap.data };
 
   const done = await api(`/api/teacher/lesson-prep/runs/${runId}/apply?courseId=${courseId}`, 'POST',
     { courseId, artifactId: loc.artifactId, approvalId: loc.approvalId, applyKey: crypto.randomUUID() },
-    {}, 180000);
+    {}, 180000, acct);
   return { step: 'apply', status: done.status, data: done.data };
 }
 
-async function prepDelete({ courseId, runId }) {
-  const r = await api(`/api/teacher/lesson-prep/runs/${runId}?courseId=${courseId}`, 'DELETE', undefined, {}, 90000);
+async function prepDelete({ courseId, runId, acct }) {
+  const r = await api(`/api/teacher/lesson-prep/runs/${runId}?courseId=${courseId}`, 'DELETE', undefined, {}, 90000, acct);
   return { status: r.status, data: r.data };
 }
 
@@ -424,17 +473,30 @@ async function prepDelete({ courseId, runId }) {
 
 async function call(name, a) {
   switch (name) {
+    case 'reach_accounts': {
+      const r = await getAccounts();
+      const slots = r.conns || r.accounts || [];
+      return {
+        mode: r.mode,
+        count: slots.length,
+        accounts: slots.map(s => ({
+          acct: s.id, 账号: s.label || s.name || '（未识别）', 机构: s.org || '',
+          已登录: !!s.authed, 存活: !!s.alive, 可删: !!s.deletable
+        })),
+        用法: '只有一个已登录账号时不用管 acct，直接调其它工具；有多个已登录账号时，按老师说的账号名挑对应的 acct 填进去。老师没说清是哪个账号、又要写数据（发布/删除/导入），先问，别猜。不传 acct 走默认槽（已登录且最近接入的那个）。'
+      };
+    }
     case 'reach_cli':
-      return await runCli(a.cmd, a.args);
+      return await runCli(a.cmd, a.args, a.acct);
     case 'reach_api':
-      return await api(a.path, a.method || 'GET', a.body, a.headers);
+      return await api(a.path, a.method || 'GET', a.body, a.headers, 90000, a.acct);
     case 'reach_dom': {
       const p = { kind: a.kind || 'text', maxChars: a.maxChars || 20000, timeout: 60000 };
       if (a.url) Object.assign(p, { url: a.url });
-      return await callBridge('dom', p);
+      return await callBridge('dom', p, a.acct);
     }
     case 'reach_tree': {
-      const r = await api(`/teacher/courses/${a.courseId}/draft-navigation`);
+      const r = await api(`/teacher/courses/${a.courseId}/draft-navigation`, 'GET', undefined, {}, 90000, a.acct);
       const res = r.data?.result || {};
       return {
         lockVersion: res.workspace?.lockVersion,
@@ -452,17 +514,17 @@ async function call(name, a) {
     case 'reach_deck_texts': {
       const args = ['texts', a.courseId, a.courseNodeId];
       if (a.page) args.push('--page=' + a.page);
-      return await runTool('deck.js', args);
+      return await runTool('deck.js', args, a.acct);
     }
     case 'reach_deck_replace': {
       const args = ['replace', a.courseId, a.courseNodeId, a.find, a.replace];
       if (a.page) args.push('--page=' + a.page);
       if (a.dry) args.push('--dry');
-      return await runTool('deck.js', args);
+      return await runTool('deck.js', args, a.acct);
     }
     case 'reach_structure': {
       const args = [a.action, ...(a.courseId ? [a.courseId] : []), ...(a.args || [])];
-      return await runTool('structure.js', args);
+      return await runTool('structure.js', args, a.acct);
     }
     case 'reach_prep_list':
       return await prepList(a);

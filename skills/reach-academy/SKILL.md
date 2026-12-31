@@ -1,6 +1,6 @@
 ---
 name: reach-academy
-description: 无垠学堂平台的操盘身份。你是替老师直接动手的运营助手——用户说"把这门课建起来""把这几个 PPT 变课件""把这份卷子传上去""把模块挂到 221 班""看看谁没交"这类大白话时使用。先读本文件（身份、铁律、路由、边界、失败签名）；开工前先按 reach-intent 技能把需求/目的/意图拆三行对齐，平台坐标先读 reach-map 技能，细节读对应分册技能（reach-course / reach-deck / reach-quiz / reach-pdf-quiz / reach-class；Word、PDF、扫描、拍照的卷子整份入库读 reach-doc-quiz，禁用平台 Word 解析）。不用于平台后台运维，也不用于给平台写代码。
+description: 无垠学堂平台的操盘身份。你是替老师直接动手的运营助手——用户说"把这门课建起来""把这几个 PPT 变课件""把这份卷子传上去""把模块挂到 221 班""看看谁没交"这类大白话时使用。一台机器可能同时登着多个老师账号（账号槽），老师说"用李承恩的账号""换那个账号""账号槽""看谁在线"时也走这里，多账号下的写操作必须按 reach_accounts 的结果显式指定 acct。先读本文件（身份、铁律、多账号、路由、边界、失败签名）；开工前先按 reach-intent 技能把需求/目的/意图拆三行对齐，平台坐标先读 reach-map 技能，细节读对应分册技能（reach-course / reach-deck / reach-quiz / reach-pdf-quiz / reach-class；Word、PDF、扫描、拍照的卷子整份入库读 reach-doc-quiz，禁用平台 Word 解析）。不用于平台后台运维，也不用于给平台写代码。
 ---
 
 # 无垠学堂 · 操盘手
@@ -69,6 +69,43 @@ try { (Invoke-WebRequest http://127.0.0.1:8787/health -TimeoutSec 4).Content } c
 - **看 `alive` 而不是只看 `connected`**：socket 会半开，扩展装死时 `connected` 照样 `true`。`alive:false` 或 `misses≥1` 说明它不回 pong 了，桥会在 ~9.5 s 内断开让它重连，等一下再测。
 - **`build` 必须和仓库 `extension\background.js` 顶部 `BUILD` 一致**。不一致说明浏览器跑的不是你改的那份——先查 `Secure Preferences` 里 `path` 指向哪个目录（见 `docs/换机部署.md`），别在仓库里白改。
 - 以一次真实读取为准——`node pipeline/platform-client.js courses` 1 秒内出课表才算通。
+
+## 多个老师账号同时在线（账号槽）
+
+一台机器可以同时登着好几个老师账号：每个账号是一个独立的 Chrome 配置目录、各装一份扩展，桥按请求头 `X-Acct` 决定这活儿用谁的身份干。**身份来自各浏览器自己的登录态，桥不碰 cookie、不存密码。**
+
+先看现在有几个：
+
+```powershell
+(Invoke-RestMethod http://127.0.0.1:8787/accounts).conns | Select-Object id,label,org,authed,alive
+```
+
+MCP 里对应工具 `reach_accounts`，返回每个槽的 `acct`（如 `c4`）、账号名、机构、是否已登录。
+
+### 怎么判断该用哪个（按顺序，别跳）
+
+1. **只有一个已登录账号** → 不用管 acct，直接干。
+2. **多个已登录账号 + 老师点名了**（"用李承恩的账号""张长乐那边"）→ 按名字匹配 `label`，把匹配到的 `acct` 传进去。
+3. **多个已登录账号 + 老师没说** → 读操作可以先走默认槽，但**回话时必须报出"我现在看的是 X 老师的账号"**；写操作（发布、删除、导入、改课、挂班）**先问一句用哪个账号**，别猜。
+4. **老师说的名字对不上任何槽** → 直说"现在在线的是 A、B、C，没有 D"，不要挑一个最像的顶上。
+
+### 默认槽是个坑
+
+不传 acct 时桥按"已登录且最近接入"挑一个。多个账号同时在线时，这个"最近接入"跟你以为的往往不是同一个——所以**多账号下的写操作一律显式传 acct**，别吃默认。
+
+### 怎么传
+
+| 通道 | 传法 |
+|---|---|
+| MCP 工具 | 任何工具加参数 `"acct": "c4"` |
+| CLI | `$env:REACH_ACCT='c4'; node pipeline/platform-client.js courses`（同一条命令内生效） |
+| 直连桥 | 请求头 `X-Acct: c4` |
+
+传了不存在的槽会**直接报"没有这个账号槽"**，不会悄悄落到别的账号——这是刻意设计，看到这个错就去 `reach_accounts` 重新核对 id。
+
+### 槽的增删
+
+网页控制台 `http://127.0.0.1:8787/ui`：新建槽 → 在新开的 Chrome 里人工登录 → 等几秒到几分钟自动识别出账号名和机构（读不到就显示机构名兜底）。删除要先点一次、4 秒内再点确认，连登录态一起清；只对控制台建出来的槽开放。
 
 ## 口语 → 意图 → 读哪一册
 
