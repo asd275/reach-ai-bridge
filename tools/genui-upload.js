@@ -31,7 +31,14 @@ if (argv.length < 2) {
 }
 const DRY = argv.includes('--dry');
 const idsFile = argv[0];
-const inputs = argv.slice(1).filter(a => !a.startsWith('--'));
+const VALUED = ['--into'];
+const inputs = [];
+for (let i = 1; i < argv.length; i++) {
+  const a = argv[i];
+  if (VALUED.includes(a)) { i++; continue; }
+  if (a.startsWith('--')) continue;
+  inputs.push(a);
+}
 const ids = JSON.parse(fs.readFileSync(idsFile, 'utf8')).ids || JSON.parse(fs.readFileSync(idsFile, 'utf8'));
 for (const k of ['organizationId', 'courseId', 'courseNodeId', 'moduleId', 'moduleVersionId']) {
   if (!ids[k]) throw new Error(`ids.json 缺少 ${k}`);
@@ -75,15 +82,63 @@ function multipart(fields, fileBuf, filename) {
   return { boundary: b, body: Buffer.concat(parts) };
 }
 
+/**
+ * 三种投递方式（按包大小自动选，都是实测出来的）：
+ *  - 小包（≤40 KiB）走扩展的 upload（base64 塞进脚本参数），秒回，回包是完整 JSON
+ *  - 大包走 download：请求体从本机文件读（扩展新加的 bodyFile），响应边读边落到本机文件，
+ *    两个方向都不经过插件消息通道，所以不受「参数/回包」体积上限影响；能拿到完整 JSON
+ *  - 兜底 postFile：只回 1500 字摘要，用 loose() 正则抠字段
+ * 为什么不用 upload 传大包：实测 374 KiB 的页在 upload 通道 240 s 等不到回包。
+ */
+const SMALL = 40 * 1024;
+function loose(snippet) {
+  if (!snippet) return {};
+  try { return JSON.parse(snippet); } catch (e) { }
+  const pick = (re) => { const m = String(snippet).match(re); return m ? m[1] : undefined; };
+  return {
+    canApply: pick(/"canApply":(true|false)/) === 'true',
+    applicationId: pick(/"applicationId":"([^"]+)"/),
+    sourceDigest: pick(/"sourceDigest":"(sha256:[0-9a-f]+)"/),
+    candidateDigest: pick(/"candidateDigest":"(sha256:[0-9a-f]+)"/),
+    documentHtmlUtf8Bytes: Number(pick(/"documentHtmlUtf8Bytes":(\d+)/) || 0),
+    targetContentDigest: pick(/"targetIdentity":\{"contentDigest":"([0-9a-f]+)"/),
+    targetDraftRevision: Number(pick(/"targetIdentity":[\s\S]*?"draftRevision":(\d+)/) || 0),
+    diagnostics: [...String(snippet).matchAll(/"code":"([^"]+)","severity":"([^"]+)"/g)].map(m => ({ code: m[1], severity: m[2] }))
+  };
+}
+
+const TMP = process.env.TEMP || process.env.TMPDIR || '/tmp';
+function tmpName(tag) { return path.join(TMP, `genui-${tag}-${uid()}.bin`); }
+
 const upload = async (ep, fields, buf, filename, timeout) => {
   const f = multipart(fields, buf, filename);
-  const r = await pc.call('upload', {
-    path: `/api/reach-deck/imports/interactive-html/${ep}?${QS}`, method: 'POST',
-    contentType: `multipart/form-data; boundary=${f.boundary}`,
-    bodyBase64: f.body.toString('base64'),
-    headers: { 'Idempotency-Key': uid() }
-  }, timeout);
-  return r;   // {ok,status,data,length}
+  const apiUrl = `/api/reach-deck/imports/interactive-html/${ep}?${QS}`;
+  if (f.body.length <= SMALL) {
+    return pc.call('upload', {
+      path: apiUrl, method: 'POST', contentType: `multipart/form-data; boundary=${f.boundary}`,
+      bodyBase64: f.body.toString('base64'), headers: { 'Idempotency-Key': uid() }
+    }, timeout);   // {ok,status,data,length}
+  }
+  const bodyTmp = tmpName('mp');
+  const resTmp = tmpName('res');
+  fs.writeFileSync(bodyTmp, f.body);
+  try {
+    let w;
+    try {
+      w = await pc.call('download', {
+        path: apiUrl, sink: resTmp, method: 'POST', bodyFile: bodyTmp, maxMs: timeout, chunkChars: 40000,
+        headers: { 'Content-Type': `multipart/form-data; boundary=${f.boundary}`, 'Idempotency-Key': uid() }
+      }, timeout + 30000);
+    } catch (e) {
+      if (e.message && /等待插件超时/.test(e.message)) throw e;
+      // download 被 maxMs 掐断时也可能已经落了一部分，下面统一从文件里解析
+      w = { status: 0, bytes: fs.existsSync(resTmp) ? fs.statSync(resTmp).size : 0, error: e.message };
+    }
+    const raw = fs.existsSync(resTmp) ? fs.readFileSync(resTmp, 'utf8') : '';
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch (e) { data = loose(raw); }
+    return { status: w.status || (data && data.ok ? 200 : 0), data, length: raw.length, via: 'download', raw };
+  } finally { try { fs.unlinkSync(bodyTmp); } catch (e) { } }
 };
 
 const pull = async () => {
@@ -94,6 +149,13 @@ const pull = async () => {
 async function main() {
   const files = collect();
   if (!files.length) throw new Error('没找到 HTML 文件');
+  const INTO = (() => {
+    const i = argv.indexOf('--into');
+    if (i < 0) return [];
+    const v = (argv[i + 1] || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (!v.length) throw new Error('--into 后面要跟 pageId 列表（逗号分隔，按文件顺序）');
+    return v;
+  })();
   const jobs = [];
   for (const f of files) {
     const html = fs.readFileSync(f, 'utf8');
@@ -101,13 +163,20 @@ async function main() {
     if (bytes > LIMIT) { console.log(`跳过 ${path.basename(f)}：${(bytes / 1024).toFixed(0)} KiB > 512 KiB 上限`); continue; }
     jobs.push({ file: f, html, buf: Buffer.from(html, 'utf8'), bytes, title: titleOf(f, html), pageId: 'page-' + uid() });
   }
-  console.log(`目标模块 ${ids.courseId}/${ids.moduleId}，待上传 ${jobs.length} 份 HTML`);
+  if (INTO.length && INTO.length !== jobs.length) throw new Error(`--into 给了 ${INTO.length} 个 pageId，但要传 ${jobs.length} 份文件`);
+  jobs.forEach((j, i) => { if (INTO.length) j.pageId = INTO[i]; });
+  console.log(`目标模块 ${ids.courseId}/${ids.moduleId}，待上传 ${jobs.length} 份 HTML${INTO.length ? '（覆盖既有页）' : ''}`);
 
   const base = await pull();
   const doc = JSON.parse(JSON.stringify(base.document));
   const mat = base.materialization;
   const maxOrder = doc.pages.reduce((m, p) => Math.max(m, Number(p.order) || 0), 0);
 
+  if (INTO.length) {
+    const gone = jobs.filter(j => !doc.pages.some(p => p.pageId === j.pageId));
+    if (gone.length) throw new Error(`--into 里有 ${gone.length} 个页在草稿里不存在：${gone.map(g => g.pageId).join(', ')}`);
+    console.log('覆盖既有页：跳过建页');
+  } else {
   // 占位页：apply 之前页必须先存在（对不存在的 pageId 做 preflight 会 409）
   jobs.forEach((j, i) => {
     doc.pages.push({
@@ -136,6 +205,7 @@ async function main() {
   const missing = jobs.filter(j => !afterCreate.document.pages.some(p => p.pageId === j.pageId));
   if (missing.length) throw new Error(`建页回读失败，缺 ${missing.length} 页：${missing.map(m => path.basename(m.file)).join(', ')}`);
   console.log('建页回读确认：全部页已在平台');
+  }
 
   const results = [];
   for (const j of jobs) {
@@ -145,16 +215,20 @@ async function main() {
       pf = await upload('preflight', { pageId: j.pageId }, j.buf, path.basename(j.file), 120000);
     } catch (e) { results.push({ j, ok: false, why: 'preflight 失败：' + e.message }); continue; }
     const pd = pf.data || {};
+    const candDigest = (pd.candidate && pd.candidate.candidateDigest) || pd.candidateDigest;
+    const tgtContent = (pd.targetIdentity && pd.targetIdentity.contentDigest) || pd.targetContentDigest;
+    const tgtRev = pd.targetIdentity ? pd.targetIdentity.draftRevision : pd.targetDraftRevision;
+    const expectBytes = (pd.candidate && pd.candidate.documentHtmlUtf8Bytes) || pd.documentHtmlUtf8Bytes;
     const codes = (pd.diagnostics || []).map(d => `${d.code}/${d.severity}`).join(', ');
-    if (pf.status !== 200 || !pd.canApply) {
+    if (pf.status !== 200 || !pd.canApply || !candDigest || !tgtContent) {
       results.push({ j, ok: false, why: `preflight http=${pf.status} canApply=${pd.canApply} ${codes}` });
       console.log(`✗ ${path.basename(j.file)} preflight 拦下：${codes || JSON.stringify(pd).slice(0, 120)}`);
       continue;
     }
 
     const fields = {
-      pageId: j.pageId, sourceDigest: pd.sourceDigest, candidateDigest: pd.candidate.candidateDigest,
-      targetContentDigest: pd.targetIdentity.contentDigest, targetDraftRevision: pd.targetIdentity.draftRevision
+      pageId: j.pageId, sourceDigest: pd.sourceDigest, candidateDigest: candDigest,
+      targetContentDigest: tgtContent, targetDraftRevision: tgtRev
     };
     let apStatus = 'unknown';
     try {
@@ -170,7 +244,7 @@ async function main() {
       apStatus = 'no-response';
     }
 
-    const expect = pd.candidate.documentHtmlUtf8Bytes;
+    const expect = expectBytes;
     let ok = false, gotBytes = 0, waited = 0;
     while (waited < 90000) {
       await sleep(2000); waited += 2000;
