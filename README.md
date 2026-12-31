@@ -106,7 +106,10 @@ MCP 侧封装了更高层的动作，AI 直接调这些就行：
 | `reach_quiz_patch` | 改测验草稿（题目增删改） |
 | `reach_prep_list` `reach_prep_new` `reach_prep_get` `reach_prep_apply` `reach_prep_delete` | 一键备课全流程：列工作区、新建、读产物、落库到真课程、删除 |
 
-高层工具只回摘要，是为了绕开扩展消息通道的体积上限 —— 几 MB 的课件文档直接回传会把 IPC 堵死。
+高层工具只回摘要，不是怕"通道有体积上限"，而是因为 `scripting.executeScript` 把结果从页面回传给
+Service Worker 那一跳在大 payload 时会概率性丢结果（实测 71KB 只成功 2/8，且既不 resolve 也不 reject）。
+2026-12-31 起底层改成统一落盘回传：超过 8KB 的响应由页面自己写到本机文件，桥读回来再返回，
+上层拿到的内容和以前完全一样。细节见 `docs/大响应回传-落盘方案.md`。
 
 ## 配套脚本
 
@@ -134,7 +137,9 @@ MCP 侧封装了更高层的动作，AI 直接调这些就行：
 - **不能任意 eval**。站点 CSP 禁了 `unsafe-eval`，字符串 eval 一定被拦。所以 `dom` 只能是预置动作集，要加新动作得改 `background.js` 再重载扩展。真要跑任意代码只能上 `chrome.debugger`，但那会在标签页顶部挂「正在调试」横幅。
 - **native slide 的校验比想象中严**。`stroke.dash`、`geometry.cornerRadius`、`media.url`、`pages[].nativeSlideId`、`background.color` 传字符串 —— 这些全部会让整份文档 500，而且报错只指第一个出错的下标，改一次试一次。写生成器时把这类字段当雷区。
 - **列表页是服务端渲染**。课程、模块列表不走 `/api`，XHR 里看不到，得从 DOM 或 RSC 载荷里取。
-- **改了 `background.js` 必须手动重载扩展**。MV3 的 Service Worker 重启不会自动加载新代码，实测等 85 秒还是旧逻辑。
+- **改了 `background.js` 必须手动重载扩展**。MV3 的 Service Worker 重启不会自动加载新代码，实测等 85 秒还是旧逻辑。桥里有个 `POST /tool/selfReload`，调一次就替你重载。
+- **扩展有两份，浏览器读哪份要自己确认**。Chrome 当前加载的是 `E:\插件\extension`（副本），仓库里的 `extension/` 是源。改完源必须同步到副本再重载，否则你以为改了、实际跑的还是旧的。确认方式：`GET /health` 的 `build` 字段就是 `background.js` 里的 `BUILD` 常量，对不上就是没生效。加载路径可从 `Secure Preferences` 的 `extensions.settings.*.path` 查到。
+- **大响应不要自己拼回传**。超过 8KB 的返回值一律走落盘（页面写 `/sink` → 桥读回填），别在 `executeScript` 里直接 `return` 一大坨；`GET /health` 的 `spill` 计数能看出有没有走这条路（`filled` 涨、`lost` 为 0 就是正常）。
 - **接口属逆向使用**。平台没公开这些接口，改版就会失效，而且改的是数据不是代码，出错可能无声失败。所以所有写操作都先小范围试一条，确认回读无误再批量。
 - **音频、图片这类二进制资源**：素材解析接口只做解析、不入对象存储，真正的入库通道在编辑器 UI 里。想挂图得走界面，这是目前唯一稳的路。
 
