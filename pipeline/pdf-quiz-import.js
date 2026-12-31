@@ -24,6 +24,7 @@ const argv = process.argv.slice(5);
 const opt = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
 const DRY = argv.includes('--dry');
 const FROM = Number(opt('--from', 0));
+const SUBJECT = opt('--subject', '物理');   // 化学卷要传 --subject 化学，否则设置里的学科代号会被写成物理
 const MAX_ATT = 10;
 
 const spec = JSON.parse(fs.readFileSync(path.join(SPEC_DIR, 'spec.json'), 'utf8'));
@@ -100,7 +101,7 @@ async function saveQuestions(base, questions) {
   console.log(`模块 ${state.nodeId} | 共 ${spec.questions.length} 题`);
   if (DRY) { console.log('dry run'); return; }
 
-  const o = await pc.quizOpenContent(CID, state.nodeId, { subjectCode: '物理' });
+  const o = await pc.quizOpenContent(CID, state.nodeId, { subjectCode: SUBJECT });
   const base0 = { ...o.content };
   delete base0.questions;
   const finalizeAll = () => Object.entries(state.done)
