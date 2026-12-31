@@ -4,7 +4,7 @@ const HOST = 'https://teacher.reachacademy.cn';
 const NET_CAP = 400;
 // 扩展唯一来源（2026-12-19 起）：浏览器直接加载本仓库的 extension，不再有第二份。
 // build 会随 ping 返回：改了扩展就用它确认"浏览器里跑的是不是这份"。
-const BUILD = '2026-12-21-writefix';
+const BUILD = '2026-12-21-genui';
 
 let sock = null;
 let retryMs = 1000;
@@ -440,7 +440,8 @@ async function handle(method, p) {
   }
 
   // 大响应落盘：边读边把内容 POST 给本机桥 /sink 追加写文件，绕开插件消息体积上限
-  // 参数：{ path, sink: 'E:\\插件\\cache\\x.json', method?, headers?, body?, maxMs?, maxBytes?, chunkChars? }
+  // 参数：{ path, sink: 'E:\\插件\\cache\\x.json', method?, headers?, body?, bodyFile?, maxMs?, maxBytes?, chunkChars? }
+  // bodyFile：请求体太大时改从本机文件读（页面先 GET 桥的 /sink），省得把几百 KB 塞进脚本参数
   if (method === 'download') {
     const tabId = await pickTab(p.tabId);
     if (!p.sink) throw new Error('download 需要 sink（落盘的绝对路径）');
@@ -453,6 +454,7 @@ async function handle(method, p) {
         method: p.method || 'GET',
         headers: p.headers || {},
         body: p.body === undefined ? null : p.body,
+        bodyFile: p.bodyFile || null,
         maxMs: p.maxMs || 120000,
         maxBytes: p.maxBytes || 20000000,
         chunkChars: p.chunkChars || 40000
@@ -471,12 +473,18 @@ async function handle(method, p) {
           seq++;
         };
         try {
+          let bodyInit = a.body === null ? undefined : (typeof a.body === 'string' ? a.body : JSON.stringify(a.body));
+          if (a.bodyFile) {
+            const fr = await fetch('http://127.0.0.1:8787/sink?path=' + encodeURIComponent(a.bodyFile), { cache: 'no-store' });
+            if (!fr.ok) throw new Error('读本地请求体失败 HTTP ' + fr.status);
+            bodyInit = await fr.text();
+          }
           const res = await fetch(a.path, {
             method: a.method,
             credentials: 'include',
             signal: ac.signal,
             headers: Object.assign({ 'Content-Type': 'application/json' }, a.headers),
-            body: a.body === null ? undefined : (typeof a.body === 'string' ? a.body : JSON.stringify(a.body))
+            body: bodyInit
           });
           status = res.status;
           ctype = res.headers.get('content-type') || '';
