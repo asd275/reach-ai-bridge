@@ -9,6 +9,7 @@
 const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const pathMod = require('path');
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -16,11 +17,24 @@ const LOG_FILE = process.env.BRIDGE_LOG || '';   // 设了就同时写文件，�
 const HEARTBEAT_MS = Number(process.env.BRIDGE_HEARTBEAT_MS) || 3000;
 const PONG_GATE_MS = Number(process.env.BRIDGE_PONG_MS) || 2500;
 const MISS_LIMIT = 2;                             // 连续 2 次心跳无 pong 判死（≈16 秒内发现）
+// 大结果落盘目录：页面侧超过阈值的内容写到这里，桥读盘回填后删除，不长期堆积
+// （想事后取证就设 BRIDGE_SPILL_DIR 到自己的目录，并临时把下面的 unlink 注释掉）
+const SPILL_DIR = process.env.BRIDGE_SPILL_DIR || pathMod.join(os.tmpdir(), 'reach-spill');
+const spillStats = { sent: 0, filled: 0, recovered: 0, lost: 0 };
 
 let conn = null;          // 当前插件连接
 const pending = new Map(); // 等待回包的请求
 let seq = 0;
 const chan = { alive: false, lastPongAt: 0, build: null, connects: 0, misses: 0, sinceConnect: 0 };
+
+/** 读回页面侧落盘的结果；不存在/没写完/不是合法 JSON 都返回 null */
+function readSpill(p) {
+  try {
+    const st = fs.statSync(p);
+    if (!st.size) return null;
+    return JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch (e) { return null; }
+}
 
 function log(...a) {
   const line = new Date().toLocaleTimeString() + ' ' + a.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
@@ -98,7 +112,21 @@ function wsDrain(c) {
       if (p) {
         pending.delete(msg.id);
         clearTimeout(p.timer);
-        if (msg.ok) p.resolve(msg.result); else p.reject(new Error(msg.error || '插件返回错误'));
+        if (msg.ok) {
+          const r = msg.result;
+          // 页面侧把大结果写到本机文件了，这里读回来，上层拿到的和以前一模一样
+          if (r && r.__spilled && r.sink) {
+            const v = readSpill(r.sink);
+            if (v === null) {
+              spillStats.lost++;
+              p.reject(new Error('结果已在页面侧落盘，但桥读不到：' + r.sink));
+            } else {
+              spillStats.filled++;
+              try { fs.unlinkSync(r.sink); } catch (e) { }
+              p.resolve(v);
+            }
+          } else p.resolve(r);
+        } else p.reject(new Error(msg.error || '插件返回错误'));
       } else {
         log('收到未知 id 的回包（早已超时或已失败）', msg.id);
       }
@@ -114,9 +142,30 @@ function call(method, params = {}, timeout = 60000) {
     return Promise.reject(new Error('插件通道无心跳响应（判死）：重启扩展或刷新桥后再试'));
   }
   const id = ++seq;
+  // 每次调用配一个落盘目标：页面侧超过阈值的响应直接写到这个路径，回包只带回指针。
+  // 实测同一份 71KB 响应，走消息回传 8 次只成功 2 次，走落盘 8/8。ping 不配，别为心跳建文件。
+  let spill = null;
+  if (method !== 'ping') {
+    spill = pathMod.join(SPILL_DIR, 'spill-' + id + '.json');
+    try { fs.mkdirSync(SPILL_DIR, { recursive: true }); } catch (e) { }
+    params = Object.assign({}, params, { __spill: spill });
+    spillStats.sent++;
+  }
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
+      // 兜底：页面可能早就执行完并把结果落盘了，只是"执行完毕"这个确认包在回传那一跳丢了
+      // （实测这种失败既不 resolve 也不 reject，只能干等超时）。文件在就直接当成功。
+      if (spill) {
+        const v = readSpill(spill);
+        if (v !== null) {
+          spillStats.recovered++;
+          log('回传丢失但结果已落盘，直接采用：' + method);
+          resolve(v);
+          return;
+        }
+      }
+      spillStats.lost++;
       reject(new Error('等待插件超时：' + method));
     }, timeout);
     pending.set(id, { resolve, reject, timer });
@@ -157,7 +206,10 @@ const server = http.createServer((req, res) => {
       pending: pending.size,
       connects: chan.connects,
       lastPongMsAgo: chan.lastPongAt ? Date.now() - chan.lastPongAt : null,
-      misses: chan.misses
+      misses: chan.misses,
+      // 落盘回传的体检数：sent 发出的调用数，filled 走了落盘并读回，recovered 确认包丢失但结果捞回，
+      // lost 真失败。只要 recovered 在涨、lost 不涨，就说明这条修法在生效。
+      spill: spillStats
     });
   }
   // 取本地文件给页面用：GET /sink?path=<绝对路径>

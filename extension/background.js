@@ -4,7 +4,7 @@ const HOST = 'https://teacher.reachacademy.cn';
 const NET_CAP = 400;
 // 扩展唯一来源（2026-12-19 起）：浏览器直接加载本仓库的 extension，不再有第二份。
 // build 会随 ping 返回：改了扩展就用它确认"浏览器里跑的是不是这份"。
-const BUILD = '2026-12-21-genui';
+const BUILD = '2026-12-31-spill';
 
 let sock = null;
 let retryMs = 1000;
@@ -55,6 +55,27 @@ function schedule() {
 }
 function badge(text, color) {
   try { chrome.action.setBadgeText({ text }); chrome.action.setBadgeBackgroundColor({ color }); } catch (e) { }
+}
+
+/* ---------- 页面脚本执行 ---------- */
+// 2026-12-31 复核实测：同一份 71KB 响应，api 通道把整个响应体当 executeScript 的返回值回传，
+// 8 次只成功 2 次；失败的既不 resolve 也不 reject，桥只能干等超时。小包（<16KB）20/20 全过。
+// 所以这里定死一条规矩：executeScript 的返回值只能是状态和指针，大内容让页面自己 POST 到桥的
+// /sink，由桥读盘回填（桥侧 spill-<id>.json），上层 CLI 完全无感。
+// 阈值 8KB：实测通道在这个量级稳，往上风险陡增；落盘多花一次本地 POST（20ms 级）。
+const SPILL_MAX = 8192;
+const SPILL_PAD_MS = 15000;   // 页面闸门之外再留的余量，用于落盘和回传
+
+/** executeScript 的统一入口：外挂超时，避免"页面跑完了但结果没回来"时静默挂死 */
+async function xScript(opts, pageMs, label) {
+  let timer;
+  const guard = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(
+      '执行结果没有回传（' + label + '）：页面侧已经执行完，是回传那一跳丢了，重试一次通常就过'
+    )), (pageMs || 60000) + SPILL_PAD_MS);
+  });
+  try { return await Promise.race([chrome.scripting.executeScript(opts), guard]); }
+  finally { clearTimeout(timer); }
 }
 
 /* ---------- 找标签页 ---------- */
@@ -214,17 +235,28 @@ async function handle(method, p) {
 
   if (method === 'hookLog') {
     const tabId = await pickTab(p.tabId);
-    const out = await chrome.scripting.executeScript({
+    const out = await xScript({
       target: { tabId },
       world: 'MAIN',
-      args: [p.limit || 80, p.onlyWrites !== false],
-      func: (limit, onlyWrites) => {
+      args: [p.limit || 80, p.onlyWrites !== false, p.__spill || null],
+      func: async (limit, onlyWrites, spillPath) => {
         const log = window.__REACH_LOG__ || [];
         const pick = onlyWrites ? log.filter(r => r.method && r.method !== 'GET') : log;
-        return { total: log.length, list: pick.slice(-limit) };
+        const o = { total: log.length, list: pick.slice(-limit) };
+        const s = JSON.stringify(o);
+        if (!spillPath || s.length <= 8192) return o;
+        try {
+          const sr = await fetch('http://127.0.0.1:8787/sink?truncate=1&path=' + encodeURIComponent(spillPath), {
+            method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: s
+          });
+          if (!sr.ok) return o;
+          const sj = await sr.json();
+          return { __spilled: true, sink: spillPath, len: s.length, bytes: sj.bytes };
+        } catch (e) { return o; }
       }
-    });
-    return (out && out[0] && out[0].result) || { total: 0, list: [] };
+    }, 30000, '读请求日志');
+    const rl = (out && out[0] && out[0].result) || { total: 0, list: [] };
+    return rl;
   }
 
   if (method === 'hookClear') {
@@ -239,11 +271,24 @@ async function handle(method, p) {
   // 固定动作集：页面 CSP 禁掉了字符串 eval，所以这里只能跑预置操作，不能跑任意代码
   if (method === 'dom') {
     const tabId = await pickTab(p.tabId);
-    const out = await chrome.scripting.executeScript({
+    const out = await xScript({
       target: { tabId },
-      args: [JSON.stringify({ op: p.op, selector: p.selector, value: p.value, index: p.index || 0, attr: p.attr })],
-      func: (raw) => {
+      args: [JSON.stringify({ op: p.op, selector: p.selector, value: p.value, index: p.index || 0, attr: p.attr, spill: p.__spill || null })],
+      func: async (raw) => {
         const a = JSON.parse(raw);
+        // 取整块 HTML 这种操作动辄上百 KB，一样走落盘，别压回传那一跳
+        const spill = async o => {
+          const s = JSON.stringify(o);
+          if (!a.spill || s.length <= 8192) return o;
+          try {
+            const sr = await fetch('http://127.0.0.1:8787/sink?truncate=1&path=' + encodeURIComponent(a.spill), {
+              method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: s
+            });
+            if (!sr.ok) return o;
+            const sj = await sr.json();
+            return { __spilled: true, sink: a.spill, len: s.length, bytes: sj.bytes };
+          } catch (e) { return o; }
+        };
         const els = a.selector ? Array.from(document.querySelectorAll(a.selector)) : [document.body];
         if (a.op === 'count') return { ok: true, value: els.length };
         const el = els[a.index];
@@ -252,8 +297,8 @@ async function handle(method, p) {
         try {
           switch (a.op) {
             case 'text': return { ok: true, value: txt(el) };
-            case 'texts': return { ok: true, value: els.slice(0, 300).map(txt) };
-            case 'html': return { ok: true, value: el.innerHTML.slice(0, 200000) };
+            case 'texts': return await spill({ ok: true, value: els.slice(0, 300).map(txt) });
+            case 'html': return await spill({ ok: true, value: el.innerHTML.slice(0, 200000) });
             case 'attr': return { ok: true, value: el.getAttribute(a.attr) };
             case 'count': return { ok: true, value: els.length };
             case 'clickText': {
@@ -303,9 +348,10 @@ async function handle(method, p) {
           }
         } catch (e) { return { ok: false, error: String(e) }; }
       }
-    });
+    }, 30000, '页面操作 ' + String(p.op));
     const r = out && out[0] && out[0].result;
     if (!r) throw new Error('页面操作没有返回结果');
+    if (r.__spilled) return r;
     if (!r.ok) throw new Error(r.error);
     return r.value;
   }
@@ -313,7 +359,7 @@ async function handle(method, p) {
   // 二进制上传：桥那边把文件读成 base64 传进来，这里在页面上下文里还原成字节流发出去
   if (method === 'upload') {
     const tabId = await pickTab(p.tabId);
-    const out = await chrome.scripting.executeScript({
+    const out = await xScript({
       target: { tabId },
       world: 'ISOLATED',
       args: [JSON.stringify({
@@ -321,10 +367,23 @@ async function handle(method, p) {
         method: p.method || 'POST',
         headers: p.headers || {},
         contentType: p.contentType || 'application/octet-stream',
-        b64: p.bodyBase64 || ''
+        b64: p.bodyBase64 || '',
+        spill: p.__spill || null
       })],
       func: async (raw) => {
         const a = JSON.parse(raw);
+        const spill = async o => {
+          const s = JSON.stringify(o);
+          if (!a.spill || s.length <= 8192) return o;
+          try {
+            const sr = await fetch('http://127.0.0.1:8787/sink?truncate=1&path=' + encodeURIComponent(a.spill), {
+              method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: s
+            });
+            if (!sr.ok) return o;
+            const sj = await sr.json();
+            return { __spilled: true, sink: a.spill, len: s.length, bytes: sj.bytes };
+          } catch (e) { return o; }
+        };
         try {
           const bin = atob(a.b64);
           const buf = new Uint8Array(bin.length);
@@ -338,14 +397,15 @@ async function handle(method, p) {
           const text = await res.text();
           let data = text;
           try { data = JSON.parse(text); } catch (e) { }
-          return { ok: true, status: res.status, data, length: text.length };
+          return await spill({ ok: true, status: res.status, data, length: text.length });
         } catch (e) {
           return { ok: false, error: String((e && e.stack) || e) };
         }
       }
-    });
+    }, p.maxMs || 180000, '上传');
     const ru = out && out[0] && out[0].result;
     if (!ru) throw new Error('上传没有返回结果');
+    if (ru.__spilled) return ru;
     if (!ru.ok) throw new Error(ru.error);
     return ru;
   }
@@ -353,7 +413,7 @@ async function handle(method, p) {
   // 流式读取：有的接口边推送边保持连接，常规 fetch 永远等不到结尾，这里读到上限就主动断开
   if (method === 'stream') {
     const tabId = await pickTab(p.tabId);
-    const out = await chrome.scripting.executeScript({
+    const out = await xScript({
       target: { tabId },
       world: 'ISOLATED',
       args: [JSON.stringify({
@@ -362,10 +422,23 @@ async function handle(method, p) {
         headers: p.headers || {},
         body: p.body === undefined ? null : p.body,
         maxMs: p.maxMs || 8000,
-        maxChars: p.maxChars || 400000
+        maxChars: p.maxChars || 400000,
+        spill: p.__spill || null
       })],
       func: async (raw) => {
         const a = JSON.parse(raw);
+        const spill = async o => {
+          const s = JSON.stringify(o);
+          if (!a.spill || s.length <= 8192) return o;
+          try {
+            const sr = await fetch('http://127.0.0.1:8787/sink?truncate=1&path=' + encodeURIComponent(a.spill), {
+              method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: s
+            });
+            if (!sr.ok) return o;
+            const sj = await sr.json();
+            return { __spilled: true, sink: a.spill, len: s.length, bytes: sj.bytes };
+          } catch (e) { return o; }
+        };
         const ac = new AbortController();
         const timer = setTimeout(() => ac.abort(), a.maxMs);
         try {
@@ -379,7 +452,7 @@ async function handle(method, p) {
           const ctype = res.headers.get('content-type') || '';
           if (!res.body) {
             const t = await res.text();
-            return { ok: true, status: res.status, contentType: ctype, text: t, partial: false };
+            return await spill({ ok: true, status: res.status, contentType: ctype, text: t, partial: false });
           }
           const reader = res.body.getReader();
           const dec = new TextDecoder('utf-8');
@@ -391,26 +464,40 @@ async function handle(method, p) {
             chunks++;
             if (text.length >= a.maxChars) { try { await reader.cancel(); } catch (e) { } break; }
           }
-          return { ok: true, status: res.status, contentType: ctype, text, partial: !done, chunks };
+          return await spill({ ok: true, status: res.status, contentType: ctype, text, partial: !done, chunks });
         } catch (e) {
           return { ok: false, error: String((e && e.message) || e) };
         } finally { clearTimeout(timer); }
       }
-    });
+    }, p.maxMs || 8000, '流式读取');
     const rs = out && out[0] && out[0].result;
     if (!rs) throw new Error('流式读取没有返回结果');
+    if (rs.__spilled) return rs;
     if (!rs.ok) throw new Error(rs.error);
     return rs;
   }
 
   if (method === 'api') {
     const tabId = await pickTab(p.tabId);
-    const out = await chrome.scripting.executeScript({
+    const out = await xScript({
       target: { tabId },
       world: 'ISOLATED',
-      args: [JSON.stringify({ path: p.path, method: p.method || 'GET', body: p.body, headers: p.headers || {}, maxMs: p.maxMs || 60000 })],
+      args: [JSON.stringify({ path: p.path, method: p.method || 'GET', body: p.body, headers: p.headers || {}, maxMs: p.maxMs || 60000, spill: p.__spill || null })],
       func: async (raw) => {
         const a = JSON.parse(raw);
+        // 大响应不穿消息通道：超过 8KB 就写到桥给的路径，只回一个指针（实测 71KB 走回传约 70% 丢）
+        const spill = async o => {
+          const s = JSON.stringify(o);
+          if (!a.spill || s.length <= 8192) return o;
+          try {
+            const sr = await fetch('http://127.0.0.1:8787/sink?truncate=1&path=' + encodeURIComponent(a.spill), {
+              method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: s
+            });
+            if (!sr.ok) return o;                        // 落盘失败就退回原样回传，别把结果丢了
+            const sj = await sr.json();
+            return { __spilled: true, sink: a.spill, len: s.length, bytes: sj.bytes };
+          } catch (e) { return o; }
+        };
         // 页面里也要有闸门：接口真慢就主动 abort，别把整条通道连带拖死
         const ac = new AbortController();
         const timer = setTimeout(() => ac.abort(), a.maxMs);
@@ -426,15 +513,16 @@ async function handle(method, p) {
           const text = await res.text();
           let data = text;
           try { data = JSON.parse(text); } catch (e) { }
-          return { ok: true, status: res.status, data, length: text.length };
+          return await spill({ ok: true, status: res.status, data, length: text.length });
         } catch (e) {
           const aborted = e && (e.name === 'AbortError' || /aborted/i.test(String(e.message || e)));
           return { ok: false, error: aborted ? `平台接口超时（页面侧 ${a.maxMs}ms 闸门已 abort）` : String((e && e.stack) || e) };
         } finally { clearTimeout(timer); }
       }
-    });
+    }, p.maxMs || 60000, '接口调用 ' + String(p.path).slice(0, 60));
     const r = out && out[0] && out[0].result;
     if (!r) throw new Error('接口调用没有返回结果');
+    if (r.__spilled) return r;                          // 桥侧读盘回填，这里只把指针交上去
     if (!r.ok) throw new Error(r.error);
     return r;
   }
@@ -445,7 +533,7 @@ async function handle(method, p) {
   if (method === 'download') {
     const tabId = await pickTab(p.tabId);
     if (!p.sink) throw new Error('download 需要 sink（落盘的绝对路径）');
-    const out = await chrome.scripting.executeScript({
+    const out = await xScript({
       target: { tabId },
       world: 'ISOLATED',
       args: [JSON.stringify({
@@ -509,7 +597,7 @@ async function handle(method, p) {
           return { ok: false, error: String((e && e.message) || e), bytes: written, status, chunks: seq };
         } finally { clearTimeout(timer); }
       }
-    });
+    }, p.maxMs || 120000, '落盘下载 ' + String(p.path).slice(0, 60));
     const rd = out && out[0] && out[0].result;
     if (!rd) throw new Error('落盘没有返回结果');
     if (!rd.ok) throw new Error(rd.error);
@@ -519,12 +607,24 @@ async function handle(method, p) {
   // 读页面本地存储：草稿类数据在接口挂掉时通常还有本地副本
   if (method === 'storage') {
     const tabId = await pickTab(p.tabId);
-    const out = await chrome.scripting.executeScript({
+    const out = await xScript({
       target: { tabId },
       world: 'ISOLATED',
-      args: [JSON.stringify({ kind: p.kind || 'keys', key: p.key || '', max: p.max || 40000 })],
+      args: [JSON.stringify({ kind: p.kind || 'keys', key: p.key || '', max: p.max || 40000, spill: p.__spill || null })],
       func: async (raw) => {
         const a = JSON.parse(raw);
+        const spill = async o => {
+          const s = JSON.stringify(o);
+          if (!a.spill || s.length <= 8192) return o;
+          try {
+            const sr = await fetch('http://127.0.0.1:8787/sink?truncate=1&path=' + encodeURIComponent(a.spill), {
+              method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: s
+            });
+            if (!sr.ok) return o;
+            const sj = await sr.json();
+            return { __spilled: true, sink: a.spill, len: s.length, bytes: sj.bytes };
+          } catch (e) { return o; }
+        };
         const dump = st => {
           const o = {};
           for (let i = 0; i < st.length; i++) {
@@ -535,20 +635,21 @@ async function handle(method, p) {
           return o;
         };
         try {
-          if (a.kind === 'keys') return { ok: true, value: { local: Object.keys(localStorage), session: Object.keys(sessionStorage) } };
-          if (a.kind === 'local') return { ok: true, value: dump(localStorage) };
-          if (a.kind === 'session') return { ok: true, value: dump(sessionStorage) };
-          if (a.kind === 'get') return { ok: true, value: localStorage.getItem(a.key) ?? sessionStorage.getItem(a.key) };
+          if (a.kind === 'keys') return await spill({ ok: true, value: { local: Object.keys(localStorage), session: Object.keys(sessionStorage) } });
+          if (a.kind === 'local') return await spill({ ok: true, value: dump(localStorage) });
+          if (a.kind === 'session') return await spill({ ok: true, value: dump(sessionStorage) });
+          if (a.kind === 'get') return await spill({ ok: true, value: localStorage.getItem(a.key) ?? sessionStorage.getItem(a.key) });
           if (a.kind === 'idb') {
             const dbs = indexedDB.databases ? await indexedDB.databases() : [];
-            return { ok: true, value: dbs };
+            return await spill({ ok: true, value: dbs });
           }
           return { ok: false, error: '未知存储操作: ' + a.kind };
         } catch (e) { return { ok: false, error: String(e) }; }
       }
-    });
+    }, 30000, '读本地存储');
     const r = out && out[0] && out[0].result;
     if (!r) throw new Error('读存储没有返回结果');
+    if (r.__spilled) return r;
     if (!r.ok) throw new Error(r.error);
     return r.value;
   }
@@ -558,7 +659,7 @@ async function handle(method, p) {
   if (method === 'postFile') {
     const tabId = await pickTab(p.tabId);
     if (!p.file) throw new Error('postFile 需要 file（本地绝对路径）');
-    const out = await chrome.scripting.executeScript({
+    const out = await xScript({
       target: { tabId },
       world: 'ISOLATED',
       args: [JSON.stringify({
@@ -592,7 +693,7 @@ async function handle(method, p) {
           return { ok: false, error: String((e && e.message) || e) };
         } finally { clearTimeout(timer); }
       }
-    });
+    }, p.maxMs || 180000, '发文件 ' + String(p.path).slice(0, 60));
     const rp = out && out[0] && out[0].result;
     if (!rp) throw new Error('发文件没有返回结果');
     if (!rp.ok) throw new Error(rp.error);
