@@ -51,6 +51,11 @@ function render(blocks, st) {
     } else if (b.t === 'math') {
       if (!cur) cur = { type: 'paragraph', content: [] };
       cur.content.push({ type: 'inlineMath', attrs: { latex: String(b.latex || '') } });
+    } else if (b.t === 'break') {
+      flush();
+    } else if (b.t === 'table') {
+      flush();
+      paras.push(renderTable(b.rows, st));
     } else if (b.t === 'img') {
       const k = st.cursor++;
       if (!cur) cur = { type: 'paragraph', content: [] };
@@ -62,6 +67,20 @@ function render(blocks, st) {
   flush();
   if (!paras.length) paras.push({ type: 'paragraph', content: [] });
   return { type: 'doc', content: paras };
+}
+
+/** 表格块 -> ProseMirror table（首行用 tableHeader，含公式/图片按单元格各自渲染） */
+function renderTable(rows, st) {
+  return {
+    type: 'table',
+    content: rows.map((cells, ri) => ({
+      type: 'tableRow',
+      content: cells.map(cellBlocks => ({
+        type: ri === 0 ? 'tableHeader' : 'tableCell',
+        content: render(cellBlocks, st).content
+      }))
+    }))
+  };
 }
 
 function renderQuestion(sq, idx, st, { withOptions = true } = {}) {

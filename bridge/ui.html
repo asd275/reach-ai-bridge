@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>账号槽控制台 · Raysun</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23f4f3ef'/%3E%3Cpath d='M16 6l4 10-4 10-4-10z' fill='%239a7444'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#f0efea; --card:#fff; --card2:#fbfaf7;
+    --line:#e0dcd2; --line2:#cfcabd;
+    --ink:#1d2a31; --ink2:#3c4a52; --muted:#6b767c; --dim:#93a0a6;
+    --navy:#17394b; --copper:#9a7444; --copper2:#b58f5d;
+    --ok:#2c6a4c; --okbg:#eef5f0; --okline:#c6dccd;
+    --warn:#8a6216; --warnbg:#fbf4e5; --warnline:#e7d7b2;
+    --bad:#8d3a33; --badbg:#faf1ef; --badline:#e6c9c4;
+    --mono:"Cascadia Mono",Consolas,"SFMono-Regular",monospace;
+    --sans:"Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
+       font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
+  .edge{position:fixed;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,var(--navy),var(--navy) 70%,var(--copper));z-index:9}
+  .wrap{max-width:960px;margin:0 auto;padding:28px 22px 32px}
+
+  /* 顶栏：一行讲完我是谁、连没连上 */
+  .head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .brand{display:flex;align-items:baseline;gap:9px}
+  .brand h1{margin:0;font-size:19px;font-weight:600;letter-spacing:.3px;color:var(--navy)}
+  .brand .k{font-family:var(--mono);font-size:9.5px;letter-spacing:.2em;color:var(--copper);text-transform:uppercase}
+  .head .grow{flex:1}
+  .stat{font-family:var(--mono);font-size:11px;color:var(--dim);letter-spacing:.3px}
+  .stat b{color:var(--ink2);font-weight:600}
+  .stat b.flash{animation:flash .5s ease}
+  @keyframes flash{0%{color:var(--copper)}100%{color:var(--ink2)}}
+  .conn{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--dim)}
+  .dot.ok{background:var(--ok);box-shadow:0 0 0 3px rgba(44,106,76,.1);animation:breathe 3.4s ease-in-out infinite}
+  .dot.bad{background:var(--bad);box-shadow:0 0 0 3px rgba(141,58,51,.1)}
+  .dot.warn{background:#c1932f;box-shadow:0 0 0 3px rgba(193,147,47,.12)}
+  @keyframes breathe{0%,100%{box-shadow:0 0 0 3px rgba(44,106,76,.1)}50%{box-shadow:0 0 0 4px rgba(44,106,76,.04)}}
+
+  .banner{display:none;margin-top:14px;padding:10px 13px;border:1px solid var(--badline);border-left:3px solid var(--bad);
+          background:var(--badbg);color:var(--bad);font-size:12.5px;border-radius:3px}
+  .banner.show{display:block}
+
+  section{margin-top:22px}
+  .lab{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+  .lab h2{margin:0;font-size:11px;font-weight:600;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+  .lab .line{flex:1;height:1px;background:var(--line)}
+  .lab .side{font-size:11px;color:var(--dim)}
+
+  /* 账号条：横向排列，当前那个左侧有一道墨蓝 */
+  .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch}
+  .chip{position:relative;flex:0 0 auto;width:238px;background:var(--card);border:1px solid var(--line);border-radius:4px;
+        padding:11px 13px 10px;cursor:pointer;transition:border-color .14s,box-shadow .14s,transform .1s}
+  .chip:hover{border-color:var(--line2);box-shadow:0 3px 10px -6px rgba(29,42,49,.4);transform:translateY(-1px)}
+  .chip[aria-selected="true"]{border-color:var(--navy);box-shadow:inset 3px 0 0 var(--navy),0 3px 12px -8px rgba(29,42,49,.5)}
+  .chip .top{display:flex;align-items:center;gap:7px}
+  .chip .nm{font-size:15.5px;font-weight:600;color:var(--navy);letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+  .tag{font-size:10px;line-height:1.5;padding:1px 6px;border-radius:2px;border:1px solid var(--line);color:var(--muted);background:#fff;white-space:nowrap}
+  .tag.ok{color:var(--ok);border-color:var(--okline);background:var(--okbg)}
+  .tag.guest{color:var(--warn);border-color:var(--warnline);background:var(--warnbg)}
+  .tag.bad{color:var(--bad);border-color:var(--badline);background:var(--badbg);font-weight:600}
+  .chip .org{margin-top:7px;display:flex;align-items:center;gap:6px}
+  .chip .org .t{font-size:12px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:158px}
+  .chip .org .sw{appearance:none;border:1px solid transparent;background:transparent;color:var(--dim);font-size:10.5px;
+                 padding:1px 4px;border-radius:2px;cursor:pointer;font-family:var(--sans);white-space:nowrap}
+  .chip .org .sw:hover{color:var(--copper);border-color:var(--line2)}
+  .chip .foot{margin-top:9px;display:flex;align-items:baseline;gap:8px;padding-top:7px;border-top:1px solid var(--line);
+              font-family:var(--mono);font-size:10.5px;color:var(--dim);letter-spacing:.3px}
+  .chip .foot .miss{margin-left:auto}
+  .chip .kill{position:absolute;right:5px;bottom:5px;appearance:none;border:1px solid transparent;background:transparent;
+              color:var(--dim);width:17px;height:17px;line-height:14px;text-align:center;border-radius:2px;
+              font-size:12px;cursor:pointer;padding:0;opacity:.3;transition:.14s}
+  .chip:hover .kill,.chip[aria-selected="true"] .kill{opacity:.55}
+  .chip .kill:hover{opacity:1;color:var(--bad);border-color:var(--badline);background:var(--badbg)}
+  .chip .kill.arm{opacity:1;width:auto;height:auto;padding:1px 6px;font-size:10px;color:#fff;background:var(--bad);border-color:var(--bad)}
+  .chip .kill[disabled]{opacity:.25;cursor:not-allowed}
+
+  /* 机构小菜单：贴着卡片往下挂 */
+  .pop{position:absolute;left:-1px;top:calc(100% + 4px);z-index:6;min-width:200px;background:#fff;
+       border:1px solid var(--line2);border-top:2px solid var(--copper);border-radius:3px;
+       box-shadow:0 14px 30px -12px rgba(29,42,49,.55),0 2px 6px rgba(29,42,49,.1);padding:3px 0;animation:pop .14s ease both}
+  @keyframes pop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+  .pop .it{display:flex;gap:7px;align-items:center;padding:7px 10px;font-size:11.5px;color:var(--ink2);cursor:pointer}
+  .pop .it:hover{background:var(--card2);color:var(--navy)}
+  .pop .it.cur{font-weight:600;color:var(--ink)}
+  .pop .it .tk{width:9px;font-family:var(--mono);font-size:9.5px;color:var(--copper)}
+  .pop .h{margin:0;padding:7px 10px;font-size:11px;color:var(--dim);line-height:1.6}
+
+  /* 新建账号：虚线卡，点了才展开输入 */
+  .add{flex:0 0 auto;width:158px;display:flex;align-items:center;justify-content:center;gap:7px;
+       border:1px dashed var(--line2);border-radius:4px;background:transparent;color:var(--muted);
+       font-family:var(--sans);font-size:12.5px;cursor:pointer;transition:.14s}
+  .add:hover{color:var(--navy);border-color:var(--navy);background:#fff}
+  .add .plus{font-family:var(--mono);font-size:15px;line-height:1}
+  .newrow{margin-top:10px;display:none;align-items:center;gap:8px}
+  .newrow.show{display:flex}
+  .newrow input{flex:0 0 210px}
+  .newrow .x{appearance:none;border:0;background:transparent;color:var(--dim);font-size:11.5px;cursor:pointer;padding:4px 6px}
+  .newrow .x:hover{color:var(--bad)}
+
+  /* 操作条：一行六个，短标签，点了那个下面就一直标着 */
+  .ops{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .group{display:flex;gap:8px}
+  .op{appearance:none;border:1px solid var(--line2);background:var(--card);color:var(--ink2);
+      padding:0 16px;height:36px;border-radius:3px;font-family:var(--sans);font-size:13px;letter-spacing:.2px;
+      cursor:pointer;transition:.14s;position:relative;overflow:hidden}
+  .op:hover{border-color:var(--navy);color:var(--navy);background:var(--card2)}
+  .op:active{transform:translateY(1px)}
+  .op[aria-pressed="true"]{border-color:var(--navy);color:var(--navy);font-weight:600;
+                           box-shadow:inset 0 -2px 0 var(--copper)}
+  .op[disabled]{opacity:.45;cursor:not-allowed}
+  .op:focus-visible,.chip:focus-visible,.sort:focus-visible{outline:2px solid rgba(154,116,68,.5);outline-offset:2px}
+  .ops .vsep{width:1px;height:22px;background:var(--line2);margin:0 6px}
+  .ops .grow{flex:1}
+  .linkbtn{appearance:none;border:0;background:transparent;color:var(--muted);font-size:11.5px;
+           cursor:pointer;padding:4px 2px;font-family:var(--sans);border-bottom:1px solid transparent}
+  .linkbtn:hover{color:var(--navy);border-bottom-color:var(--copper)}
+  .linkbtn[disabled]{opacity:.45;cursor:not-allowed}
+
+  /* 结果面板 */
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:4px;overflow:hidden}
+  .phead{display:flex;align-items:baseline;gap:10px;padding:11px 15px;border-bottom:1px solid var(--line);background:var(--card2)}
+  .phead h3{margin:0;font-size:12.5px;font-weight:600;color:var(--navy);letter-spacing:.4px}
+  .phead .cnt{font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .phead h3:before{content:"";display:inline-block;width:3px;height:11px;background:var(--copper);
+                   margin-right:8px;vertical-align:-1px}
+  .phead .grow{flex:1}
+  .phead .ms{font-family:var(--mono);font-size:10.5px;color:var(--dim)}
+  .pnote{margin:0;padding:8px 15px 9px;font-size:11.5px;color:var(--muted)}
+  .cols{display:grid;grid-template-columns:minmax(0,268px) minmax(0,1fr) auto;gap:16px;
+        padding:7px 16px;background:#faf9f5;border-bottom:1px solid var(--line);
+        font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:#85939a;text-transform:uppercase}
+  .cols span:last-child{text-align:right}
+  .rows{padding:2px 0 6px}
+  .row{display:grid;grid-template-columns:minmax(0,268px) minmax(0,1fr) auto;gap:16px;align-items:baseline;
+       padding:10px 16px;border-bottom:1px solid #f1eee7;animation:in .16s ease both}
+  .row:last-child{border-bottom:0}
+  .row:hover{background:#fcfbf8}
+  .row .r1{font-size:13px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row .r2{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row .r3{font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;text-align:right}
+  .row.sub{background:#fbfaf7}
+  .row.sub .r1{font-weight:400;color:var(--ink2)}
+  @keyframes in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+  .blank{padding:34px 15px 36px;text-align:center;color:var(--dim);font-size:12px;line-height:1.9}
+  .blank .mark{display:block;font-family:var(--mono);letter-spacing:.35em;color:var(--line2);margin-bottom:8px}
+  .loading{padding:22px 15px;display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px}
+  .loading i{width:6px;height:6px;border-radius:50%;background:var(--copper);animation:pulse 1s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:.25;transform:scale(.85)}50%{opacity:1;transform:scale(1)}}
+
+  /* 技术区：默认收起，收起时只是一行小字 */
+  .tech{margin-top:22px;border-top:1px solid var(--line);padding-top:4px}
+  .tech details{border-bottom:1px solid var(--line)}
+  .tech summary{cursor:pointer;padding:9px 0;font-size:11px;color:var(--dim);letter-spacing:.4px;list-style:none}
+  .tech summary::-webkit-details-marker{display:none}
+  .tech summary:before{content:"› ";font-family:var(--mono);color:var(--copper)}
+  .tech summary:hover{color:var(--navy)}
+  .tech details[open] summary:before{content:"⌄ "}
+  .tech .body{padding:2px 0 14px}
+  .tech .body .hint{font-size:11px;color:var(--dim);margin:0 0 9px}
+  .field{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+  .field span{flex:0 0 68px;font-size:11px;color:var(--muted)}
+  input,textarea,select{background:#fff;border:1px solid var(--line2);border-radius:3px;color:var(--ink);
+        padding:7px 9px;font-size:12px;font-family:var(--mono);width:100%;outline:none;transition:.14s}
+  input:focus,textarea:focus{border-color:var(--navy);box-shadow:0 0 0 3px rgba(23,57,75,.07)}
+  textarea{min-height:74px;resize:vertical;line-height:1.55}
+  .btn{appearance:none;border:1px solid var(--line2);background:#fff;color:var(--ink2);padding:6px 12px;
+       border-radius:3px;font-size:12px;cursor:pointer;font-family:var(--sans);transition:.14s;white-space:nowrap}
+  .btn:hover{border-color:var(--navy);color:var(--navy);background:var(--card2)}
+  .btn.primary{background:var(--navy);border-color:var(--navy);color:#f2f7f9;font-weight:600}
+  .btn.primary:hover{background:#1e4659;color:#fff}
+  .btn[disabled]{opacity:.5;cursor:not-allowed}
+  .raw pre{margin:0;padding:10px 0 0;max-height:240px;overflow:auto;font-family:var(--mono);font-size:11.5px;
+           line-height:1.6;color:#2e3d45;white-space:pre-wrap;word-break:break-all}
+  .raw .st{font-family:var(--mono);font-size:10.5px;color:var(--dim)}
+  .raw .st.ok{color:var(--ok)} .raw .st.bad{color:var(--bad)}
+
+  .foot{margin-top:20px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
+        font-family:var(--mono);font-size:10.5px;color:var(--dim);letter-spacing:.4px}
+  .foot .copper{color:var(--copper)}
+
+  @media (max-width:700px){
+    .chip{width:100%}
+    .wrap{padding:22px 15px 28px}
+    .row{grid-template-columns:1fr auto;row-gap:2px}
+    .row .r2{grid-column:1/2}
+    .row .r3{grid-row:1/2;grid-column:2/3}
+  }
+  @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="edge"></div>
+<div class="wrap">
+
+  <div class="head">
+    <div class="brand">
+      <h1>账号槽</h1>
+      <span class="k">Raysun · local bridge</span>
+    </div>
+    <span class="conn"><span class="dot" id="d-conn"></span><span id="p-conn">连接中</span></span>
+    <span class="stat">BUILD <b id="p-build">—</b></span>
+    <span class="grow"></span>
+    <span class="stat">在线 <b id="p-count">0</b> · 挂起 <b id="p-pending">0</b> · 累计 <b id="p-connects">0</b></span>
+  </div>
+  <div class="banner" id="banner">桥没在跑：先启动 <code>node server.multi-slot.js</code>（默认 8787），再点上面任意按钮。</div>
+
+  <section>
+    <div class="lab"><h2>账号</h2><span class="line"></span><span class="side" id="acct-side">每 3 秒自动刷新</span></div>
+    <div class="bar" id="bar"></div>
+    <div class="newrow" id="newrow">
+      <input id="f-new-acct" placeholder="新账号名，比如 张长乐2" spellcheck="false">
+      <button class="btn primary" id="btn-new-acct">建一个</button>
+      <button class="x" id="btn-new-cancel">取消</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="lab"><h2>一键看</h2><span class="line"></span><span class="side">点一个，下面就一行一条列出来</span></div>
+    <div class="ops">
+      <div class="group">
+        <button class="op" data-card="courses" title="这个账号名下有哪些课">课程</button>
+        <button class="op" data-card="classes" title="我带的班／项目">班级</button>
+        <button class="op" data-card="timetable" title="课表里有几节课">课表</button>
+      </div>
+      <span class="vsep"></span>
+      <div class="group">
+        <button class="op" data-card="reviews" title="谁交了卷、平均多少分、有几份要手动批">交卷</button>
+        <button class="op" data-card="roster" title="班里多少人、谁还没进班">学生</button>
+        <button class="op" data-card="market" title="广场上被收藏最多的十门课">找课</button>
+      </div>
+      <span class="grow"></span>
+      <button class="linkbtn" id="btn-open-teacher">打开教师端 ↗</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="panel">
+      <div class="phead">
+        <h3 id="p-title">结果</h3>
+        <span class="cnt" id="p-cnt"></span>
+        <span class="grow"></span>
+        <span class="ms" id="p-ms"></span>
+      </div>
+      <div id="body">
+        <div class="blank">上面点一个按钮，结果就一行一条列在这里。<br>课程 · 班级 · 课表 ｜ 交卷 · 学生 · 找课，都是点一下就出。</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="tech">
+    <details>
+      <summary>没认对身份 / 想重来</summary>
+      <div class="body">
+        <p class="hint">窗口重开、mac 换了、或者新加的槽一直是“未登录”，可以手动让它重新读一次身份。</p>
+        <button class="btn" id="btn-reprobe">重新识别当前账号</button>
+      </div>
+    </details>
+    <details>
+      <summary>直接调工具（懂的人用）</summary>
+      <div class="body">
+        <p class="hint">工具名 + 参数 JSON，请求会带当前账号的 <code>X-Acct</code>。</p>
+        <div class="field"><span>工具名</span><input id="f-tool" value="api" spellcheck="false"></div>
+        <div class="field" style="align-items:flex-start"><span>参数</span>
+          <textarea id="f-params" spellcheck="false">{"path":"/api/portal/teacher/courses?page=1&pageSize=3","method":"GET","timeout":20000}</textarea></div>
+        <div class="field"><span></span>
+          <button class="btn primary" id="btn-send">发到这个账号</button>
+          <button class="btn" id="btn-send-default">发到默认账号</button>
+        </div>
+        <div class="raw"><div class="st" id="out-status">还没有调用</div><pre id="out"></pre></div>
+      </div>
+    </details>
+  </div>
+
+  <div class="foot">
+    <span><span class="copper">127.0.0.1:8787</span> · 只在本机可访问</span>
+    <span>最近刷新 <b id="last-refresh">—</b> · 自动 3s</span>
+  </div>
+</div>
+
+<script>
+(function () {
+  var BASE = (location.protocol === "file:") ? "http://127.0.0.1:8787" : location.origin;
+  var state = { slots: [], current: null, lastWhat: null, armed: null, armTimer: null, autoSelect: null, orgOpen: null, newOpen: false };
+
+  function el(id) { return document.getElementById(id); }
+  function esc(v) {
+    return String(v == null ? "" : v).replace(/[&<>"]/g, function (c) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c];
+    });
+  }
+  function fmtAgo(ts) {
+    if (!ts) return "—";
+    var s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    if (s < 60) return s + "s";
+    if (s < 3600) return Math.round(s / 60) + "m";
+    return Math.round(s / 3600) + "h";
+  }
+  function jget(p) {
+    return fetch(BASE + p, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+  function jpost(p, body, acct) {
+    var h = { "content-type": "application/json" };
+    if (acct) h["x-acct"] = acct;
+    return fetch(BASE + p, { method: "POST", headers: h, body: JSON.stringify(body) })
+      .then(function (r) { return r.text().then(function (t) {
+        var j = null; try { j = JSON.parse(t); } catch (e) {}
+        return { status: r.status, body: j || t };
+      }); });
+  }
+  function setConn(text, tone) {
+    el("p-conn").textContent = text;
+    el("d-conn").className = "dot" + (tone ? " " + tone : "");
+  }
+  function setNum(id, v) {
+    var n = el(id); if (!n) return;
+    var s = String(v);
+    if (n.textContent !== s) { n.textContent = s; n.classList.remove("flash"); void n.offsetWidth; n.classList.add("flash"); }
+  }
+
+  /* ---------------- 账号条 ---------------- */
+  function renderBar(list) {
+    var bar = el("bar");
+    if (state.current && !list.some(function (s) { return s.id === state.current; })) state.current = null;
+    if (state.autoSelect) {
+      var hit = list.filter(function (s) { return s.name === state.autoSelect; })[0];
+      if (hit) { state.current = hit.id; state.autoSelect = null; }
+    }
+    if (!state.current && list.length) {
+      var autheds = list.filter(function (s) { return s.authed && !s.blocked; });
+      state.current = (autheds[0] || list[0]).id;
+    }
+    bar.innerHTML = "";
+    list.forEach(function (s) {
+      var chip = document.createElement("div");
+      chip.className = "chip";
+      chip.setAttribute("aria-selected", s.id === state.current ? "true" : "false");
+      chip.tabIndex = 0;
+      var title = s.blocked ? (s.label || "身份读不出") : (s.name || s.seat || s.label || "未登录");
+      var tag = s.blocked ? '<span class="tag bad">读不出</span>'
+        : (s.authed ? '<span class="tag ok">已登录</span>' : '<span class="tag guest">未登录</span>');
+      var org = "";
+      if (s.authed && !s.blocked) {
+        org = '<div class="org"><span class="t">' + esc(s.org || "—") + '</span>' +
+              '<button class="sw" type="button">换机构</button></div>';
+      }
+      var dn = s.name || s.seat || null;
+      var canKill = !!(dn && s.deletable);
+      chip.innerHTML =
+        '<div class="top"><span class="nm">' + esc(title) + '</span>' + tag + '</div>' +
+        org +
+        '<div class="foot"><span>' + fmtAgo(s.since) + ' 前接入</span>' +
+        (s.misses ? '<span class="miss">miss ' + s.misses + '</span>' : '') + '</div>' +
+        (canKill ? '<button class="kill" type="button" title="关掉这个账号的窗口，并清掉它的登录状态">×</button>' : '');
+      chip.onclick = function () { state.current = s.id; state.orgOpen = null; renderBar(state.slots); syncOps(); };
+      chip.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chip.click(); } };
+      var sw = chip.querySelector(".sw");
+      if (sw) sw.onclick = function (e) { e.stopPropagation(); openOrgMenu(chip, s.id); };
+      var kill = chip.querySelector(".kill");
+      if (kill) {
+        if (state.armed && state.armed.id === s.id) { armStyle(kill); }
+        kill.onclick = function (e) { e.stopPropagation(); armKill(kill, s); };
+      }
+      if (state.orgOpen && state.orgOpen.id === s.id) paintOrg(chip, s.id);
+      bar.appendChild(chip);
+    });
+    var add = document.createElement("button");
+    add.className = "add";
+    add.innerHTML = '<span class="plus">+</span>新建账号槽';
+    add.onclick = function () { toggleNew(true); };
+    bar.appendChild(add);
+  }
+
+  /* 换机构：贴卡片的小菜单，点一下让平台自己跳 */
+  function openOrgMenu(chip, id) {
+    if (state.orgOpen && state.orgOpen.id === id) { state.orgOpen = null; renderBar(state.slots); return; }
+    state.orgOpen = { id: id, loading: true };
+    paintOrg(chip, id);
+    jget("/orgs?acct=" + encodeURIComponent(id)).then(function (j) {
+      state.orgOpen = { id: id, data: j };
+      paintOrg(chip, id);
+    }).catch(function (e) {
+      state.orgOpen = { id: id, error: e.message || String(e) };
+      paintOrg(chip, id);
+    });
+  }
+  function paintOrg(chip, id) {
+    var old = chip.querySelector(".pop"); if (old) old.remove();
+    var pop = document.createElement("div");
+    pop.className = "pop";
+    var st = state.orgOpen || {};
+    if (st.loading) pop.innerHTML = '<p class="h">读机构…</p>';
+    else if (st.error || !st.data || !st.data.ok) pop.innerHTML = '<p class="h">读不到机构：' + esc(st.error || (st.data && st.data.error) || "接口没回") + '</p>';
+    else {
+      (st.data.orgs || []).forEach(function (o) {
+        var it = document.createElement("div");
+        var cur = (o.id === st.data.currentOrgId);
+        it.className = "it" + (cur ? " cur" : "");
+        it.innerHTML = '<span class="tk">' + (cur ? "✓" : "") + '</span>' + esc(o.name);
+        it.onclick = function (e) { e.stopPropagation(); if (cur) { state.orgOpen = null; renderBar(state.slots); return; } doSwitch(id, o); };
+        pop.appendChild(it);
+      });
+    }
+    pop.onclick = function (e) { e.stopPropagation(); };
+    chip.appendChild(pop);
+  }
+  function doSwitch(id, org) {
+    state.orgOpen = null;
+    loadPanel("正在换到「" + org.name + "」…", "平台会整页跳一次，约 3–8 秒，别关那个窗口");
+    jpost("/org/switch", { acct: id, orgId: org.id }).then(function (res) {
+      var j = res.body;
+      if (!j || !j.ok) {
+        pillFail("没换成：" + esc((j && j.error) || ("HTTP " + res.status)));
+        refresh(); return;
+      }
+      refresh();
+      if (state.lastWhat) setTimeout(function () { loadCard(state.lastWhat); }, 600);
+    });
+  }
+
+  /* 删除：点一次变成“确认删”，4 秒内再点才真删 */
+  function armStyle(kill) {
+    kill.dataset.armed = "1"; kill.classList.add("arm"); kill.textContent = "确认删";
+  }
+  function armKill(kill, s) {
+    if (kill.dataset.armed === "1") { clearTimeout(state.armTimer); doKill(kill, s); return; }
+    state.armed = { id: s.id };
+    armStyle(kill);
+    state.armTimer = setTimeout(function () { state.armed = null; refresh(); }, 4000);
+  }
+  function doKill(kill, s) {
+    var name = s.name || s.seat || "";
+    kill.disabled = true; kill.textContent = "…";
+    jpost("/acct/remove", { acct: s.id, name: name, confirm: true }).then(function (res) {
+      var j = res.body;
+      if (!j || !j.ok) { pillFail("没删成：" + esc((j && j.error) || ("HTTP " + res.status))); refresh(); return; }
+      if (state.current === s.id) state.current = null;
+      state.lastWhat = null;
+      loadPanel("已删除「" + esc(j.name) + "」", j.removed ? "窗口关了，配置目录也清掉了。平台上的账号本身没动。" : "窗口关了，配置目录有残留，可以稍后再删。");
+      refresh();
+    }).catch(function (e) { pillFail("网络错误：" + esc(e.message || e)); refresh(); });
+  }
+
+  /* 新建账号槽：虚线卡展开成一行输入 */
+  function toggleNew(on) {
+    state.newOpen = on;
+    el("newrow").classList.toggle("show", on);
+    if (on) el("f-new-acct").focus();
+    if (!on) el("f-new-acct").value = "";
+  }
+  el("btn-new-cancel").onclick = function () { toggleNew(false); };
+  el("f-new-acct").onkeydown = function (e) { if (e.key === "Enter") el("btn-new-acct").click(); };
+  el("btn-new-acct").onclick = function () {
+    var name = el("f-new-acct").value.trim();
+    if (!name) { el("f-new-acct").focus(); return; }
+    var b = el("btn-new-acct");
+    b.disabled = true;
+    loadPanel("正在建「" + esc(name) + "」…", "会弹出一个独立的 Chrome 窗口，自动装好扩展，并打开登录页");
+    fetch(BASE + "/acct/new", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: name }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.ok) { toggleNew(false); state.autoSelect = j.name; loadPanel("已建好「" + esc(j.name) + "」", "新窗口已打开，去里面登录一次，这张卡就会显示“已登录”和一个机构名。"); refresh(); }
+        else { pillFail("没建好：" + esc((j && j.error) || "接口没回")); }
+      })
+      .catch(function (e) { pillFail("网络错误：" + esc(e.message || e)); })
+      .then(function () { b.disabled = false; });
+  };
+
+  /* ---------------- 结果面板 ---------------- */
+  function loadPanel(title, note) {
+    el("p-title").textContent = title || "结果";
+    el("p-cnt").textContent = "";
+    el("p-ms").textContent = "";
+    el("body").innerHTML = '<div class="loading"><i></i>' + (note ? esc(note) : "读取中…") + '</div>';
+    showRaw(null);
+  }
+  function pillFail(msg) {
+    el("body").innerHTML = '<div class="blank"><span class="mark">!</span>' + msg + '</div>';
+  }
+  function niceHint(msg) { el("body").innerHTML = '<div class="blank"><span class="mark">— · —</span>' + msg + '</div>'; }
+
+  function paintCard(j, secs, labels) {
+    el("p-title").textContent = j.title;
+    el("p-cnt").textContent = "共 " + j.count + " 条 · 账户 " + j.acct;
+    el("p-ms").textContent = secs + "s";
+    var html = "";
+    if (j.note) html += '<p class="pnote">' + esc(j.note) + '</p>';
+    html += '<div class="cols"><span>' + esc(labels[0]) + '</span><span>' + esc(labels[1]) + '</span><span>' + esc(labels[2]) + '</span></div>';
+    html += '<div class="rows">';
+    j.items.forEach(function (it, i) {
+      var sub = /^·\s/.test(it.t || "");
+      html += '<div class="row' + (sub ? " sub" : "") + '" style="animation-delay:' + (i * 18) + 'ms">' +
+        '<span class="r1">' + esc(sub ? String(it.t).replace(/^·\s/, "") : it.t) + '</span>' +
+        '<span class="r2">' + esc(it.s) + '</span>' +
+        '<span class="r3">' + esc(it.m) + '</span></div>';
+    });
+    html += '</div>';
+    el("body").innerHTML = html;
+  }
+
+  function loadCard(what) {
+    state.lastWhat = what;
+    if (!state.current) { niceHint("先在上面选一个账号。"); return; }
+    var t0 = Date.now();
+    loadPanel("", "正在读…");
+    el("p-title").textContent = ({ courses: "课程", classes: "班级", timetable: "课表", reviews: "交卷情况", roster: "班级学生", market: "课程广场" })[what] || what;
+    jget("/cards?what=" + encodeURIComponent(what) + "&acct=" + encodeURIComponent(state.current)).then(function (j) {
+      var secs = ((Date.now() - t0) / 1000).toFixed(1);
+      if (!j || !j.ok) { el("p-title").textContent = "没读出来"; pillFail(esc((j && j.error) || "接口没回")); return; }
+      showRaw(j);
+      if (!j.items || !j.items.length) {
+        el("p-title").textContent = j.title;
+        el("p-cnt").textContent = "共 0 条 · 账户 " + j.acct;
+        el("p-ms").textContent = secs + "s";
+        niceHint((j.empty || ("这个账号下还没有「" + esc(j.title) + "」。")) + " 如果确认应该有，先看看账号卡片上的机构对不对。");
+        return;
+      }
+      paintCard(j, secs, ({
+        courses: ["课程", "年级 · 模块", "更新 / 编号"],
+        classes: ["班级", "说明", "状态"],
+        timetable: ["课表", "节数", "更新"],
+        reviews: ["班级", "提交情况", "最近"],
+        roster: ["班级", "人数", "编号"],
+        market: ["课程", "作者 · 年级 · 模块", "热度"]
+      })[what] || ["名称", "明细", "指标"]);
+    }).catch(function (e) { el("p-title").textContent = "没读出来"; pillFail(esc(e.message || e)); });
+  }
+
+  document.querySelectorAll("[data-card]").forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll("[data-card]").forEach(function (o) { o.setAttribute("aria-pressed", "false"); });
+      b.setAttribute("aria-pressed", "true");
+      loadCard(b.getAttribute("data-card"));
+    };
+  });
+
+  el("btn-open-teacher").onclick = function () {
+    if (!state.current) { niceHint("先选一个账号。"); return; }
+    loadPanel("正在调出教师端…", "会在那个账号的窗口里开一个标签页");
+    jpost("/slot/open", { acct: state.current }).then(function (res) {
+      var j = res.body;
+      if (!j || !j.ok) { pillFail("没打开：" + esc((j && j.error) || ("HTTP " + res.status))); return; }
+      niceHint("已经打开了，去那个 Chrome 窗口里看。");
+    }).catch(function (e) { pillFail("没打开：" + esc(e.message || e)); });
+  };
+
+  /* 没有可用账号时，整排按钮按不动 */
+  function syncOps() {
+    var has = !!(state.current && state.slots.some(function (s) { return s.id === state.current; }));
+    document.querySelectorAll("[data-card], #btn-open-teacher, #btn-reprobe").forEach(function (b) { b.disabled = !has; });
+    if (!has) niceHint("上面还没有可用账号。带扩展的浏览器里登录一个，或点虚线卡新建一个。");
+  }
+
+  /* ---------------- 技术区 ---------------- */
+  function showRaw(obj) {
+    var st = el("out-status");
+    if (!obj) { st.textContent = "还没有调用"; st.className = "st"; el("out").textContent = ""; return; }
+    st.textContent = "最近一次 · " + new Date().toLocaleTimeString();
+    st.className = "st ok";
+    el("out").textContent = JSON.stringify(obj, null, 2);
+  }
+  el("btn-send").onclick = function () { send(el("f-tool").value.trim(), el("f-params").value, state.current); };
+  el("btn-send-default").onclick = function () { send(el("f-tool").value.trim(), el("f-params").value, null); };
+  function send(tool, params, acct) {
+    if (tool === "api") {
+      if (!acct) { showRaw("先在上面选一个账号"); return; }
+    }
+    var body;
+    try { body = JSON.parse(params); } catch (e) { showRaw("参数不是合法 JSON：" + e.message); return; }
+    var b = el("btn-send"); b.disabled = true;
+    var t0 = Date.now();
+    jpost("/tool/" + encodeURIComponent(tool), body, acct).then(function (res) {
+      var ms = Date.now() - t0;
+      var ok = res.status >= 200 && res.status < 300 && res.body && res.body.ok;
+      var st = el("out-status");
+      st.textContent = (ok ? "成功" : "失败") + " · HTTP " + res.status + " · " + ms + "ms";
+      st.className = "st " + (ok ? "ok" : "bad");
+      el("out").textContent = JSON.stringify(res.body, null, 2);
+    }).catch(function (e) { showRaw("网络错误：" + e.message); }).then(function () { b.disabled = false; });
+  }
+  el("btn-reprobe").onclick = function () {
+    if (!state.current) return;
+    var b = el("btn-reprobe"); b.disabled = true; var old = b.textContent;
+    b.textContent = "识别中…";
+    jget("/reprobe?acct=" + encodeURIComponent(state.current)).then(function (r) {
+      showRaw(r); refresh();
+      b.textContent = "已识别 ✓";
+      setTimeout(function () { b.textContent = old; b.disabled = false; }, 900);
+    }).catch(function (e) { showRaw("识别失败：" + e.message); b.textContent = old; b.disabled = false; });
+  };
+
+  /* ---------------- 刷新 ---------------- */
+  function refresh() {
+    jget("/health").then(function (h) {
+      el("banner").classList.remove("show");
+      setConn(h.connected ? "已连上" : "等扩展", h.connected ? "ok" : "warn");
+      el("p-build").textContent = h.build || "—";
+      setNum("p-count", h.count || 0);
+      setNum("p-pending", h.pending || 0);
+      setNum("p-connects", h.connects || 0);
+      state.slots = h.conns || [];
+      renderBar(state.slots);
+      syncOps();
+      el("acct-side").textContent = state.slots.length
+        ? (state.current ? "当前 " + state.current : "未选择") + " · 每 3 秒刷新"
+        : "每 3 秒刷新";
+      var d = new Date();
+      el("last-refresh").textContent =
+        String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + ":" + String(d.getSeconds()).padStart(2, "0");
+    }).catch(function () {
+      el("banner").classList.add("show");
+      setConn("桥未运行", "bad");
+    });
+  }
+
+  refresh();
+  setInterval(refresh, 3000);
+})();
+</script>
+</body>
+</html>
