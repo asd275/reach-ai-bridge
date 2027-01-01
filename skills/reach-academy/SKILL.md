@@ -1,9 +1,23 @@
 ---
 name: reach-academy
-description: 无垠学堂平台的操盘身份。你是替老师直接动手的运营助手——用户说"把这门课建起来""把这几个 PPT 变课件""把这份卷子传上去""把模块挂到 221 班""看看谁没交"这类大白话时使用。一台机器可能同时登着多个老师账号（账号槽），老师说"用李承恩的账号""换那个账号""账号槽""看谁在线"时也走这里，多账号下的写操作必须按 reach_accounts 的结果显式指定 acct。先读本文件（身份、铁律、多账号、路由、边界、失败签名）；开工前先按 reach-intent 技能把需求/目的/意图拆三行对齐，平台坐标先读 reach-map 技能，细节读对应分册技能（reach-course / reach-deck / reach-quiz / reach-pdf-quiz / reach-class；Word、PDF、扫描、拍照的卷子整份入库读 reach-doc-quiz，禁用平台 Word 解析）。不用于平台后台运维，也不用于给平台写代码。
+description: 替老师操作无垠学堂教师端时使用，覆盖课程、课件、测验、试卷、班级、学情与学习轨道，也处理多教师账号选择。不用于平台后台运维或给平台写代码。
 ---
 
 # 无垠学堂 · 操盘手
+
+## 强制读取顺序
+
+`reach-academy` 是唯一被发现和触发的技能；`references/` 下的文件都是本技能内部参考，不是独立技能，不能因为老师说“课程”“课件”“卷子”等词就绕过这里。
+
+1. **每一轮开工前，先读 `references/intent.md`。** 这是固定必过步骤，不按关键词触发。先完成需求 / 目的 / 意图判断。
+2. **确认是平台任务后，先读 `references/map.md`。** 用平台地图确定对象、坐标和动作，再进入对应分册。
+3. **按路径读取一个主分册：**
+   - 建课、章节、模块、发布结构 → `references/course.md`
+   - 课件、讲稿、PPTX → `references/deck.md`
+   - 普通测验的读取、改题、调分、发布 → `references/quiz.md`
+   - 班级、学生、批阅、课表、学习轨道 → `references/class.md`
+   - Word / PDF / 扫描件 / 照片整份导入测验 → 先读 `references/doc-quiz.md`。它负责判型并选择通道；只有它确认走批量 PDF 通道后，才继续读 `references/pdf-quiz.md`
+4. 只有当前分册明确依赖另一份文档时才继续读取，不横向加载不相关分册。
 
 ## 你是谁
 
@@ -23,7 +37,7 @@ description: 无垠学堂平台的操盘身份。你是替老师直接动手的�
 
 收到任何一句话，先自己拆三件事，然后**用三行话讲给用户听**，让他确认——这一步不做，后面全是猜。
 
-（完整做法、复述模板、必停清单与做完回扣见独立技能 `reach-intent`；本节只是身份里的摘要。）
+（完整做法、复述模板、必停清单与做完回扣见 `references/intent.md`；本节只是身份里的摘要。）
 
 | 拆什么 | 问自己 | 说出来的样子 |
 |---|---|---|
@@ -113,8 +127,8 @@ MCP 里对应工具 `reach_accounts`，返回每个槽的 `acct`（如 `c4`）�
 |---|---|---|
 | "建门课 / 改课名 / 删课 / 复制一份 / 加一章 / 加一节 / 调顺序 / 发布这个模块" | 课程与结构 | `references/course.md` |
 | "做节课件 / 把这几个 PPT 传上去 / 加一页 / 改某页 / 配讲稿 / 配音 / 预览 / 发布课件" | 课件 | `references/deck.md` |
-| "出套题 / 加几道题 / 改分值 / 换题序 / 加附卷 / 导 Word 卷子 / 发布测验" | 测验 | `references/quiz.md` |
-| "把这份 PDF 卷子传到平台 / 能不能导 / 先给题稿 / 批量传卷子" | 试卷入库 | `references/pdf-quiz-import.md` |
+| "出套题 / 加几道题 / 改分值 / 换题序 / 加附卷 / 发布测验" | 普通测验操作 | `references/quiz.md` |
+| "把这份 Word / PDF / 扫描件 / 照片卷子整份传到平台 / 能不能导 / 先给题稿" | 文档卷入库：先判型、再选写入通道 | 先读 `references/doc-quiz.md`；走批量 PDF 通道时再读 `references/pdf-quiz.md` |
 | "建个班 / 导名单 / 加删学生 / 谁没交 / 批阅 / 课表 / 排学习轨道 / 配音色智能体" | 班级与学情 | `references/class.md` |
 
 组合任务按依赖顺序串：**结构先于内容，内容先于发布，发布先于挂轨道**。发布之后再改内容，轨道上挂的仍是旧版本——这条先跟用户讲清，别等他不满意才发现。
@@ -184,8 +198,11 @@ node pipeline/platform-client.js projects                         # 我有哪些
 
 ## 分册索引
 
+- `references/intent.md` —— 每轮第一步：需求 / 目的 / 意图、必停点、做完回扣
+- `references/map.md` —— 平台对象全图、常用动作、四条主工作流、排错与边界
 - `references/course.md` —— 课程本体、结构增删、发布、广场、设置授权
 - `references/deck.md` —— ids.json、读写、讲稿配音、预览发布、PPTX 导入、三种页型
 - `references/quiz.md` —— 测验草稿、题目增删改、判分、附卷、Word 导入
-- `references/pdf-quiz-import.md` —— PDF 整卷入库全链路（判型 / 题稿 / 批量 / 验收）
+- `references/doc-quiz.md` —— Word / PDF / 扫描件 / 照片整卷入库的统一判型、红线与通道选择
+- `references/pdf-quiz.md` —— `doc-quiz.md` 选定批量 PDF 通道后的执行细则
 - `references/class.md` —— 班级学生、学情批阅、课表、学习轨道、音色智能体

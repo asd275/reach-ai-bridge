@@ -1,6 +1,6 @@
 # 分册 · 测验
 
-> 身份、铁律、桥自检、失败签名都在 `../SKILL.md`。PDF 整卷入库看 `pdf-quiz-import.md`。
+> 身份、铁律、桥自检、失败签名都在 `../SKILL.md`。Word / PDF / 扫描件 / 照片整卷入库先从 `doc-quiz.md` 判型；确认走批量 PDF 通道后再看 `pdf-quiz.md`。本册只管普通测验操作。
 > 命令统一 `node pipeline/platform-client.js <命令> <课程id> <节点id> ...`，在仓库根目录执行。
 
 ## 一、先看清草稿
@@ -42,6 +42,26 @@ node pipeline/platform-client.js qz-attach <课程id> <节点id> 7 sol.png --ana
 
 `qz-add` 的 `specs.json` 里 `stem` 用 `$...$` 写公式，字母和数字都要进公式——这是平台 KaTeX 渲染的要求。
 
+### 表格：写 Markdown 管道表，转换器自动转成平台真表格
+
+卷面里的数据表（滴定体积、沉淀 pH、键能、实验方案对比…）**不许拍平成「编号：A；实验内容：…；实验目的：…」这种一行行文字**。表头与数据的对应关系一旦拍平就没了，学生既读不了表也找不到该在哪一格对空。
+
+不用记额外 API：`stem` / `analysis` / 选项里直接写标准 Markdown 管道表，`quizDoc` 会自动生成平台的 `table / tableRow / tableHeader / tableCell` 节点。**第二行必须是 `---` 分隔行才会被识别**，所以正文里的绝对值 `$|x|<1$`、单行 `a | b | c` 都不会被误判成表格。
+
+```json
+{
+  "type": "single_choice",
+  "stem": "下列实验能达到预期目的的是\n| 编号 | 实验内容 | 实验目的 |\n| --- | --- | --- |\n| $A$ | 用玻璃棒蘸取$0.1\\ \\mathrm{mol\\cdot L^{-1}}\\ NH_4Fe(SO_4)_2$溶液滴在$pH$试纸上，试纸呈微红色 | 证明$NH_4^+$发生水解 |\n| $B$ | 室温下，测定$0.1\\ \\mathrm{mol\\cdot L^{-1}}\\ NaClO$溶液的$pH$ | 比较$HClO$和$HF$的酸性 |",
+  "options": ["蘸取溶液滴在 pH 试纸上", "测定两种溶液的 pH", "加入少量固体后看颜色", "滴加两种溶液观察沉淀"],
+  "answer": ["A"],
+  "points": 3
+}
+```
+
+正文分段用**空行**；单换行只是同一段内的软换行。
+
+**表格型选择题有一条反直觉的坑**：不要把选项 `label` 写成空串、指望「表格已经代替选项」。实测平台会把整块选项区**直接不渲染**——题干表格后面紧接下一题，学生连点的地方都没有；而 API 回读选项还在、`contentDigest` 正常，光看返回值完全看不出来。选项必须带可见文字，最省事的做法是用表格「实验内容」那一列的原文。
+
 ## 三、判分规则
 
 ```powershell
@@ -72,12 +92,35 @@ node pipeline/platform-client.js publish-quiz <课程id> <节点id>
 
 **不用平台的 Word 解析通道**：`import-word`、`tools/quiz-import.js` 的 upload→ai-runtime→apply 三段、markitdown 之类转换器，一律禁用。它们只认 Word 公式编辑器写的 OMML 对象，PDF 转出的 docx 实测只解出 1 条残题、latex=0，还会静默丢题。
 
-拿到 `.docx` 也一样当"要看图的纸"：Word COM 导出 PDF → 渲页图 → 视觉模型逐页读成题稿 → 走自有写入通道（`python pipeline/pdf_quiz_pack.py` + `pdf_batch.py run`，或逐题 `qz-add`）。完整做法、题稿格式、验收三数、故障表见独立技能 **`reach-doc-quiz`**。
+拿到 `.docx` 也一样当"要看图的纸"：先读 **`doc-quiz.md`** 完成判型并选写入通道；确认走批量 PDF 通道后再读 `pdf-quiz.md`。
 
 ## 七、PDF 整卷入库走另一条
 
-见 `pdf-quiz-import.md`：判型 → 渲页图 → 视觉转写题稿 → 编译体检 → 串行写入 → 发布 → KaTeX 校验。实测 19 题整卷 **7–9 秒**、308 个公式、KaTeX 严格 0 失败。
+先读 `doc-quiz.md` 判型并选通道；确认走批量 PDF 后再读 `pdf-quiz.md`。该通道会完成判型、渲页图、视觉转写题稿、编译体检、串行写入、发布与 KaTeX 校验。
 
-## 八、验收三个数
+## 八、验收：四个数，加一次前端确认
 
-题数对不对、内联公式数与编译时一致吗、KaTeX 严格失败是不是 0。任一不达标，别跟用户说"传好了"。
+题数、内联公式数、**表格数**、KaTeX 严格失败 0。任一不达标，别跟用户说"传好了"。
+
+`qz-add` / `qz-edit` 现在会直接打一行回执，例如：
+
+```
+回执 {"题数":18,"表格":5,"表行":17,"表头":15,"公式":794,"图片":15}
+```
+
+拿它跟"原卷里有几张表、几个公式"对一下——**你写了几张表、回执却是 0，就是被静默拍平了**。这类丢失不会报错，保存照样成功，只有学生打开卷子才发现。
+
+只剩数据层对上还不够。要确认前端真的渲染成表格，用桥的 DOM 通道在已登录标签页里数真实元素（不占桌面、不用截图）：
+
+```powershell
+# POST http://127.0.0.1:8787/tool/dom  body: {"op":"count","selector":"table"}
+# 再数 "table tr" / "table th"，应与写入的行数、表头格数一致
+```
+
+`<table>` 数量对得上、且该题区域的正文里能读到表格内容、表格后面没有"直接跳到下一题"的断层，才算真的好了。
+
+改完转换器本身（`quizDoc` / 表格解析），先跑离线自检，不连平台、不写草稿：
+
+```powershell
+node tools/quiz-rich-selftest.mjs
+```

@@ -1,11 +1,6 @@
----
-name: reach-doc-quiz
-description: 把老师的 PDF / 扫描件 / 手机照片 / Word(.docx) / WPS 卷子写进平台测验。硬规矩：绝对不是用平台 Word 解析通道——import-word 命令、tools/quiz-import.js 的 upload→ai-runtime→apply 三段、任何 markitdown/文档转换器，全部禁用；一律先把文档变成页图、用视觉模型逐页读出题稿，再走咱们自己的写入通道（pdf_quiz_pack + pdf_batch，或逐题 qz-add）。老师说「把这个 Word 卷子导进测验」「这份 PDF 传上去」「扫描件能导吗」时用。
----
-
 # 文档 / Word 卷子 → 平台测验
 
-> 身份、先问后做的铁律在 `reach-academy`；本技能只管一件事：**把一份看得见字的卷子，变成平台里学生能做的测验，且全程不碰平台的 Word 解析。**
+> 身份、先问后做的铁律在 `../SKILL.md`；本分册只管一件事：**把一份看得见字的卷子，变成平台里学生能做的测验，且全程不碰平台的 Word 解析。**
 
 ## 0. 一句话流程
 
@@ -29,7 +24,7 @@ description: 把老师的 PDF / 扫描件 / 手机照片 / Word(.docx) / WPS 卷
 | `tools/quiz-import.js`（upload → ai-runtime runs → apply） | 同一套平台解析，外加三个硬门槛（`paperIdentityContract`、草稿真 `paper_id`、每题必带 `points`），apply 常超 110 秒 | 桥报超时后若重放，会重复落库；静默失败难查 |
 | markitdown / 任意文档转换器 | 只抽文本，公式位全是空洞，多栏卷会串行 | 题块结构错乱 |
 
-**所以本技能的规矩是硬的**：拿到 `.docx` 也不走解析，一样当"要看图的纸"处理。视觉模型读出结构，写入走我们自己的通道——这样题数、公式、选项顺序都由我们自己校验，不依赖平台猜。
+**所以这里的规矩是硬的**：拿到 `.docx` 也不走解析，一样当"要看图的纸"处理。视觉模型读出结构，写入走我们自己的通道——这样题数、公式、选项顺序都由我们自己校验，不依赖平台猜。
 
 ## 2. 判型：五种输入，一个出口
 
@@ -93,15 +88,7 @@ $d.Close(0); $w.Quit()
 
 ### A. 整卷批量（主通道，需要 python + fitz）
 
-```powershell
-$env:PDF_BATCH_PYTHON = "<装了 fitz 的 python>"   # 本机 python 命令不可用时必须显式指定
-python pipeline/pdf_quiz_pack.py probe <pdf> --out probe.json
-python pipeline/pdf_quiz_pack.py pages <pdf> --out <卷名>-pack
-python pipeline/pdf_quiz_pack.py build drafts/<卷名>.json --out <工作目录>/specs/<卷名> --pdf <pdf> --strict
-python pipeline/pdf_batch.py run <pdf目录> --course <课程id> --chapter <章节id> --workdir <工作目录>
-```
-
-`probe` 判 A/B/C 型；`pages` 出 2 倍页图（给你读，不给平台）；`build --strict` 有任何问题就 exit 1（裸字母数字、缺 `ansrc`、图坐标越界）；`run` 串行推进 `PROBED → PAGED → WAIT_DRAFT → BUILT → MODULE → IMPORTED → PUBLISHED → VERIFIED`。
+本册只负责判型和选择通道。确认走批量 PDF 通道后，继续读 `pdf-quiz.md`，命令、题稿要求、断点续跑和验收流程只在那一册维护。
 
 ### B. 少量题 / 机器没有 python（保底通道）
 

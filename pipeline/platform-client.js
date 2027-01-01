@@ -472,7 +472,94 @@ async function srSetDays(courseId, nodeId, qRef, days) {
 //   feedback_requirements              题目反馈需求（富文本文档）
 const QUIZ_TYPES = ['single_choice', 'multiple_choice', 'fill_in_the_blank', 'cloze', 'fill_with_candidates', 'short_answer'];
 
-const quizDoc = text => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: String(text) }] }] });
+/**
+ * 行内富文本：$...$ / $$...$$ → inlineMath，其余留 text。
+ * 为什么必须有：平台卷面要求公式/字母/符号/数字全部走 inlineMath 真公式（KaTeX 渲染），
+ * 而以前 quizDoc 把整段字符串塞进一个 text 节点，公式在平台上就是一堆裸字符。
+ */
+const quizInline = text => {
+  const s = String(text == null ? '' : text);
+  if (!s) return [{ type: 'text', text: '' }];
+  const out = [];
+  let cursor = 0;
+  // [^$\n] 限定公式不跨行，避免把两个不同段落的 $ 配成一对
+  const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
+  let m;
+  while ((m = re.exec(s))) {
+    if (m.index > cursor) out.push({ type: 'text', text: s.slice(cursor, m.index) });
+    out.push({ type: 'inlineMath', attrs: { latex: (m[1] ?? m[2]).trim() } });
+    cursor = m.index + m[0].length;
+  }
+  if (cursor < s.length) out.push({ type: 'text', text: s.slice(cursor) });
+  return out.length ? out : [{ type: 'text', text: '' }];
+};
+
+/**
+ * 表格：正文里写 Markdown 管道表，自动转成平台的 ProseMirror 真表格节点。
+ * 为什么这么做：试卷里的滴定体积/沉淀 pH/键能/实验方案对比表，一旦被拍平成
+ * "编号：A；实验内容：…；实验目的：…" 这种一行行文字，表头与数据的对应关系
+ * 就彻底没了，学生读不了表也填不了空。让 CLI 默认认管道表，写题的人不用学新 API。
+ *
+ * 语法（与标准 Markdown 表一致，第二行必须是 --- 分隔行才认，绝不误伤普通正文）：
+ *   | 编号 | 实验内容 | 实验目的 |
+ *   | --- | --- | --- |
+ *   | A | 用玻璃棒蘸取 $0.1\ \mathrm{mol\cdot L^{-1}}$ 溶液… | 证明 $NH_4^+$ 水解 |
+ */
+const QUIZ_TB_SEP = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
+const quizIsTableRow = l => /^\s*\|.*\|\s*$/.test(String(l == null ? '' : l));
+const quizSplitRow = line => {
+  let s = String(line).trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|')) s = s.slice(0, -1);
+  return s.split('|').map(x => x.trim());
+};
+const quizTableCell = (txt, header) => ({
+  type: header ? 'tableHeader' : 'tableCell',
+  content: [{ type: 'paragraph', content: quizInline(txt) }]
+});
+
+/** 文本 → doc 的 content（段落数组，可含 table）。空行分段；管道表整块转表格。 */
+function quizRichBlocks(text) {
+  const raw = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
+  // 空串保持老行为（一个含空 text 的段落）：平台对「空 paragraph」的选项会整块不渲染
+  if (!raw.trim()) return [{ type: 'paragraph', content: [{ type: 'text', text: '' }] }];
+  const lines = raw.split('\n');
+  const blocks = [];
+  let buf = [];
+  const flushPara = () => {
+    if (!buf.length) return;
+    const joined = buf.join('\n');
+    buf = [];
+    blocks.push({ type: 'paragraph', content: quizInline(joined) });
+  };
+  for (let i = 0; i < lines.length; i++) {
+    if (quizIsTableRow(lines[i]) && i + 1 < lines.length && QUIZ_TB_SEP.test(lines[i + 1])) {
+      flushPara();
+      const header = quizSplitRow(lines[i]);
+      const rows = [];
+      let j = i + 2;
+      for (; j < lines.length; j++) {
+        if (!quizIsTableRow(lines[j])) break;
+        rows.push(quizSplitRow(lines[j]));
+      }
+      blocks.push({
+        type: 'table',
+        content: [
+          { type: 'tableRow', content: header.map(c => quizTableCell(c, true)) },
+          ...rows.map(r => ({ type: 'tableRow', content: r.map(c => quizTableCell(c, false)) }))
+        ]
+      });
+      i = j - 1;
+      continue;
+    }
+    if (lines[i].trim() === '') { flushPara(); continue; }
+    buf.push(lines[i]);
+  }
+  flushPara();
+  return blocks.length ? blocks : [{ type: 'paragraph', content: [{ type: 'text', text: '' }] }];
+}
+
+const quizDoc = text => ({ type: 'doc', content: quizRichBlocks(text) });
 const quizEmptyDoc = () => ({ type: 'doc', content: [{ type: 'paragraph' }] });
 const quizDocText = d => {
   const walk = n => !n ? '' : n.type === 'text' ? String(n.text || '') : (n.content || []).map(walk).join('');
@@ -745,7 +832,30 @@ async function quizAddQuestions(courseId, nodeId, specs, { variant } = {}) {
   }
   content.questions = (content.questions || []).map((q, i) => ({ ...q, question_index: i + 1 }));
   const saved = await quizSaveContent(courseId, nodeId, content, o.digest);
-  return { added: newQs.map(q => q.id), contentDigest: saved.contentDigest };
+  return { added: newQs.map(q => q.id), contentDigest: saved.contentDigest, stats: quizContentStats(content) };
+}
+
+/**
+ * 写入回执：把草稿里实际的节点数报出来。
+ * 为什么需要：表格被平台静默丢弃、公式退化成裸文本，都不会报错，只看「已保存」等于没验。
+ * 有回执才能一眼发现「我写了 5 张表，回执却是 0」。
+ */
+function quizContentStats(content) {
+  const c = {};
+  (function walk(n) {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (n.type) c[n.type] = (c[n.type] || 0) + 1;
+    for (const k of Object.keys(n)) if (k !== 'type') walk(n[k]);
+  })(content);
+  return {
+    题数: (content.questions || []).length,
+    表格: c.table || 0,
+    表行: c.tableRow || 0,
+    表头: c.tableHeader || 0,
+    公式: c.inlineMath || 0,
+    图片: c.image || 0
+  };
 }
 
 /** 改一道题：ref 可以是 1 起序号或题目 id */
@@ -2742,7 +2852,9 @@ module.exports = {
   videoManifest, videoDraft, videoSessionCurrent, videoSessionStatus, videoSessionCreate,
   videoPartPush, videoComplete, videoAbort, videoUpload, VIDEO_PART,
   videoSubtitles, videoPreview, videoSaveSubtitles, videoDecideSubtitles, videoRetry, videoTranscode,
-  QUIZ_TYPES, QUIZ_SETTINGS_DEFAULT, quizMakeQuestion, quizOpenContent, quizSaveContent,
+  QUIZ_TYPES, QUIZ_SETTINGS_DEFAULT, quizMakeQuestion,
+  quizDoc, quizRichBlocks, quizInline, quizContentStats,
+  quizOpenContent, quizSaveContent,
   quizSettingsView, quizPatchSettings, quizSetPoints, quizAddVariant, quizAddQuestions,
   quizUpdateQuestion, quizRemoveQuestion, quizReorder,
   wordImportUpload, wordImportCreateRun, wordImportWait, wordImportApply, wordImportFile, wordImportClean,
@@ -2936,6 +3048,7 @@ if (require.main === module) {
         const specs = JSON.parse(fs.readFileSync(a3, 'utf8'));
         const r = await quizAddQuestions(a1, a2, specs);
         console.log('已加', r.added.length, '题', r.added.join(' '));
+        console.log('回执', JSON.stringify(r.stats));
         break;
       }
       case 'qz-edit': {
