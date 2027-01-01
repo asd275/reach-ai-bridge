@@ -39,6 +39,11 @@ const NODE_NAME = A.nodename || '秦的统一';
 const TMP_NAME = A.tmpname || '实验临时名-v1';
 const OUT_DIR = path.join(__dirname, 'results');
 const OUT = A.out || path.join(OUT_DIR, `${MODE}-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
+// MCP 的写路径有两种：node=reach_node_op（进程内直调） / cli=reach_cli（起子进程，等价于 CLI 的成本）
+const WRITE = A.writepath || 'node';
+const renvia = (s, t) => WRITE === 'node'
+  ? s.call('reach_node_op', { action: 'rename', courseId: COURSE, courseNodeId: NODE_ID, title: t, acct: ACCT })
+  : s.call('reach_cli', { cmd: 'rename', args: [COURSE, NODE_ID, t], acct: ACCT });
 
 async function bridgeStats() {
   const r = await fetch(`${BRIDGE}/stats`, { signal: AbortSignal.timeout(4000) });
@@ -141,9 +146,9 @@ const TASKS = {
       return [a, b];
     },
     mcp: async (s) => {
-      const a = await s.call('reach_cli', { cmd: 'rename', args: [COURSE, NODE_ID, TMP_NAME], acct: ACCT });
+      const a = await renvia(s, TMP_NAME);
       if (!a.ok) return [a];
-      const b = await s.call('reach_cli', { cmd: 'rename', args: [COURSE, NODE_ID, NODE_NAME], acct: ACCT });
+      const b = await renvia(s, NODE_NAME);
       return [a, b];
     }
   },
@@ -160,9 +165,9 @@ const TASKS = {
     mcp: async (s) => {
       const r = [];
       r.push(await s.call('reach_tree', { courseId: COURSE, acct: ACCT }));
-      r.push(await s.call('reach_cli', { cmd: 'rename', args: [COURSE, NODE_ID, TMP_NAME], acct: ACCT }));
+      r.push(await renvia(s, TMP_NAME));
       r.push(await s.call('reach_tree', { courseId: COURSE, acct: ACCT }));
-      r.push(await s.call('reach_cli', { cmd: 'rename', args: [COURSE, NODE_ID, NODE_NAME], acct: ACCT }));
+      r.push(await renvia(s, NODE_NAME));
       return r;
     }
   },

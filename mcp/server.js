@@ -3,6 +3,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { execFile } = require('child_process');
 
 const NODE = process.execPath;
@@ -147,6 +148,33 @@ const TOOLS = [
         args: { type: 'array', items: { type: 'string' }, description: '透传给脚本的其余参数' }
       },
       required: ['action']
+    }
+  },
+  {
+    name: 'reach_node_op',
+    description:
+      '课程结构写操作（改名 / 建章建节建模块 / 删除 / 发布 / 下架）。这条走桥在进程内直调 authoring/ops，'
+      + '不起子进程，比 reach_cli 快得多，改结构优先用它。'
+      + 'action=rename 改节点标题；create-chapter 建章（只要 title）；create-section 建节（要 parentNodeId=所属章、title）；'
+      + 'create-module 建模块（要 parentNodeId、moduleType=reach-deck/reach-quiz、title）；'
+      + 'delete 删节点（章/节下有子节点时默认拒绝，确认要连子节点一起删才传 cascade:true）；'
+      + 'publish / unpublish 发布或下架模块。改名和删除返回里的 lockVersion 可用于核对是否真的落库。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['rename', 'create-chapter', 'create-section', 'create-module', 'delete', 'publish', 'unpublish'],
+          description: '要做的结构动作'
+        },
+        courseId: { type: 'string', description: '课程 id' },
+        courseNodeId: { type: 'string', description: 'rename/delete/publish/unpublish 需要：目标节点 id' },
+        title: { type: 'string', description: 'rename 的新标题，或 create-* 的标题' },
+        parentNodeId: { type: 'string', description: 'create-section 填所属章 id；create-module 填父节点 id' },
+        moduleType: { type: 'string', description: 'create-module 的模块类型，如 reach-deck / reach-quiz' },
+        cascade: { type: 'boolean', description: 'delete 时是否连子节点一起删，默认 false（非空章/节会被拒绝）' }
+      },
+      required: ['action', 'courseId']
     }
   },
   {
@@ -481,6 +509,125 @@ async function prepDelete({ courseId, runId, acct }) {
   return { status: r.status, data: r.data };
 }
 
+/* -------- 课程结构写操作：进程内直调 authoring/ops，不起子进程 -------- */
+// 平台写结构的唯一入口是 POST /teacher/courses/{id}/authoring/ops，且 Idempotency-Key 必须在 header
+// （只放 body 会 400）；改名/删除章节还要带 draft-navigation 里的 expectedLockVersion，否则 409。
+// 这里做的事和 CLI 的 rename/delete 完全一样，区别只是不再 spawn 一个 node 进程。
+
+async function navOf(courseId, acct) {
+  const r = await api(`/teacher/courses/${courseId}/draft-navigation`, 'GET', undefined, {}, 90000, acct);
+  const res = (r.data && r.data.result) || {};
+  return { lockVersion: res.workspace && res.workspace.lockVersion, nodes: res.nodes || [] };
+}
+
+async function structureOp(courseId, body, method, acct) {
+  const r = await api(`/teacher/courses/${courseId}/authoring/ops`, method, body,
+    { 'Idempotency-Key': crypto.randomUUID() }, 120000, acct);
+  const d = r.data;
+  if (!d || d.ok !== true) {
+    const detail = (d && (d.error || d.errorKind)) || ('HTTP ' + r.status);
+    const err = new Error(`${method} authoring/ops 失败: ${detail}`);
+    err.payload = d;
+    throw err;
+  }
+  return d.result || {};
+}
+
+async function nodeOp(a) {
+  const action = a.action;
+  const courseId = a.courseId;
+  const acct = a.acct;
+  if (!courseId) throw new Error('缺少 courseId');
+  switch (action) {
+    case 'rename': {
+      if (!a.courseNodeId) throw new Error('rename 需要 courseNodeId');
+      if (!a.title) throw new Error('rename 需要 title');
+      const nav = await navOf(courseId, acct);
+      const r = await structureOp(courseId,
+        { action: 'rename-node', courseNodeId: a.courseNodeId, expectedLockVersion: nav.lockVersion, title: a.title },
+        'POST', acct);
+      // 回读自证：接口说成功不等于页面变了，顺手把新名字和 lockVersion 一起回给 AI
+      const after = await navOf(courseId, acct);
+      const n = after.nodes.find(x => x.courseNodeId === a.courseNodeId);
+      return {
+        ok: true, action, courseNodeId: a.courseNodeId,
+        新名: n ? (n.title || n.moduleTitle) : null,
+        改名生效: !!(n && (n.title || n.moduleTitle) === a.title),
+        lockVersion: after.lockVersion, raw: r
+      };
+    }
+    case 'create-chapter': {
+      if (!a.title) throw new Error('create-chapter 需要 title');
+      const r = await structureOp(courseId, { action: 'create-chapter', title: a.title }, 'POST', acct);
+      return { ok: true, action, result: r };
+    }
+    case 'create-section': {
+      if (!a.parentNodeId) throw new Error('create-section 需要 parentNodeId（所属章 id）');
+      if (!a.title) throw new Error('create-section 需要 title');
+      const r = await structureOp(courseId, { action: 'create-section', chapterId: a.parentNodeId, title: a.title }, 'POST', acct);
+      return { ok: true, action, result: r };
+    }
+    case 'create-module': {
+      if (!a.parentNodeId) throw new Error('create-module 需要 parentNodeId');
+      if (!a.moduleType) throw new Error('create-module 需要 moduleType（如 reach-deck / reach-quiz）');
+      if (!a.title) throw new Error('create-module 需要 title');
+      const r = await structureOp(courseId,
+        { action: 'create-module', moduleType: a.moduleType, parentNodeId: a.parentNodeId, title: a.title },
+        'POST', acct);
+      return { ok: true, action, result: r };
+    }
+    case 'delete': {
+      if (!a.courseNodeId) throw new Error('delete 需要 courseNodeId');
+      const nav = await navOf(courseId, acct);
+      const n = nav.nodes.find(x => x.courseNodeId === a.courseNodeId);
+      if (!n) throw new Error('找不到节点 ' + a.courseNodeId);
+      if (n.nodeType === 'module') {
+        const r = await structureOp(courseId, { action: 'remove-module', courseNodeId: a.courseNodeId }, 'POST', acct);
+        return { ok: true, action: 'remove-module', courseNodeId: a.courseNodeId, raw: r };
+      }
+      // 平台对非空章/节不报 not_empty，而是静默级联删除整棵子树（实测 FAIL-005）。
+      // 这里先数子树，非空就拒绝，必须显式 cascade:true 才放行。
+      const children = [];
+      const walk = id => nav.nodes.filter(x => (x.parentNodeId || null) === id)
+        .forEach(c => { children.push(c); walk(c.courseNodeId); });
+      walk(a.courseNodeId);
+      if (children.length && a.cascade !== true) {
+        return {
+          ok: false,
+          refused: `该${n.nodeType === 'chapter' ? '章' : '节'}下还有 ${children.length} 个节点，平台会静默级联删除`,
+          courseNodeId: a.courseNodeId,
+          title: n.title || n.moduleTitle,
+          children: children.map(c => ({ courseNodeId: c.courseNodeId, type: c.nodeType, title: c.moduleTitle || c.title || '(无标题)' })),
+          提示: '确认要连这些子节点一起删，再调一次并传 cascade:true'
+        };
+      }
+      const r = await structureOp(courseId,
+        { courseNodeId: a.courseNodeId, expectedLockVersion: nav.lockVersion }, 'DELETE', acct);
+      return { ok: true, action: 'delete', courseNodeId: a.courseNodeId, deletedChildren: children.length, raw: r };
+    }
+    case 'publish': {
+      if (!a.courseNodeId) throw new Error('publish 需要 courseNodeId');
+      const r = await structureOp(courseId, { action: 'publish-module', courseNodeId: a.courseNodeId }, 'POST', acct);
+      return { ok: true, action: 'publish-module', courseNodeId: a.courseNodeId, raw: r };
+    }
+    case 'unpublish': {
+      if (!a.courseNodeId) throw new Error('unpublish 需要 courseNodeId');
+      const nav = await navOf(courseId, acct);
+      const n = nav.nodes.find(x => x.courseNodeId === a.courseNodeId);
+      if (!n) throw new Error('找不到节点 ' + a.courseNodeId);
+      const pub = n.moduleCurrentPublishedVersionId;
+      if (!pub) throw new Error('该模块没有已发布版本，无需下架');
+      const r = await structureOp(courseId, {
+        action: 'unpublish-module', courseNodeId: a.courseNodeId,
+        expectedPublishedVersionId: pub, expectedModuleLockVersion: n.moduleLockVersion
+      }, 'POST', acct);
+      return { ok: true, action: 'unpublish-module', courseNodeId: a.courseNodeId, raw: r };
+    }
+    default:
+      throw new Error('没有这个 action：' + action);
+  }
+}
+
 /* -------- 分发 -------- */
 
 async function call(name, a) {
@@ -538,6 +685,8 @@ async function call(name, a) {
       const args = [a.action, ...(a.courseId ? [a.courseId] : []), ...(a.args || [])];
       return await runTool('structure.js', args, a.acct);
     }
+    case 'reach_node_op':
+      return await nodeOp(a);
     case 'reach_prep_list':
       return await prepList(a);
     case 'reach_prep_new':
@@ -551,6 +700,20 @@ async function call(name, a) {
     default:
       throw new Error('没有这个工具：' + name);
   }
+}
+
+/* -------- 写操作串行队列 -------- */
+// 平台写结构是乐观锁（authoring/ops 要 expectedLockVersion），两条写请求同时飞进来，
+// 后一条必然 "course structure was modified; reload and retry"。
+// 客户端并行发 tools/call 很常见，所以写类工具在这里排队，读类不受影响。
+const WRITE_TOOLS = new Set([
+  'reach_node_op', 'reach_structure', 'reach_prep_apply', 'reach_quiz_patch', 'reach_deck_replace'
+]);
+let writeChain = Promise.resolve();
+function serializeWrite(fn) {
+  const next = writeChain.then(fn, fn);
+  writeChain = next.catch(() => { });
+  return next;
 }
 
 function reply(id, result, error) {
@@ -576,7 +739,9 @@ async function dispatch(msg) {
     const name = params && params.name;
     const args = (params && params.arguments) || {};
     try {
-      const out = await call(name, args);
+      const out = WRITE_TOOLS.has(name)
+        ? await serializeWrite(() => call(name, args))
+        : await call(name, args);
       return reply(id, { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] });
     } catch (e) {
       return reply(id, { content: [{ type: 'text', text: '调用失败: ' + String(e.message || e) }], isError: true });
