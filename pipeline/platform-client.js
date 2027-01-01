@@ -43,7 +43,8 @@ function orgId() {
 async function call(tool, payload, timeout = 90000) {
   const r = await fetch(`${BRIDGE}/tool/${tool}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    // REACH_ACCT：多账号槽路由（桥侧 X-Acct），不设则落到默认槽
+    headers: { 'Content-Type': 'application/json', ...(process.env.REACH_ACCT ? { 'X-Acct': process.env.REACH_ACCT } : {}) },
     body: JSON.stringify({ ...payload, timeout })
   });
   const j = await r.json();

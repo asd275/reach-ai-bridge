@@ -32,3 +32,7 @@ pipeline/nonwei_native*.json
 
 # ============ 命令手册生成产物（手册本身归客户端仓库，桥仓库不存副本） ============
 tools/.generated/
+
+# 实验测量日志（本地生成，不进仓库）
+logs/requests.jsonl
+experiments/results/

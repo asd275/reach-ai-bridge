@@ -28,6 +28,47 @@ const PONG_GATE_MS = Number(process.env.BRIDGE_PONG_MS) || 2500;
 const MISS_LIMIT = Number(process.env.BRIDGE_MISS_LIMIT) || 2;
 const PROBE_PATH = process.env.BRIDGE_PROBE_PATH || '/api/portal/teacher/courses?page=1&pageSize=5';
 
+// —— 请求埋点（实验测量用）：每次 /tool/* 落一行，并做内存聚合
+// 为什么要有：/health 只有汇总计数，测不了单任务耗时和调用放大率。
+// 关掉：BRIDGE_REQLOG=off
+const REQLOG_ON = (process.env.BRIDGE_REQLOG || 'on').toLowerCase() !== 'off';
+const STATS_DIR = process.env.BRIDGE_STATS_DIR || pathMod.join(__dirname, '..', 'logs');
+const REQ_LOG = pathMod.join(STATS_DIR, 'requests.jsonl');
+const reqStats = { since: Date.now(), total: 0, errors: 0, byRoute: {} };
+
+function recordReq(o) {
+  o.ts = Date.now();
+  reqStats.total++;
+  if (o.status >= 400) reqStats.errors++;
+  const k = o.tool || o.route || 'unknown';
+  const b = reqStats.byRoute[k] || (reqStats.byRoute[k] = { count: 0, errors: 0, ms: [], reqBytes: 0, respBytes: 0 });
+  b.count++; if (o.status >= 400) b.errors++;
+  b.reqBytes += o.reqBytes || 0; b.respBytes += o.respBytes || 0;
+  b.ms.push(o.ms || 0);
+  if (b.ms.length > 500) b.ms.shift();
+  if (!REQLOG_ON) return;
+  try { fs.mkdirSync(STATS_DIR, { recursive: true }); fs.appendFileSync(REQ_LOG, JSON.stringify(o) + '\n'); } catch (e) { }
+}
+
+function pctOf(arr, p) {
+  if (!arr.length) return 0;
+  const a = [...arr].sort((x, y) => x - y);
+  return a[Math.min(a.length - 1, Math.floor(a.length * p))];
+}
+
+function statsView() {
+  const out = { since: reqStats.since, total: reqStats.total, errors: reqStats.errors, log: REQLOG_ON ? REQ_LOG : '(off)', routes: {} };
+  for (const [k, b] of Object.entries(reqStats.byRoute)) {
+    out.routes[k] = {
+      count: b.count, errors: b.errors,
+      p50: pctOf(b.ms, 0.5), p95: pctOf(b.ms, 0.95),
+      avgReqKB: b.count ? +(b.reqBytes / b.count / 1024).toFixed(1) : 0,
+      avgRespKB: b.count ? +(b.respBytes / b.count / 1024).toFixed(1) : 0
+    };
+  }
+  return out;
+}
+
 // —— 由 UI 直接新建账号槽时用到的三个路径
 const CHROME = process.env.BRIDGE_CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 // 扩展在仓库内（bridge 的上一级），克隆到任何位置都成立
@@ -491,6 +532,11 @@ const server = http.createServer((req, res) => {
     return json(res, { ok: true, count: conns.size, conns: slotsView() });
   }
 
+  // 实验测量入口：GET /stats（按工具聚合 count/errors/p50/p95/体积）
+  if (u.pathname === '/stats') {
+    return json(res, { ok: true, ...statsView() });
+  }
+
   // 控制台页面：GET /ui （优先同目录 ui-v5.html → v4 → v3 → v2 → ui.html；BRIDGE_UI_FILE 可强制指定）
   if (u.pathname === '/ui' || u.pathname === '/ui/') {
     const cand = ['ui-v12.html', 'ui-v11.html', 'ui-v10.html', 'ui-v9.html', 'ui-v8.html', 'ui-v7.html', 'ui-v6.html', 'ui-v5.html', 'ui-v4.html', 'ui-v3.html', 'ui-v2.html', 'ui.html'].map((f) => pathMod.join(__dirname, f));
@@ -881,12 +927,22 @@ const server = http.createServer((req, res) => {
         }, acct ? 404 : 503);
       }
       const t0 = Date.now();
+      let out, st;
       try {
         const r = await call(c, name, p, p.timeout || 60000);
-        json(res, { ok: true, servicedBy: c.id, label: c.label || null, result: r, ms: Date.now() - t0 });
+        out = { ok: true, servicedBy: c.id, label: c.label || null, result: r, ms: Date.now() - t0 };
+        st = 200;
       } catch (e) {
-        json(res, { ok: false, servicedBy: c.id, label: c.label || null, error: String(e.message || e), ms: Date.now() - t0 }, 502);
+        out = { ok: false, servicedBy: c.id, label: c.label || null, error: String(e.message || e), ms: Date.now() - t0 };
+        st = 502;
       }
+      recordReq({
+        route: '/tool', tool: name, acct: acct || c.id, status: st,
+        reqBytes: Buffer.byteLength(body || ''),
+        respBytes: Buffer.byteLength(JSON.stringify(out) || ''),
+        ms: Date.now() - t0
+      });
+      return json(res, out, st);
     });
     return;
   }

@@ -9,6 +9,11 @@ const NODE = process.execPath;
 // 仓库根目录 = 本文件上一级，换机器不用改路径
 const ROOT = path.resolve(__dirname, '..');
 const TOOLS_DIR = path.join(ROOT, 'tools');
+// 平台 CLI 本体在 pipeline/（tools/ 只放 deck-*、structure.js 等子脚本），
+// 早先把 reach_cli 指向 tools/ 导致 121 条子命令全部 ENOENT，这里按真实布局解析。
+const CLI_DIR = fs.existsSync(path.join(ROOT, 'pipeline', 'platform-client.js'))
+  ? path.join(ROOT, 'pipeline')
+  : TOOLS_DIR;
 const CACHE = path.join(ROOT, 'cache');
 fs.mkdirSync(CACHE, { recursive: true });
 const CONTRACT = 'quiz-paper-identity/v1';
@@ -290,14 +295,21 @@ function runTool(script, args, acct) {
 /** 跑平台 CLI（121 条子命令）：platform-client.js <cmd> [...args] */
 function runCli(cmd, args, acct) {
   if (cmd === 'help' || cmd === 'list') {
-    const doc = path.join(TOOLS_DIR, 'commands.md');
+    const doc = [path.join(CLI_DIR, 'commands.md'), path.join(TOOLS_DIR, 'commands.md')].find(p => fs.existsSync(p));
+    if (doc) {
+      try { return Promise.resolve({ ok: true, cmd: 'help', doc: fs.readFileSync(doc, 'utf8') }); } catch (e) { }
+    }
+    // 手册文件不在就现扫源码里的 case，保证 help 至少能列出全部子命令
     try {
-      return Promise.resolve({ ok: true, cmd: 'help', doc: fs.readFileSync(doc, 'utf8') });
+      const src = fs.readFileSync(path.join(CLI_DIR, 'platform-client.js'), 'utf8');
+      const cmds = [...src.matchAll(/case\s+'([a-z][a-z0-9-]*)'\s*:/g)].map(m => m[1]);
+      const uniq = [...new Set(cmds)].sort();
+      return Promise.resolve({ ok: uniq.length > 0, cmd: 'help', count: uniq.length, commands: uniq, note: 'commands.md 缺失，按源码 case 生成' });
     } catch (e) {
-      return Promise.resolve({ ok: false, cmd: 'help', err: '命令手册缺失：' + doc });
+      return Promise.resolve({ ok: false, cmd: 'help', err: '读不到 CLI 源码：' + path.join(CLI_DIR, 'platform-client.js') });
     }
   }
-  const argv = [path.join(TOOLS_DIR, 'platform-client.js'), cmd, ...(Array.isArray(args) ? args : [])];
+  const argv = [path.join(CLI_DIR, 'platform-client.js'), cmd, ...(Array.isArray(args) ? args : [])];
   return new Promise(resolve => {
     execFile(NODE, argv, {
       timeout: 300000,
