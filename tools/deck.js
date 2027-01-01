@@ -21,10 +21,14 @@ const path = require('path');
 const BRIDGE = 'http://127.0.0.1:8787';
 const CACHE = path.resolve(__dirname, '..', 'cache');
 
+// 账号槽：从 REACH_ACCT 读（MCP/CLI 传下来的），带上 X-Acct 才会切到对的那个老师账号。
+// 不带就会落到桥的默认槽，多账号环境下报 "course not found" —— 那不是课程没了，是走错了账号。
+const ACCT = process.env.REACH_ACCT || '';
+
 async function bridge(tool, params = {}, timeout = 120000) {
   const res = await fetch(`${BRIDGE}/tool/${tool}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(ACCT ? { 'X-Acct': ACCT } : {}) },
     body: JSON.stringify({ ...params, timeout })
   });
   const j = await res.json();

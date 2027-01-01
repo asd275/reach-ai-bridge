@@ -628,6 +628,165 @@ async function nodeOp(a) {
   }
 }
 
+/* -------- 课件读写：进程内直调 download / postFile，不起子进程 -------- */
+// 课件文档是几 MB 的大 JSON。桥用 download 落盘、postFile 上传文件来搬运，
+// 正好绕开 stdio 单行消息的长度风险，所以这条路径比 reach_cli 更该走进程内。
+// 逻辑与 tools/deck.js 一致，区别只是不再 spawn 那个脚本。
+
+function deckQs(ids) {
+  const p = new URLSearchParams({
+    organizationId: ids.organizationId,
+    courseId: ids.courseId,
+    courseWorkspaceType: ids.courseWorkspaceType,
+    courseNodeId: ids.courseNodeId,
+    moduleId: ids.moduleId,
+    moduleVersionId: ids.moduleVersionId
+  });
+  if (ids.moduleTitle) p.set('moduleTitle', ids.moduleTitle);
+  return p.toString();
+}
+
+async function deckIds(courseId, courseNodeId, acct) {
+  const nav = await navOf(courseId, acct);
+  const n = nav.nodes.find(x => x.courseNodeId === courseNodeId);
+  if (!n) throw new Error('课程里找不到节点 ' + courseNodeId);
+  const ids = {
+    organizationId: n.moduleOrganizationId,
+    courseId,
+    courseWorkspaceType: 'draft',
+    courseNodeId,
+    moduleId: n.moduleId,
+    moduleVersionId: n.moduleVersionId,
+    moduleTitle: n.title || n.moduleTitle || undefined
+  };
+  if (!ids.organizationId || !ids.moduleId || !ids.moduleVersionId) {
+    throw new Error(`这个节点不是课件模块，没有 moduleId/moduleVersionId（nodeType=${n.nodeType} moduleType=${n.moduleType || '-'}）`);
+  }
+  return ids;
+}
+
+async function deckRead(ids, acct) {
+  fs.mkdirSync(CACHE, { recursive: true });
+  const sink = path.join(CACHE, `deck-${ids.courseNodeId}.json`);
+  await callBridge('download', {
+    path: `/api/reach-deck/workspace/materialized-document?${deckQs(ids)}`,
+    sink,
+    maxMs: 120000
+  }, acct);
+  const raw = fs.readFileSync(sink, 'utf8');
+  const j = JSON.parse(raw);
+  if (!j.document || j.document.schemaVersion !== 'reach-deck-document/v2') {
+    throw new Error('拿到的不是 reach-deck-document/v2：' + raw.slice(0, 200));
+  }
+  return { json: j, file: sink, bytes: Buffer.byteLength(raw) };
+}
+
+const walkDeckText = (node, fn) => {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) { node.forEach(n => walkDeckText(n, fn)); return; }
+  if (node.type === 'text' && typeof node.text === 'string') fn(node);
+  for (const k of Object.keys(node || {})) {
+    if (k === 'text' && typeof node[k] === 'string') { if (node.type !== 'text') fn(node, k); continue; }
+    walkDeckText(node[k], fn);
+  }
+};
+
+function deckSlideBoxes(slide) {
+  const out = [];
+  for (const el of (slide && slide.elements) || []) {
+    let buf = '';
+    const walk = n => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) return n.forEach(walk);
+      if (n.type === 'text' && typeof n.text === 'string') buf += n.text;
+      for (const k of Object.keys(n)) walk(n[k]);
+    };
+    walk(el.text && el.text.doc);
+    if (buf.trim()) out.push({ id: el.id, ariaLabel: el.ariaLabel || '', text: buf });
+  }
+  return out;
+}
+
+function deckCountLeft(doc, from) {
+  let n = 0;
+  for (const ns of doc.nativeSlides || []) {
+    walkDeckText(ns.slide, x => { if (typeof x.text === 'string' && x.text.includes(from)) n++; });
+  }
+  return n;
+}
+
+async function deckWrite(ids, document, mat, acct) {
+  fs.mkdirSync(CACHE, { recursive: true });
+  const bodyFile = path.join(CACHE, `body-${ids.courseNodeId}.json`);
+  fs.writeFileSync(bodyFile, JSON.stringify({
+    document,
+    expectedDraftRevision: mat.draftRevision,
+    expectedContentDigest: mat.contentDigest
+  }));
+  return await callBridge('postFile', {
+    path: `/api/reach-deck/workspace/rematerialize?${deckQs(ids)}`,
+    file: bodyFile,
+    method: 'POST',
+    maxMs: 240000
+  }, acct);
+}
+
+async function deckTexts(a) {
+  if (!a.courseId || !a.courseNodeId) throw new Error('需要 courseId 和 courseNodeId');
+  const ids = await deckIds(a.courseId, a.courseNodeId, a.acct);
+  const { json, bytes } = await deckRead(ids, a.acct);
+  const doc = json.document;
+  const pages = [];
+  doc.pages.forEach((p, i) => {
+    const no = i + 1;
+    if (a.page && no !== a.page) return;
+    const ns = (doc.nativeSlides || []).find(s => s.pageId === p.pageId);
+    pages.push({ page: no, title: p.title, pageId: p.pageId, boxes: ns ? deckSlideBoxes(ns.slide) : [] });
+  });
+  return {
+    节点: ids.moduleTitle, moduleVersionId: ids.moduleVersionId, 文档字节: bytes,
+    总页数: doc.pages.length, pages
+  };
+}
+
+async function deckReplace(a) {
+  if (!a.courseId || !a.courseNodeId) throw new Error('需要 courseId 和 courseNodeId');
+  if (typeof a.find !== 'string' || !a.find) throw new Error('需要 find（要替换的旧文字）');
+  if (typeof a.replace !== 'string') throw new Error('需要 replace（新文字，可空串=删除）');
+  const ids = await deckIds(a.courseId, a.courseNodeId, a.acct);
+  const { json } = await deckRead(ids, a.acct);
+  const doc = json.document;
+  const targets = a.page ? [doc.pages[a.page - 1]] : doc.pages;
+  if (!targets.length || !targets[0]) throw new Error('页码超出范围：' + a.page);
+  const targetIds = new Set(targets.map(p => p.pageId));
+
+  let hits = 0;
+  const pagesHit = new Set();
+  for (const ns of doc.nativeSlides || []) {
+    if (!targetIds.has(ns.pageId)) continue;
+    walkDeckText(ns.slide, n => {
+      if (typeof n.text === 'string' && n.text.includes(a.find)) {
+        n.text = n.text.split(a.find).join(a.replace);
+        hits++; pagesHit.add(ns.pageId);
+      }
+    });
+  }
+  if (!hits) return { ok: false, 命中: 0, 说明: '没有匹配到这段文字，未改动' };
+  if (a.dry) return { ok: true, dry: true, 命中: hits, 涉及页: pagesHit.size, 说明: '只预览，没有写入' };
+
+  const r = await deckWrite(ids, doc, json.materialization, a.acct);
+  // 回读复核：确认替换真的落库、残留为 0
+  const again = await deckRead(ids, a.acct);
+  return {
+    ok: true, 命中: hits, 涉及页: pagesHit.size,
+    回写: { status: r.status, sentBytes: r.sentBytes },
+    复核: {
+      digest: String(again.json.materialization.contentDigest || '').slice(0, 12),
+      残留: deckCountLeft(again.json.document, a.find)
+    }
+  };
+}
+
 /* -------- 分发 -------- */
 
 async function call(name, a) {
@@ -670,17 +829,10 @@ async function call(name, a) {
       return await quizDraft(a);
     case 'reach_quiz_patch':
       return await quizPatch(a);
-    case 'reach_deck_texts': {
-      const args = ['texts', a.courseId, a.courseNodeId];
-      if (a.page) args.push('--page=' + a.page);
-      return await runTool('deck.js', args, a.acct);
-    }
-    case 'reach_deck_replace': {
-      const args = ['replace', a.courseId, a.courseNodeId, a.find, a.replace];
-      if (a.page) args.push('--page=' + a.page);
-      if (a.dry) args.push('--dry');
-      return await runTool('deck.js', args, a.acct);
-    }
+    case 'reach_deck_texts':
+      return await deckTexts(a);
+    case 'reach_deck_replace':
+      return await deckReplace(a);
     case 'reach_structure': {
       const args = [a.action, ...(a.courseId ? [a.courseId] : []), ...(a.args || [])];
       return await runTool('structure.js', args, a.acct);

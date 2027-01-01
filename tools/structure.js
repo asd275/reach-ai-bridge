@@ -22,10 +22,13 @@ const crypto = require('crypto');
 
 /* ---------------- 桥通信 ---------------- */
 
+// 账号槽：带 X-Acct 才会路由到目标老师；不带就落到默认槽，多账号下会误报 course not found
+const ACCT = process.env.REACH_ACCT || '';
+
 async function bridge(tool, params) {
   const res = await fetch(`${BRIDGE}/tool/${tool}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(ACCT ? { 'X-Acct': ACCT } : {}) },
     body: JSON.stringify(params || {})
   });
   const j = await res.json();
