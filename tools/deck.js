@@ -11,6 +11,7 @@
  *   node deck.js texts   <courseId> <courseNodeId> [页码1起]     // 列出每页的文字，页码只影响打印范围
  *   node deck.js replace <courseId> <courseNodeId> "旧文字" "新文字" [--dry] [--page=N]
  *   node deck.js json    <courseId> <courseNodeId>              // 打印 materialization（rev / digest）
+ *   node deck.js ids     <courseId> <courseNodeId> [输出路径]     // 生成 ids.json，喂给 bulk / decksmith / media / pptx
  *
  * 依赖：本机桥 http://127.0.0.1:8787 + Chrome 里的「无垠学堂 · AI 桥」扩展（0.3.1+）
  */
@@ -154,13 +155,24 @@ async function main() {
   const { pos, opts } = parseArgs(process.argv.slice(2));
   const [cmd, courseId, courseNodeId] = pos;
   if (!cmd) {
-    console.log('命令：read | texts | replace | json');
+    console.log('命令：read | texts | replace | json | ids');
     return;
   }
   if (!courseId || !courseNodeId) throw new Error('需要 <courseId> <courseNodeId>');
 
   const ids = await resolveIds(courseId, courseNodeId);
   console.log(`节点「${ids.moduleTitle || ''}」 moduleVersion=${ids.moduleVersionId}`);
+
+  if (cmd === 'ids') {
+    // 下游 deck-bulk / deck-decksmith / deck-media / deck-pptx 的第一个参数都是 ids.json，
+    // 以前只能从 json 命令的打印里手工抄六件套。这里直接落盘，接上那条链。
+    const out = pos[3] || path.join(CACHE, `ids-${courseNodeId}.json`);
+    fs.mkdirSync(CACHE, { recursive: true });
+    fs.writeFileSync(out, JSON.stringify(ids, null, 2));
+    console.log(JSON.stringify(ids, null, 2));
+    console.log(`\n已写入 ${out}（可直接作为 bulk/decksmith/media/pptx 的第一个参数）`);
+    return;
+  }
 
   if (cmd === 'json') {
     const { json } = await readDoc(ids);
