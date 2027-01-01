@@ -42,7 +42,7 @@ const STRIP = new Set(['wordImportItemId', 'sourceAnswer', 'diagnostics', 'field
 async function bridge(tool, params) {
   const res = await fetch(`${BRIDGE}/tool/${tool}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(process.env.REACH_ACCT ? { 'X-Acct': process.env.REACH_ACCT } : {}) },
     body: JSON.stringify(params || {})
   });
   const j = await res.json();

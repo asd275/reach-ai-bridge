@@ -21,7 +21,7 @@ const qs = () => new URLSearchParams({
 
 async function bridge(tool, params, timeout = 300000) {
   const r = await fetch(`${BRIDGE}/tool/${tool}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(process.env.REACH_ACCT ? { 'X-Acct': process.env.REACH_ACCT } : {}) },
     body: JSON.stringify({ ...params, timeout })
   });
   return await r.json();

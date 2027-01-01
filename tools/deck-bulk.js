@@ -59,7 +59,7 @@ function qs(withTitle) {
 async function bridge(tool, params = {}, timeout = 120000) {
   const res = await fetch(`${BRIDGE}/tool/${tool}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(process.env.REACH_ACCT ? { 'X-Acct': process.env.REACH_ACCT } : {}) },
     body: JSON.stringify({ ...params, timeout })
   });
   const j = await res.json();

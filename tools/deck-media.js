@@ -27,7 +27,7 @@ const qs = new URLSearchParams({
 (async () => {
   const buf = fs.readFileSync(filePath);
   const r = await fetch(`${BRIDGE}/tool/upload`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(process.env.REACH_ACCT ? { 'X-Acct': process.env.REACH_ACCT } : {}) },
     body: JSON.stringify({
       path: `/api/reach-deck/tools/authoring-media/upload?${qs}`,
       method: 'POST',
