@@ -1,6 +1,14 @@
 # 变更记录
 
-<<<<<<< HEAD
+## v0.6.0 —— 身份可查、可钉住（换账号不再「假成功」）（2027-01-02）
+
+- **新增 `whoami`**：插件方法 + `GET /whoami` + MCP 工具 `reach_whoami` + CLI `node tools/whoami.js`。返回 `teacherId` / `organizationId` / `orgName` / `scopeHash` / 当前页面。
+- **为什么需要**：桥靠浏览器登录态干活。同一个浏览器被换了账号、或者换了台机器，桥自己不知道——`/health` 里 `connected: true` 只证明插件连着，不证明登录的是谁。以前只能读页面文字（头像是姓的第一字）去猜。
+- **可钉住**：`node tools/whoami.js --pin` 把当前 `teacherId` + `organizationId` 写进 `config/expect.json`；之后 `GET /health?deep=1` 直接报 `identityMatch: match / mismatch / unpinned`，不一致还给出具体哪一项不对。`--clear` 取消。
+- **实测结论（很重要）**：前端那个 `scopeHash` 是**会话级**的——同一账号强制登出重登后从 `6622b4e8…` 变成 `3e5c7213…`，而 `teacherId` 不变。所以它只能用来判断「会话换没换」，**绝不能当账号指纹**，否则每次重登都会误判换人、无限重登。比对只比 `teacherId` + `organizationId`。
+- 浅查 `/health` 保持原样不查身份（避免每次健康检查都打一趟插件）；要身份就加 `?deep=1`。
+- **口径必须与平台一致（实测撞出来的坑）**：同一账号在平台上**有两套 ID**——`/api/portal/teacher/me/projects` 的 `ownerId` 是 `01a0bce8…`，`/api/portal/teacher/courses` 的 `ownerTeacherId` 是 `01a1a56b…`。桥的 `probeIdentity` 早就在用后者，所以 `whoami` 也统一改用 `courses` + `ownerTeacherId`，否则同一账号在两处会互判为「换人」。顺带从同一响应取 `creatorName` / `organizationName`，机构名和账号名都不用再靠页面文本猜。
+
 ## v0.5.2 —— 批量上传 HTML 成 GenUI 互动页（2026-12-21）
 
 新增 `tools/genui-upload.js`：一份 HTML 一页，批量落进同一个课件模块，端到端实测通过。
@@ -30,16 +38,6 @@
 | 40 次真实写 + 68 次读 | 随机 90–120 s 卡死 | p50 101 ms / p95 193 ms / max 302 ms，超 5 s 零条 |
 
 报告里两条结论已被实测推翻：`/health` 不是只看 CDP（它看的就是扩展连接，但 socket 可以半开）；`assignment-plans` 列表接口不是「必然卡 120 秒等桥超时」，该路由在服务端本身就挂（主框架直接导航 44 秒 0 字），桥只是受害者。
-=======
-## v0.5.0 —— 身份可查、可钉住（换账号不再「假成功」）
-
-- **新增 `whoami`**：插件方法 + `GET /whoami` + MCP 工具 `reach_whoami` + CLI `node tools/whoami.js`。返回 `teacherId` / `organizationId` / `orgName` / `scopeHash` / 当前页面。
-- **为什么需要**：桥靠浏览器登录态干活。同一个浏览器被换了账号、或者换了台机器，桥自己不知道——`/health` 里 `connected: true` 只证明插件连着，不证明登录的是谁。以前只能读页面文字（头像是姓的第一字）去猜。
-- **可钉住**：`node tools/whoami.js --pin` 把当前 `teacherId` + `organizationId` 写进 `config/expect.json`；之后 `GET /health?deep=1` 直接报 `identityMatch: match / mismatch / unpinned`，不一致还给出具体哪一项不对。`--clear` 取消。
-- **实测结论（很重要）**：前端那个 `scopeHash` 是**会话级**的——同一账号强制登出重登后从 `6622b4e8…` 变成 `3e5c7213…`，而 `teacherId` 不变。所以它只能用来判断「会话换没换」，**绝不能当账号指纹**，否则每次重登都会误判换人、无限重登。比对只比 `teacherId` + `organizationId`。
-- 浅查 `/health` 保持原样不查身份（避免每次健康检查都打一趟插件）；要身份就加 `?deep=1`。
->>>>>>> 9e090f9 (feat(identity): whoami 插件方法 + /whoami + MCP reach_whoami + 可钉住期望身份)
-
 ## v0.4.0 —— 测验闭环打通 + MCP 重构
 
 - **测验导入端到端跑通**：upload → runs → wait → apply → 回读，实测 17 题变 21 题，再 PUT 回滚 17 题、digest 精确复原。
