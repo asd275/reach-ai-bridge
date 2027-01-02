@@ -21,6 +21,11 @@ const CONTRACT = 'quiz-paper-identity/v1';
 
 const TOOLS = [
   {
+    name: 'reach_whoami',
+    description: '确认当前登录的是哪个老师、哪个机构。返回 teacherId / organizationId / orgName 与 identityMatch（match / mismatch / unpinned）。凡是「换账号、换机构、换了台机器」之后要先调这个，别靠页面文字猜。',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
     name: 'reach_cli',
     description:
       '平台 CLI 全量命令入口（121 条子命令），覆盖班级/课程/课件/测验/课堂/成绩/广场/智能体等全部业务动作，适合复杂、多步任务。'
@@ -255,6 +260,18 @@ for (const t of TOOLS) {
     description: '账号槽 id（如 c1）或账号名；不传用默认槽。多个老师账号同时在线时必须传，取值先调 reach_accounts。'
   };
   t.description = t.description + '（多账号环境用 acct 指定槽，先调 reach_accounts 看有哪些。）';
+}
+
+function bridgeGet(pathname) {
+  return new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: 8787, path: pathname, timeout: 25000 }, res => {
+      let d = '';
+      res.on('data', c => d += c);
+      res.on('end', () => {
+        try { resolve(JSON.parse(d)); } catch (e) { reject(new Error('解析桥返回失败: ' + d.slice(0, 200))); }
+      });
+    }).on('error', e => reject(new Error('连不上本机桥，先启动 bridge/server.js：' + e.message)));
+  });
 }
 
 function callBridge(name, params, acct) {
@@ -791,6 +808,9 @@ async function deckReplace(a) {
 
 async function call(name, a) {
   switch (name) {
+    case 'reach_whoami':
+      // 带 acct 就查那个槽的身份；不带就查默认槽
+      return await bridgeGet('/whoami' + (a.acct ? '?acct=' + encodeURIComponent(a.acct) : ''));
     case 'reach_accounts': {
       const r = await getAccounts();
       const slots = r.conns || r.accounts || [];

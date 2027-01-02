@@ -68,6 +68,15 @@ Windows 下双击 `bridge/start.cmd` 也行，`start-hidden.vbs` 是不留窗口
 GET http://127.0.0.1:8787/health    →  {"ok":true,"connected":true}
 ```
 
+**先确认「现在是哪个老师」。** 桥靠浏览器登录态干活，同一个浏览器换了账号、或者换了台机器，桥自己不会知道。所以先跑：
+
+```
+node tools/whoami.js            → 打印 teacherId / organizationId / orgName
+node tools/whoami.js --pin      → 把当前身份钉住，之后换人会被直接报出来
+```
+
+钉住后 `GET /health?deep=1` 会多报 `identityMatch: match / mismatch / unpinned`，不一致时列出具体哪一项不对。`--clear` 取消钉住。
+
 **4. 接给 AI**
 
 把 `config/codex-config.toml` 的内容追加到 `~/.codex/config.toml`，重启 Codex，工具会以 `reach_api`、`reach_dom` 等名字出现。
@@ -99,6 +108,7 @@ POST /acct/remove {name}          → 关窗口并清掉该目录的登录态（
 
 | 名字 | 关键参数 | 用途 |
 | --- | --- | --- |
+| `whoami` | 无 | 当前登录的教师 / 机构 ID；换账号、换机之后先调它 |
 | `api` | `path, method, body` | 带登录态调 `/api/...`，返回 `{status, data}` |
 | `download` | `path, sink` | 大响应边读边落盘，几十万字符的课件文档也拿得下 |
 | `postFile` | `path, file` | 本地文件当请求体直发，1MB 级 JSON 回写靠它 |

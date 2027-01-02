@@ -527,6 +527,52 @@ async function handle(method, p) {
     return r;
   }
 
+  // 我是谁、我在哪个机构。判定只认 ID，不认页面文字。
+  // 用途：多账号/多机部署时，确认「这次操作是不是在用我以为的那个人」，避免拿别人的登录态干活。
+  // 口径必须与桥的 probeIdentity 一致：都用 /api/portal/teacher/courses 的 ownerTeacherId。
+  // /api/portal/teacher/me/projects 里的 ownerId 是另一个 id（实测 01a0bce8… vs 01a1a56b…），不能混用。
+  // scopeHash 是会话级的（重登就变），只能用于「会话换没换」，不能当账号指纹。
+  if (method === 'whoami') {
+    const tabId = await pickTab(p.tabId);
+    const out = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'ISOLATED',
+      func: async () => {
+        const res = { teacherId: null, teacherName: null, organizationId: null, orgName: null, scopeHash: null, url: location.href, error: null };
+        try {
+          const r = await fetch('/api/portal/teacher/courses?page=1&pageSize=5', { credentials: 'include' });
+          if (r.status === 401) { res.error = 'session_expired'; return res; }
+          const j = await r.json();
+          const rows = (j.data && j.data.data) ? j.data.data : (Array.isArray(j.data) ? j.data : []);
+          const own = rows.find(x => x && x.ownedByActor) || rows[0] || null;
+          if (own) {
+            res.teacherId = own.ownerTeacherId || null;
+            res.teacherName = own.creatorName || null;
+            res.organizationId = own.organizationId || null;
+            res.orgName = own.organizationName || null;
+          }
+        } catch (e) { res.error = 'courses: ' + String(e && e.message); }
+        try {
+          const tally = {};
+          for (const s of [window.sessionStorage, window.localStorage]) {
+            for (let i = 0; i < s.length; i++) {
+              const k = s.key(i) || '';
+              const m = k.match(/[:\/]([0-9a-f]{32,64})$/);
+              if (m) tally[m[1]] = (tally[m[1]] || 0) + 1;
+            }
+          }
+          const top = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
+          if (top) res.scopeHash = top[0];
+        } catch (e) { /* 取不到不影响身份判定 */ }
+        return res;
+      }
+    });
+    const r = out && out[0] && out[0].result;
+    if (!r) throw new Error('whoami 没有返回结果');
+    if (r.error === 'session_expired') throw new Error('登录态已过期：先在自动化窗口里登录教师端，再重试');
+    return r;
+  }
+
   // 大响应落盘：边读边把内容 POST 给本机桥 /sink 追加写文件，绕开插件消息体积上限
   // 参数：{ path, sink: 'E:\\插件\\cache\\x.json', method?, headers?, body?, bodyFile?, maxMs?, maxBytes?, chunkChars? }
   // bodyFile：请求体太大时改从本机文件读（页面先 GET 桥的 /sink），省得把几百 KB 塞进脚本参数

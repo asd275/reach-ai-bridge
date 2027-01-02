@@ -36,3 +36,5 @@ tools/.generated/
 # 实验测量日志（本地生成，不进仓库）
 logs/requests.jsonl
 experiments/results/
+# 身份钉住文件：含 teacherId / organizationId，属运行数据，不入库
+config/expect.json

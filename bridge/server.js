@@ -484,6 +484,20 @@ setInterval(() => {
   }
 }, HEARTBEAT_MS).unref();
 
+/* ---------- 期望身份（可选）：钉住「这台机器该用哪个老师」，防止拿别人的登录态干活 ---------- */
+const EXPECT_PATH = pathMod.join(__dirname, '..', 'config', 'expect.json');
+function readExpect() {
+  try { return JSON.parse(fs.readFileSync(EXPECT_PATH, 'utf8')) || {}; } catch (e) { return {}; }
+}
+// 只比账号级 ID。scopeHash 是会话级的（重登就变），拿它比会在每次重登后误判换人
+function matchExpect(id, exp) {
+  const diffs = [];
+  if (exp.teacherId && id.teacherId && exp.teacherId !== id.teacherId) diffs.push(`teacherId 期望 ${exp.teacherId} 实为 ${id.teacherId}`);
+  if (exp.organizationId && id.organizationId && exp.organizationId !== id.organizationId) diffs.push(`organizationId 期望 ${exp.organizationId} 实为 ${id.organizationId}`);
+  const pinned = !!(exp.teacherId || exp.organizationId);
+  return { pinned, ok: diffs.length === 0, diffs };
+}
+
 /* ---------- HTTP 入口 ---------- */
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
@@ -495,7 +509,9 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/health') {
     const list = allConns();
     const primary = pick('');
-    return json(res, {
+    const deep = u.searchParams.get('deep') === '1';
+    const acct = (u.searchParams.get('acct') || '').trim();
+    const base = {
       ok: true,
       mode: 'multi-slot',
       // —— 以下字段保持基线形状，老调用方（pipeline 的 connected 判定等）不受影响
@@ -512,7 +528,40 @@ const server = http.createServer((req, res) => {
       // 落盘回传的体检数：sent 发出的调用数，filled 走了落盘并读回，recovered 确认包丢失但结果捞回，
       // lost 真失败。只要 recovered 在涨、lost 不涨，就说明这条修法在生效。
       spill: spillStats
-    });
+    };
+    if (!deep) return json(res, base);
+    // 深查：连「登录的是谁」一起报。会话有效不等于人是对的
+    const c0 = pick(acct);
+    if (!c0) return json(res, { ...base, identityError: acct ? '没有这个账号槽：' + acct : '没有任何插件连接' });
+    return call(c0, 'whoami', {}, 20000)
+      .then(id => {
+        const exp = readExpect();
+        const m = matchExpect(id, exp);
+        json(res, {
+          ...base, identity: id, expect: exp,
+          identityMatch: !m.pinned ? 'unpinned' : (m.ok ? 'match' : 'mismatch'),
+          diffs: m.diffs
+        });
+      })
+      .catch(e => json(res, { ...base, identityError: '取身份失败: ' + String(e.message || e) }, 502));
+  }
+  // 我是谁：显式查询入口
+  if (u.pathname === '/whoami' && req.method === 'GET') {
+    const acct = (u.searchParams.get('acct') || '').trim();
+    const c = pick(acct);
+    if (!c) return json(res, { ok: false, error: acct ? '没有这个账号槽：' + acct : '没有任何插件连接', conns: slotsView() }, 503);
+    return call(c, 'whoami', {}, 20000)
+      .then(id => {
+        const exp = readExpect();
+        const m = matchExpect(id, exp);
+        json(res, {
+          ok: true, acct: c.id, identity: id, expect: exp,
+          identityMatch: !m.pinned ? 'unpinned' : (m.ok ? 'match' : 'mismatch'),
+          diffs: m.diffs,
+          note: m.pinned ? '已钉住期望身份（config/expect.json）' : '未钉住期望身份：跑 node tools/whoami.js --pin 可固定当前账号'
+        });
+      })
+      .catch(e => json(res, { ok: false, acct: c.id, error: String(e.message || e) }, 502));
   }
 
   // 每次 /health 都顺带把「还没认出身份」的槽补探一次（15 秒节流），
