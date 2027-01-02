@@ -22,7 +22,7 @@ const CONTRACT = 'quiz-paper-identity/v1';
 const TOOLS = [
   {
     name: 'reach_whoami',
-    description: '确认当前登录的是哪个老师、哪个机构。返回 teacherId / organizationId / orgName 与 identityMatch（match / mismatch / unpinned）。凡是「换账号、换机构、换了台机器」之后要先调这个，别靠页面文字猜。',
+    description: '确认当前登录的是哪个老师、哪个机构。返回 teacherId / teacherName / organizationId / orgName 与 identityMatch（match / mismatch / unpinned），以及 warns（软判据提醒）/ judgedBy（哪些字段参与了硬判定）。凡是「换账号、换了台机器」之后要先调这个，别靠页面文字猜。注意：老师在界面上切机构不算换人（机构是软判据），只有换账号或换机器才会判 mismatch。',
     inputSchema: { type: 'object', properties: {} }
   },
   {

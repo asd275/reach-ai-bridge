@@ -489,13 +489,45 @@ const EXPECT_PATH = pathMod.join(__dirname, '..', 'config', 'expect.json');
 function readExpect() {
   try { return JSON.parse(fs.readFileSync(EXPECT_PATH, 'utf8')) || {}; } catch (e) { return {}; }
 }
-// 只比账号级 ID。scopeHash 是会话级的（重登就变），拿它比会在每次重登后误判换人
+// 只比账号级字段。scopeHash 是会话级的（重登就变），拿它比会在每次重登后误判换人。
+//
+// 硬判据只留「是不是同一个人」：teacherId（稳定 ID）+ teacherName（人能看懂的名字）。
+// organizationId 默认【软判据】只进 warns —— 因为切机构和钉身份是两件事：
+// 老师把工作台切到另一个机构，人没换，若机构进了硬判据就会当场判 mismatch、
+// 被当成换人踢回登录页，等于「切机构」这个动作自己撤销自己。
+// 只有当这台机器必须钉死在某一个机构时才开 orgStrict，把它升级成硬判据。
 function matchExpect(id, exp) {
-  const diffs = [];
-  if (exp.teacherId && id.teacherId && exp.teacherId !== id.teacherId) diffs.push(`teacherId 期望 ${exp.teacherId} 实为 ${id.teacherId}`);
-  if (exp.organizationId && id.organizationId && exp.organizationId !== id.organizationId) diffs.push(`organizationId 期望 ${exp.organizationId} 实为 ${id.organizationId}`);
-  const pinned = !!(exp.teacherId || exp.organizationId);
-  return { pinned, ok: diffs.length === 0, diffs };
+  const diffs = [];   // 硬判据不符：判定「不是这个人」
+  const warns = [];   // 软判据不符：只提醒，不判定
+  const judgedBy = [];
+  const softJudgedBy = [];
+
+  if (exp.teacherId) {
+    judgedBy.push('teacherId');
+    if (id.teacherId && exp.teacherId !== id.teacherId) diffs.push(`teacherId 期望 ${exp.teacherId} 实为 ${id.teacherId}`);
+  }
+  // 名字默认硬判据：ID 相同但名字不同，通常是平台侧串号或改派，值得直接报错；
+  // 但名字可能被老师自己改掉，硬件环境需要放宽时传 nameStrict:false 降级成提醒
+  if (exp.teacherName) {
+    if (exp.nameStrict === false) {
+      softJudgedBy.push('teacherName');
+      if (id.teacherName && exp.teacherName !== id.teacherName) warns.push(`teacherName 期望 ${exp.teacherName} 实为 ${id.teacherName}`);
+    } else {
+      judgedBy.push('teacherName');
+      if (id.teacherName && exp.teacherName !== id.teacherName) diffs.push(`teacherName 期望 ${exp.teacherName} 实为 ${id.teacherName}`);
+    }
+  }
+  if (exp.organizationId) {
+    if (exp.orgStrict === true) {
+      judgedBy.push('organizationId');
+      if (id.organizationId && exp.organizationId !== id.organizationId) diffs.push(`organizationId 期望 ${exp.organizationId} 实为 ${id.organizationId}（orgStrict 已开）`);
+    } else {
+      softJudgedBy.push('organizationId');
+      if (id.organizationId && exp.organizationId !== id.organizationId) warns.push(`organizationId 期望 ${exp.organizationId} 实为 ${id.organizationId}（软判据，仅提醒）`);
+    }
+  }
+  const pinned = judgedBy.length > 0 || softJudgedBy.length > 0;
+  return { pinned, ok: diffs.length === 0, diffs, warns, judgedBy, softJudgedBy };
 }
 
 /* ---------- HTTP 入口 ---------- */
@@ -540,7 +572,8 @@ const server = http.createServer((req, res) => {
         json(res, {
           ...base, identity: id, expect: exp,
           identityMatch: !m.pinned ? 'unpinned' : (m.ok ? 'match' : 'mismatch'),
-          diffs: m.diffs
+          diffs: m.diffs, warns: m.warns,
+          judgedBy: m.judgedBy, softJudgedBy: m.softJudgedBy
         });
       })
       .catch(e => json(res, { ...base, identityError: '取身份失败: ' + String(e.message || e) }, 502));
@@ -557,7 +590,8 @@ const server = http.createServer((req, res) => {
         json(res, {
           ok: true, acct: c.id, identity: id, expect: exp,
           identityMatch: !m.pinned ? 'unpinned' : (m.ok ? 'match' : 'mismatch'),
-          diffs: m.diffs,
+          diffs: m.diffs, warns: m.warns,
+          judgedBy: m.judgedBy, softJudgedBy: m.softJudgedBy,
           note: m.pinned ? '已钉住期望身份（config/expect.json）' : '未钉住期望身份：跑 node tools/whoami.js --pin 可固定当前账号'
         });
       })

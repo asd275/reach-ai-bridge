@@ -73,6 +73,10 @@ GET http://127.0.0.1:8787/health    →  {"ok":true,"connected":true}
 ```
 node tools/whoami.js            → 打印 teacherId / teacherName / organizationId / orgName
 node tools/whoami.js --pin      → 把当前身份钉住，之后换人会被直接报出来
+
+钉的是「人」（`teacherId` + `teacherName`），不是「工作台」：老师在界面上切机构
+**不算换人**，只会出提醒。要让某个机构也钉死，在 `config/expect.json` 里加
+`"orgStrict": true`；老师会自己改显示名就加 `"nameStrict": false`。
 ```
 
 钉住后 `GET /health?deep=1` 会多报 `identityMatch: match / mismatch / unpinned`，不一致时列出具体哪一项不对。`--clear` 取消钉住。

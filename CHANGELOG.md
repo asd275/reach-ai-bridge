@@ -1,5 +1,19 @@
 # 变更记录
 
+## v0.6.1 —— 机构降为软判据：切机构不再被当成换人（2027-01-02）
+
+与云项目 `reach-ai-cloud` 同源修正（两仓库彼此独立，代码各写各的，只统一口径）。
+
+- **问题**：v0.6.0 把 `organizationId` 和 `teacherId` 一起当硬判据。但老师在界面上把工作台切到另一个机构时，人并没有换——`identityMatch` 却当场变 `mismatch`。云项目那边这条更狠：校验失败会强制登出，等于「切机构」这个动作把自己撤销了，老师刚切完就被踢回登录页。
+- **改法**：硬判据只留「是不是同一个人」——`teacherId` + `teacherName`；`organizationId` 降为**软判据**，不符只进 `warns`，不影响 `identityMatch`。
+- **新增字段**：`matched` 返回值带 `judgedBy`（参与了硬判定的字段）和 `softJudgedBy`（只提醒的字段），`/whoami` 与 `/health?deep=1` 的响应都带 `warns`。这样出问题时能一眼看出「是判据说不行，还是只是提醒」。
+- **两个开关**（写在 `config/expect.json` 里）：
+  - `"orgStrict": true` —— 这台机器必须钉死在某一个机构时才开，把机构重新升级成硬判据；
+  - `"nameStrict": false` —— 老师可能自己改显示名，硬件环境需要放宽时把姓名降级成提醒。
+- **`--pin` 一并钉 `teacherName`**，并在输出里提示 orgStrict 的用法。
+- **离线单测 6 条全过**：同一人同机构 → 通过；**同一人切到别机构 → 通过，仅 1 条提醒**（关键回归）；同一人切机构且 `orgStrict` → 不通过；换人（ID 不同）→ 不通过；ID 相同名字不同 → 不通过；名字不符且 `nameStrict:false` → 通过 + 提醒。
+- 顺带记一条踩过的坑：判断「登录失败」不能只看页面文案。平台那句 `The username or password was not accepted.` 同时对应「密码真错」和「短时间内重登太多次被限流」，两者文案一样；验证可疑凭证要用独立 profile 的新 Chrome 单独试，别在主会话上反复强制登出。
+
 ## v0.6.0 —— 身份可查、可钉住（换账号不再「假成功」）（2027-01-02）
 
 - **新增 `whoami`**：插件方法 + `GET /whoami` + MCP 工具 `reach_whoami` + CLI `node tools/whoami.js`。返回 `teacherId` / `organizationId` / `orgName` / `scopeHash` / 当前页面。
